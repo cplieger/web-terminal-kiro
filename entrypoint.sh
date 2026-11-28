@@ -404,12 +404,12 @@ warn_legacy_tool_metadata() {
 # boot that installs nothing, so a renamed key or subcommand makes every
 # container report kiro-cli unavailable.
 # renovate: datasource=custom.kiro-cli depName=kiro-cli
-KIRO_CLI_VERSION="3.6.2"
-KIRO_CLI_SHA256="ebb9f6ccd6ad9524171cbbd6ba1554c862e82511f2249038efb93c188b93e507"
+KIRO_CLI_VERSION="3.7.1"
+KIRO_CLI_SHA256="2d7b24ac0bbb730ce2710b70765a88b8933dea8a2871d55b30fbcee507492eb3"
 # The `# kiro-cli <version>` trailer is Renovate's version anchor for this
 # arch's digest lookup — do not hand-edit or drop it.
 # renovate: datasource=custom.kiro-cli-arm64 depName=kiro-cli-arm64
-KIRO_CLI_SHA256_ARM64="1ac7935f6febb543e603e65f81a6bb66e3f764d9552e0e68cd366b1a68dd27be" # kiro-cli 3.6.2
+KIRO_CLI_SHA256_ARM64="b8ecde85eb2f200e82fe687da8900c29a137f428ce05df271165d83ce143fb8f" # kiro-cli 3.7.1
 # The Node.js bundled with the pinned kiro-cli that KIRO_CLI_HIGH_THROUGHPUT's
 # flags were measured on. The image smoke test fails when the pin bundles another
 # one: re-measure the flags on it, then update this literal. At runtime a tab whose
