@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,14 +34,38 @@ func TestCreatedSessionSpawnsAtItsFirstClientsSize(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "size")
 			deps := newTestDeps(true)
 			deps.cmd = staticCmd("/bin/sh", "-c", `stty size > '`+marker+`'; exec cat`)
-			mux, _, csp := mustRegisterRoutes(t, deps)
+			mux := http.NewServeMux()
+			_, csp := testStaticSurface()
+			build := newSessionBuilder(deps)("")
+			var built atomic.Pointer[terminal.Handler]
+			mgr := registerRoutes(mux, deps, func(id terminal.SessionID) *terminal.Handler {
+				h := build(id)
+				built.Store(h)
+				return h
+			})
+			t.Cleanup(func() { shutdownManager(t, mgr) })
 			quietTeardown(t, deps)
 			srv := httptest.NewServer(buildHandler(mux, nil, csp, nil))
 			t.Cleanup(srv.Close)
 
+			// The child's stty can still beat a resize sent after an early
+			// start, so only this check reliably catches one.
+			assertNotStarted := func() {
+				t.Helper()
+				h := built.Load()
+				if h == nil {
+					t.Fatal("the create built no session handler")
+				}
+				if _, started := h.Text(1); started {
+					t.Fatal("session process started before its first client's resize")
+				}
+			}
+
 			id := createSession(t, srv)
+			assertNotStarted()
 			if tc.resize {
 				ws := dialSession(t, srv, id)
+				assertNotStarted()
 				sendFirstResize(t, ws, 50, 20)
 			}
 
