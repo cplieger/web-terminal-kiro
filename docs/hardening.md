@@ -62,7 +62,7 @@ No setting turns this off.
 
 ## Saved tabs
 
-The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and kiro-cli's session id, plus the split layout. It holds no terminal session id, so the file grants no access to a terminal.
+The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads only the session id from it and builds its own command. It holds no terminal session id, so the file grants no access to a terminal.
 
 A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
 
@@ -107,7 +107,7 @@ services:
 
 Each folder holds this:
 
-- `/tmp` holds the server's tab titles in `/tmp/web-terminal-kiro`, plus whatever the programs in your tabs write there. With a `user:` line it also holds that user's entry in the user list, which `mode=1777` lets the user write. The server itself uses a few KB, so the 256 MB are room for those programs. Docker mounts a `tmpfs` with `noexec` by default, so the line adds `exec`, the only setting this profile was checked with.
+- `/tmp` holds whatever the programs in your tabs write there. With a `user:` line it also holds that user's entry in the user list, which `mode=1777` lets the user write. The server itself writes nothing there, so the 256 MB are room for those programs. Docker mounts a `tmpfs` with `noexec` by default, so the line adds `exec`, the only setting this profile was checked with.
 - `/config` holds the kiro-cli sign-in and install, the tools the tools engine installs, your settings and the saved tabs.
 - `/workspace` holds your repositories.
 - `/uploads` holds the images you paste. Under `read_only: true` it must stay a mount, because the image's own `/uploads` is on the read-only root.
