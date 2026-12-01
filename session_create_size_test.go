@@ -48,8 +48,8 @@ func TestCreatedSessionSpawnsAtItsFirstClientsSize(t *testing.T) {
 			srv := httptest.NewServer(buildHandler(mux, nil, csp, nil))
 			t.Cleanup(srv.Close)
 
-			// The child's stty can still beat a resize sent after an early
-			// start, so only this check reliably catches one.
+			// After an early start the resize can reach the PTY before the
+			// child's stty runs, so only this check reliably catches one.
 			assertNotStarted := func() {
 				t.Helper()
 				h := built.Load()
