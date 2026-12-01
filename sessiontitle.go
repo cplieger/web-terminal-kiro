@@ -40,6 +40,8 @@ type sessionNamer interface {
 	// unknown tab, a value outside the engine's alias grammar, or a session another
 	// live tab's alias already carries.
 	SetSessionAlias(id terminal.SessionID, alias string) bool
+	// ResetSessionAlias gives the tab a fresh minted alias. False for an unknown tab.
+	ResetSessionAlias(id terminal.SessionID) bool
 	// List is the live-tab set, each tab with its OSC 7577 record.
 	List() []terminal.SessionInfo
 }
@@ -95,6 +97,7 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 		conv, ok := kiroConversation(sessions[i].ProgramResume)
 		if !ok {
 			s.clearTitle(mgr, tabID)
+			s.dropAlias(mgr, tabID)
 			continue
 		}
 		pairs[tabID] = conv.id
@@ -107,7 +110,7 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 		// Debug, not Warn: a tab at the device sign-in has no conversation yet.
 		slog.Debug("session title: no live tab names a kiro-cli conversation; every tab keeps the automatic name ladder",
 			"live_tabs", len(live),
-			"hint", "kiro-cli reports a tab's conversation over OSC 7577 once a chat loads, and only with its default home: a KIRO_HOME set in the container turns every report into a clear")
+			"hint", "kiro-cli reports a tab's conversation over OSC 7577 once a chat loads, and only when its home is $HOME/.kiro: a KIRO_HOME pointing anywhere else turns every report into a clear")
 	}
 }
 
@@ -168,6 +171,18 @@ func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID,
 		slog.Debug("session title: URL alias not applied; retried while the tab stays live and mapped",
 			"kiro_session", kiroID)
 	}
+}
+
+// dropAlias gives tabID a fresh alias when its applied one names a conversation the tab no
+// longer holds, so the address matches what a restore would give it and another tab can take
+// that conversation's name.
+func (s *sessionTitleSync) dropAlias(mgr sessionNamer, tabID terminal.SessionID) {
+	delete(s.aliasRefused, tabID)
+	if _, ok := s.aliased[tabID]; !ok {
+		return
+	}
+	delete(s.aliased, tabID)
+	mgr.ResetSessionAlias(tabID)
 }
 
 // prune forgets every tab that is not live.

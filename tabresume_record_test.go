@@ -63,8 +63,12 @@ func TestTabResumeRecord(t *testing.T) {
 		if got, ok := f.pollers.titles.mappedSessions()[id]; ok {
 			t.Errorf("tab still mapped to %q after its clear", got)
 		}
-		if title := listedInfo(t, f.mgr, id).Title; title == "first question" {
-			t.Errorf("tab kept the cleared conversation's title %q", title)
+		cleared := listedInfo(t, f.mgr, id)
+		if cleared.Title == "first question" {
+			t.Errorf("tab kept the cleared conversation's title %q", cleared.Title)
+		}
+		if cleared.Alias == resumeA {
+			t.Errorf("tab kept alias %q after its clear, want a fresh one", cleared.Alias)
 		}
 	})
 

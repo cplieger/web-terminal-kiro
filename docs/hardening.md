@@ -62,7 +62,7 @@ No setting turns this off.
 
 ## Saved tabs
 
-The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads only the session id from it and builds its own command. It holds no terminal session id, so the file grants no access to a terminal.
+The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads from it only the session id and whether the conversation runs in the cloud, and builds its own command from them. It holds no terminal session id, so the file grants no access to a terminal.
 
 A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
 

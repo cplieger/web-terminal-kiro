@@ -29,15 +29,17 @@ func plantRecord(t *testing.T, home, id, recordID, title string) string {
 }
 
 // recordingBuilder stands in for newSessionBuilder: invoking a spec's Build reports the
-// conversation the record it was built from names, "" for a fresh chat.
-func recordingBuilder() (build func(*terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
+// conversation it was built to resume, "" for a fresh chat.
+func recordingBuilder() (build func(*restoredConversation) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
 	var last string
-	build = func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
+	build = func(r *restoredConversation) func(terminal.SessionID) *terminal.Handler {
 		return func(terminal.SessionID) *terminal.Handler {
-			conv, _ := kiroConversation(rec)
-			last = conv.id
-			if conv.cloud {
-				last = "cloud:" + conv.id
+			last = ""
+			if r != nil {
+				last = r.conv.id
+				if r.conv.cloud {
+					last = "cloud:" + r.conv.id
+				}
 			}
 			return nil
 		}
@@ -102,6 +104,10 @@ func TestTabRestorer_plan(t *testing.T) {
 	}{
 		{name: "a missing record", rec: localRecord(resumeA), alias: resumeA, log: "kiro session record missing"},
 		{name: "a record whose id differs", rec: localRecord(resumeA), alias: resumeA, recordID: resumeB, log: "kiro session record missing"},
+		{
+			name: "a local record with a bare id", rec: localRecord(testBareUUID), alias: testBareUUID,
+			log: "stored record names no kiro-cli conversation",
+		},
 		{
 			name: "a malformed id", rec: localRecord("sess_-"), alias: "k3q7m2xa", wantAlias: "k3q7m2xa",
 			log: "stored record names no kiro-cli conversation",

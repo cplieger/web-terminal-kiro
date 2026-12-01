@@ -287,25 +287,27 @@ func (d *routeDeps) childEnv() []string {
 	return kiroSpawnEnv(slices.Concat(d.sessionEnv(), engine))
 }
 
-// newSessionBuilder returns the per-session handler factory for one saved OSC 7577 record
+// restoredConversation is the kiro-cli conversation a restored tab resumes, with the saved
+// OSC 7577 record the restorer decided it from.
+type restoredConversation struct {
+	conv kiroResume
+	rec  terminal.ProgramResume
+}
+
+// newSessionBuilder returns the per-session handler factory for one restored conversation
 // (nil starts a fresh chat): one independent PTY-backed kiro-cli chat process with its own VT
 // screen and scrollback. It owns six session-scoped policies — the argv and PATH resolved
 // from the install manager AT session-create time, the resume argv, the restored record,
 // the LogID-truncated per-session logger, the argv redaction, and the fast-death Warn hook
-// that surfaces a broken kiro-cli install or a refused resume. A record selects only which
-// conversation to resume: the command is always the app's own.
-func newSessionBuilder(deps *routeDeps) func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
-	return func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
-		conv, ok := kiroConversation(rec)
-		if rec != nil && !ok {
-			slog.Warn("session: refusing a record that names no kiro-cli conversation; starting a fresh chat")
-			rec = nil
-		}
-		return newSessionFactory(deps, conv, rec)
+// that surfaces a broken kiro-cli install or a refused resume. The command is always the
+// app's own; a restored conversation only appends its resume arguments.
+func newSessionBuilder(deps *routeDeps) func(*restoredConversation) func(terminal.SessionID) *terminal.Handler {
+	return func(r *restoredConversation) func(terminal.SessionID) *terminal.Handler {
+		return newSessionFactory(deps, r)
 	}
 }
 
-func newSessionFactory(deps *routeDeps, conv kiroResume, rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
+func newSessionFactory(deps *routeDeps, restored *restoredConversation) func(terminal.SessionID) *terminal.Handler {
 	// The child gets the engine's real DEC 1004 focus, not WithKeepUnfocused: kiro-cli draws
 	// its home ghost in colour and animates it only while focused, and tab status rides OSC
 	// 7501, which focus does not gate.
@@ -360,7 +362,7 @@ func newSessionFactory(deps *routeDeps, conv kiroResume, rec *terminal.ProgramRe
 					return
 				}
 				const installHint = "check /healthz and the kiro-cli install under /config/tools/kiro-cli-versions"
-				if rec != nil {
+				if restored != nil {
 					sessionLogger.Warn(sessionFastDeathMsg, "error", err, "resume", true,
 						"hint", "kiro-cli also exits at once when it cannot find the conversation it was asked to resume, "+
 							"and the tab shows that error. Otherwise "+installHint)
@@ -376,11 +378,11 @@ func newSessionFactory(deps *routeDeps, conv kiroResume, rec *terminal.ProgramRe
 		// with spare capacity, which an append would overwrite across tabs. The id rides
 		// sessionCommand's positional "$@" after chat, never the script text.
 		argv := deps.cmd()
-		if rec != nil {
-			argv = slices.Concat(argv, conv.args(argv))
+		if restored != nil {
+			argv = slices.Concat(argv, restored.conv.args(argv))
 			// Held from the first moment, so a save before kiro-cli reports (a tab at the
 			// sign-in) keeps the conversation.
-			opts = append(opts, terminal.WithRestoredProgram(*rec))
+			opts = append(opts, terminal.WithRestoredProgram(restored.rec))
 		}
 		return terminal.NewHandler(argv, opts...)
 	}

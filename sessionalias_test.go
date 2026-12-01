@@ -109,3 +109,44 @@ func TestSessionAliasReachesTheLiveManager(t *testing.T) {
 	}
 	t.Fatalf("List() does not carry the started tab; got %d sessions", len(list))
 }
+
+func TestSessionAliasIsDroppedWithTheConversation(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", aliasThreadA)
+	f.mapping("tab2", aliasThreadA)
+	set := f.setter("tab1", "tab2")
+	f.sync.pass(t.Context(), set)
+	if got := set.aliases["tab1"]; got != aliasThreadA {
+		t.Fatalf("tab1 alias = %q, want %q", got, aliasThreadA)
+	}
+
+	// tab1 clears its record; tab2 still holds the conversation.
+	delete(f.records, "tab1")
+	f.sync.pass(t.Context(), set)
+	if got := set.aliases["tab1"]; got == aliasThreadA {
+		t.Errorf("tab1 kept alias %q after it dropped the conversation", got)
+	}
+	if got := set.aliases["tab2"]; got != aliasThreadA {
+		t.Errorf("tab2 alias = %q once tab1 dropped the conversation, want %q", got, aliasThreadA)
+	}
+
+	resets := 0
+	f.sync.pass(t.Context(), set)
+	for _, c := range set.aliasCalls {
+		if c == "tab1=<reset>" {
+			resets++
+		}
+	}
+	if resets != 1 {
+		t.Errorf("tab1 alias resets = %d over two passes, want 1; calls %v", resets, set.aliasCalls)
+	}
+}
+
+func TestSessionAliasOfANeverMappedTabIsLeftAlone(t *testing.T) {
+	f := newTitleFixture(t)
+	set := f.setter("tab1")
+	f.sync.pass(t.Context(), set)
+	if len(set.aliasCalls) != 0 {
+		t.Errorf("alias calls = %v for a tab that never named a conversation, want none", set.aliasCalls)
+	}
+}

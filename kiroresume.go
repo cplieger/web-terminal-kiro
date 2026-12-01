@@ -22,8 +22,8 @@ const (
 
 // kiroConversation reads the conversation r names. Only the two argv shapes kiro-cli
 // reports are accepted (tui.js TPr and RPr): `kiro-cli chat --agent-engine=v3 --resume-id
-// <id>` and the same with --cloud before --resume-id. Any other record, or none, names no
-// conversation.
+// <id>` with a validKiroResumeID id, and the same with --cloud before --resume-id and a
+// validKiroCloudID id. Any other record, or none, names no conversation.
 func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 	if r == nil {
 		return kiroResume{}, false
@@ -38,7 +38,14 @@ func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 	if cloud {
 		rest = rest[1:]
 	}
-	if len(rest) != 2 || rest[0] != kiroResumeFlag || !validKiroResumeID(rest[1]) {
+	if len(rest) != 2 || rest[0] != kiroResumeFlag {
+		return kiroResume{}, false
+	}
+	valid := validKiroResumeID
+	if cloud {
+		valid = validKiroCloudID
+	}
+	if !valid(rest[1]) {
 		return kiroResume{}, false
 	}
 	return kiroResume{id: rest[1], cloud: cloud}, true
@@ -53,15 +60,26 @@ func (k kiroResume) args(cmd []string) []string {
 	return []string{kiroResumeFlag, k.id}
 }
 
-// validKiroResumeID is the only shape passed to --resume-id: "sess_" plus a canonical UUID,
-// 41 bytes, within the engine's 64-byte alias bound.
+// validKiroResumeID is the shape kiro-cli gives a local conversation: "sess_" plus a
+// canonical UUID, 41 bytes, within the engine's 64-byte alias bound.
 func validKiroResumeID(id string) bool {
 	rest, ok := strings.CutPrefix(id, "sess_")
-	if !ok || len(rest) != 36 {
+	return ok && validCanonicalUUID(rest)
+}
+
+// validKiroCloudID is a remote conversation's id, and so every shape a conversation id
+// takes. kiro-cli keeps the id the remote server returns verbatim (tui.js Xbn) and itself
+// accepts one with or without "sess_" (tui.js Cfe).
+func validKiroCloudID(id string) bool {
+	return validKiroResumeID(id) || validCanonicalUUID(id)
+}
+
+func validCanonicalUUID(s string) bool {
+	if len(s) != 36 {
 		return false
 	}
-	for i := range len(rest) {
-		c := rest[i]
+	for i := range len(s) {
+		c := s[i]
 		switch i {
 		case 8, 13, 18, 23:
 			if c != '-' {

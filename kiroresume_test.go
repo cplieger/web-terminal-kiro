@@ -7,7 +7,10 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-const testKiroID = "sess_0f8fad5b-d9cb-469f-a165-70867728950e"
+const (
+	testKiroID   = "sess_0f8fad5b-d9cb-469f-a165-70867728950e"
+	testBareUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+)
 
 func TestKiroConversation(t *testing.T) {
 	// The accepted shapes are kiro-cli's own reports (tui.js Ase: TPr and RPr plus the id).
@@ -26,6 +29,22 @@ func TestKiroConversation(t *testing.T) {
 			"uppercase hex", &terminal.ProgramResume{Argv: []string{"kiro-cli", "chat", "--agent-engine=v3", "--resume-id", upper}},
 			kiroResume{id: upper},
 			true,
+		},
+		{
+			"cloud bare UUID", &terminal.ProgramResume{Argv: []string{"kiro-cli", "chat", "--agent-engine=v3", "--cloud", "--resume-id", testBareUUID}},
+			kiroResume{id: testBareUUID, cloud: true},
+			true,
+		},
+		{
+			"local bare UUID", &terminal.ProgramResume{Argv: []string{"kiro-cli", "chat", "--agent-engine=v3", "--resume-id", testBareUUID}},
+			kiroResume{},
+			false,
+		},
+		{
+			"cloud bare UUID with a trailing byte",
+			&terminal.ProgramResume{Argv: []string{"kiro-cli", "chat", "--agent-engine=v3", "--cloud", "--resume-id", testBareUUID + "0"}},
+			kiroResume{},
+			false,
 		},
 		{"no record", nil, kiroResume{}, false},
 		{"empty argv", &terminal.ProgramResume{}, kiroResume{}, false},

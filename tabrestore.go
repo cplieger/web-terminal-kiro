@@ -25,7 +25,7 @@ var _ sessionRestorer = (*terminal.SessionManager)(nil)
 // its saved OSC 7577 record names when that conversation still exists.
 type tabRestorer struct {
 	titles  *sessionTitleSync
-	build   func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler
+	build   func(*restoredConversation) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool   // the create gate's verdict; cleared once the restore finished
 	owner   map[string]int // kiro session id -> the one index allowed to resume it
 	set     terminal.SessionSet
@@ -33,7 +33,7 @@ type tabRestorer struct {
 }
 
 func newTabRestorer(titles *sessionTitleSync, set *terminal.SessionSet,
-	build func(*terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler,
+	build func(*restoredConversation) func(terminal.SessionID) *terminal.Handler,
 	pending *atomic.Bool,
 ) *tabRestorer {
 	return &tabRestorer{
@@ -109,7 +109,7 @@ func waitReady(ctx context.Context, ready func() bool) bool {
 func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
 	// A fresh chat keeps its address unless that named a conversation it no longer holds.
 	fresh := terminal.CreateSpec{Build: r.build(nil), PinnedTitle: e.PinnedTitle}
-	if !validKiroResumeID(e.Alias) {
+	if !validKiroCloudID(e.Alias) {
 		fresh.Alias = e.Alias
 	}
 	conv, ok := kiroConversation(e.ProgramResume)
@@ -128,7 +128,8 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	if !conv.cloud && !r.recordMayExist(ctx, conv.id) {
 		return fresh, true
 	}
-	return terminal.CreateSpec{Build: r.build(e.ProgramResume), Alias: conv.id, PinnedTitle: e.PinnedTitle}, true
+	restored := &restoredConversation{rec: *e.ProgramResume, conv: conv}
+	return terminal.CreateSpec{Build: r.build(restored), Alias: conv.id, PinnedTitle: e.PinnedTitle}, true
 }
 
 // recordMayExist reports whether kiroID's local record exists or could not be ruled out.

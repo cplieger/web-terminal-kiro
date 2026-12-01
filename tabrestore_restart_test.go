@@ -25,7 +25,7 @@ type bootFixture struct {
 	mgr     *terminal.SessionManager
 	store   *tabStore
 	srv     *httptest.Server
-	build   func(*terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler
+	build   func(*restoredConversation) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool
 	set     terminal.SessionSet
 	cancel  context.CancelFunc

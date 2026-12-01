@@ -774,9 +774,26 @@ func TestChildEnvComposesBothOverlays(t *testing.T) {
 // TestChildEnvLeavesKiroResumeReportable pins that no tab is given a kiro-cli home, sessions dir or
 // KAS endpoint: with any of them set kiro-cli reports OSC 7577 `clear` for every chat (tui.js 3.8.0
 // `QPr`), so no tab would come back after a restart.
+//
+// Every overlay contributor main.go wires is real here (the sandbox PATH lead and the
+// agent-engine overlay, both switched on) so a key added to any of them is seen. Serial:
+// noPresetKasNode sets the environment and a package var.
 func TestChildEnvLeavesKiroResumeReportable(t *testing.T) {
+	noPresetKasNode(t)
+	in := newKiroInstall(t)
+	in.unpack(t, validatedNode, true)
 	d := newTestDeps(true)
-	for _, kv := range d.childEnv() {
+	d.sessionEnv = sandboxRuntime{state: sandboxAvailable, bwrapDir: sandboxBinDir}.
+		sessionEnv(func() []string { return []string{"PATH=/config/tools/bin"} })
+	d.engineEnv = in.tuning().env
+
+	env := d.childEnv()
+	for _, want := range []string{"PATH=" + sandboxBinDir + ":/config/tools/bin", kasNodePathKey + "=" + kasNodeLauncher} {
+		if !slices.Contains(env, want) {
+			t.Fatalf("childEnv = %v, want %s: an overlay contributor is not wired", env, want)
+		}
+	}
+	for _, kv := range env {
 		key, _, _ := strings.Cut(kv, "=")
 		switch key {
 		case "KIRO_HOME", "KIRO_TEST_SESSIONS_ROOT", "KIRO_KAS_ENDPOINT", "KIRO_KAS_CONTROL_PLANE_ENDPOINT", "KIRO_KAS_REGION":

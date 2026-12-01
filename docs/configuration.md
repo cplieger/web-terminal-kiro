@@ -14,7 +14,7 @@ The image also sets `KIRO_NO_AUTO_UPDATE=1`, so kiro-cli never updates itself, w
 
 Each tab and the server's own kiro-cli checks also get `KIRO_DISABLE_SOUND=1`. kiro-cli would otherwise start a sound player on the server for each notification, where no one hears it. The browser tab still shows the notification.
 
-Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when it keeps its files under `/config/home/.kiro`, so with `KIRO_HOME` set, tabs come back after a restart as fresh chats.
+Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its home is `/config/home/.kiro`, so a `KIRO_HOME` that points anywhere else makes tabs come back after a restart as fresh chats.
 
 ## Every setting
 

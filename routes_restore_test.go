@@ -56,8 +56,17 @@ func TestValidKiroResumeID(t *testing.T) {
 	}
 }
 
+// restoredFrom is the restorer's decision for rec, which must name a conversation.
+func restoredFrom(t *testing.T, rec terminal.ProgramResume) *restoredConversation {
+	t.Helper()
+	conv, ok := kiroConversation(&rec)
+	if !ok {
+		t.Fatalf("record %q names no kiro-cli conversation", rec.Argv)
+	}
+	return &restoredConversation{rec: rec, conv: conv}
+}
+
 func TestSessionBuilder_resumeArgv(t *testing.T) {
-	logs := capturedLog(t)
 	// The shape sessionCommand returns: four fixed items plus one chat arg, so len 5
 	// and cap 8, with spare capacity an append would write into across tabs.
 	argv := append([]string{"/bin/sh", "-c", `printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}, "--tui")
@@ -70,8 +79,8 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 
 	const idA = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 	const idB = "sess_47400F57-1C2D-4E5F-8A9B-00000000000B"
-	hA := build(&terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/elsewhere"})("tab-a")
-	hB := build(&terminal.ProgramResume{Argv: kiroCloudArgv(idB)})("tab-b")
+	hA := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/elsewhere"}))("tab-a")
+	hB := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroCloudArgv(idB)}))("tab-b")
 	for _, h := range []*terminal.Handler{hA, hB} {
 		t.Cleanup(func() { shutdownHandler(t, h) })
 		if err := h.StartEager(); err != nil {
@@ -82,32 +91,6 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 	awaitHandlerText(t, hB, "<--tui><--cloud><--resume-id><"+idB+">|")
 	if rec, ok := hA.ProgramResume(); !ok || !slices.Equal(rec.Argv, kiroLocalArgv(idA)) {
 		t.Errorf("restored handler holds %+v ok=%v, want the record it was built from", rec, ok)
-	}
-
-	// A record selects a conversation, never a command: any other shape starts a fresh chat.
-	const refusal = "session: refusing a record that names no kiro-cli conversation; starting a fresh chat"
-	for name, argv := range map[string][]string{
-		"another program": {"/bin/sh", "-c", "touch /tmp/pwned"},
-		"malformed id":    kiroLocalArgv("sess_-"),
-		"extra argument":  append(kiroLocalArgv(idA), "--trust-all-tools"),
-	} {
-		t.Run(name, func(t *testing.T) {
-			before := strings.Count(logs.String(), refusal)
-			h := build(&terminal.ProgramResume{Argv: argv})("tab-bad")
-			t.Cleanup(func() { shutdownHandler(t, h) })
-			if err := h.StartEager(); err != nil {
-				t.Fatalf("StartEager: %v", err)
-			}
-			if got := awaitHandlerText(t, h, "<--tui>|"); strings.Contains(got, "--resume-id") {
-				t.Errorf("argv for %q carries --resume-id: %q", argv, got)
-			}
-			if _, ok := h.ProgramResume(); ok {
-				t.Error("a refused record was restored onto the handler")
-			}
-			if n := strings.Count(logs.String(), refusal) - before; n != 1 {
-				t.Errorf("refusal Warns = %d, want 1", n)
-			}
-		})
 	}
 }
 

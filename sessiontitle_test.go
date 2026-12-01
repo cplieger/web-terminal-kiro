@@ -50,6 +50,19 @@ func (f *fakeSetter) SetSessionAlias(id terminal.SessionID, alias string) bool {
 	return true
 }
 
+// ResetSessionAlias stands in for the engine's fresh minted alias with "minted".
+func (f *fakeSetter) ResetSessionAlias(id terminal.SessionID) bool {
+	f.aliasCalls = append(f.aliasCalls, string(id)+"=<reset>")
+	if f.missing[id] {
+		return false
+	}
+	if f.aliases == nil {
+		f.aliases = make(map[terminal.SessionID]string)
+	}
+	f.aliases[id] = "minted"
+	return true
+}
+
 func (f *fakeSetter) List() []terminal.SessionInfo {
 	out := make([]terminal.SessionInfo, 0, len(f.live))
 	for _, id := range f.live {

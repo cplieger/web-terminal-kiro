@@ -46,14 +46,14 @@ import (
 // factory binds its session logger from slog.Default() at Create time (no
 // t.Parallel).
 func TestSessionFastDeathWarn(t *testing.T) {
-	runFastDeathSession := func(t *testing.T, ready bool, kiroReady func() (bool, string), rec *terminal.ProgramResume) *capture.Recorder {
+	runFastDeathSession := func(t *testing.T, ready bool, kiroReady func() (bool, string), restored *restoredConversation) *capture.Recorder {
 		t.Helper()
 		records := capture.Default(t) // before registerRoutes: the factory derives its logger from slog.Default()
 		deps := newTestDeps(ready)
 		deps.kiroReady = kiroReady         // the composition root's permissive default is the no-install shape
 		deps.cmd = staticCmd("/bin/false") // exits 1 instantly: the broken-install signature (non-nil Wait error, well under 10s)
 		mux, mgr, _ := mustRegisterRoutes(t, deps)
-		if _, err := mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(deps)(rec)}); err != nil {
+		if _, err := mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(deps)(restored)}); err != nil {
 			t.Fatalf("CreateWith: %v", err)
 		}
 
@@ -96,7 +96,7 @@ func TestSessionFastDeathWarn(t *testing.T) {
 	// /bin/false ignores the appended --resume-id and exits 1, the same shape as kiro-cli
 	// refusing a conversation it cannot find.
 	t.Run("a resumed session's fast death names the resume cause", func(t *testing.T) {
-		records := runFastDeathSession(t, true, noInstall, &terminal.ProgramResume{Argv: kiroLocalArgv(resumeA)})
+		records := runFastDeathSession(t, true, noInstall, restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(resumeA)}))
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 1 {
 			t.Errorf("log = %q, want exactly one fast-death Warn (got %d)", records.Messages(), got)
 		}

@@ -41,6 +41,8 @@ func (*fakePollerSessions) SetSessionTitle(terminal.SessionID, string) bool { re
 
 func (*fakePollerSessions) SetSessionAlias(terminal.SessionID, string) bool { return true }
 
+func (*fakePollerSessions) ResetSessionAlias(terminal.SessionID) bool { return true }
+
 // Each tick runs the title and workflow sweeps, then saves the tab set; run returns with its
 // context.
 func TestSessionPollersRunEachTick(t *testing.T) {
