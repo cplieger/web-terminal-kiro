@@ -148,6 +148,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	mgrOpts := []terminal.ManagerOption{
 		terminal.WithManagerLogger(slog.Default()),
 		terminal.WithStatusClassifier(classifyNotification),
+		terminal.WithErrors(errorResponder),
 	}
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))
@@ -589,7 +590,7 @@ func composeGate(inner func(http.Handler) http.Handler, blocked func() (bool, st
 // read is held because a page reads it as the signal that the set is complete; a default
 // layout served mid-restore would be paired with a partial list. A held layout read
 // reports the first blocked outer check, since the page waits on it and never reaches
-// the create those checks gate; otherwise both routes report terminal.RestoringMessage.
+// the create those checks gate; otherwise both answer the engine's own restore refusal.
 func restorePendingGate(inner func(http.Handler) http.Handler, pending func() bool,
 	outer ...func() (bool, string),
 ) func(http.Handler) http.Handler {
@@ -613,7 +614,7 @@ func restorePendingGate(inner func(http.Handler) http.Handler, pending func() bo
 			// One second: the restore itself takes milliseconds once both outer gates
 			// open, and a longer hint would hold pages on the overlay after the tabs exist.
 			w.Header().Set("Retry-After", "1")
-			errorResponder(w, r, http.StatusServiceUnavailable, "not_ready", terminal.RestoringMessage)
+			errorResponder(w, r, http.StatusServiceUnavailable, terminal.ErrorCodeRestoring, terminal.RestoringMessage)
 		})
 	}
 }
