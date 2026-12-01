@@ -1960,28 +1960,14 @@ func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 	})
 }
 
-// TestWSAttachLog pins the audit record for the ONE request that presents the
-// session capability token. The access logger deliberately skips an admitted /ws
-// upgrade (a hijacked stream would log a bogus 200 with an hours-long duration),
-// and neither the engine's WebSocketHandler nor its per-session Handler logs an
-// attach — the engine's "process started" line comes from the eager start at
-// CREATE time, not from an attach. Without this middleware the /ws upgrade is the
-// only request to this server with no record anywhere, so a session id leaked
-// through a fronting proxy's access log could be replayed with nothing to show an
-// operator afterwards (CWE-778, OWASP A09).
-//
-// Three properties, each a distinct regression:
-//   - the record exists for an upgrade-shaped request, at Info, with client_ip
-//     and the request id the access log and the response header carry;
-//   - the session id is LogID-truncated, never the full token — the log store
-//     outlives and out-queries the PTY, so a full id here would just relocate
-//     the credential;
-//   - a NON-upgrade request to /ws produces no such record: that shape is the
-//     access logger's (it gets a real line with the engine's 426), and doubling
-//     it here would make the two records disagree about what a stream is.
-//
-// capture.Default swaps the global default logger, so this test must never call
-// t.Parallel.
+// TestWSAttachLog pins the audit record for the /ws upgrade, the one request
+// that presents the session token and that neither the access logger (it skips
+// a hijacked stream) nor the engine logs, so a leaked id replayed through a
+// fronting proxy leaves a record (CWE-778, OWASP A09). The record carries
+// client_ip and the request id at Info, the id only LogID-truncated (the log
+// store outlives the PTY), and a non-upgrade /ws request gets none: the access
+// logger owns that line, with the engine's 426. capture.Default swaps the
+// global logger, so no t.Parallel.
 func TestWSAttachLog(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+terminal.WSPath, func(w http.ResponseWriter, _ *http.Request) {
