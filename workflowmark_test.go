@@ -442,9 +442,9 @@ func TestWorkflowWatchAdmission(t *testing.T) {
 }
 
 // TestWorkflowMarkSurvivesAStepTransition pins the join across a step boundary. Each
-// workflow step runs as its own kiro session and reports in the launching tab, but the
-// tab's mapping stays its own conversation (sessionTitleSync.conversationOf), so the run
-// joins the tab through its parentSessionId whichever step is running.
+// workflow step runs as its own kiro session, but a step never reports over OSC 7577, so
+// the tab's mapping stays its own conversation and the run joins the tab through its
+// parentSessionId whichever step is running.
 func TestWorkflowMarkSurvivesAStepTransition(t *testing.T) {
 	const launching = "sess_dddddddd-eeee-ffff-1111-222222222222"
 

@@ -16,7 +16,7 @@ const (
 func TestSessionAliasFollowsTheMappedThread(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", aliasThreadA)
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 
 	f.sync.pass(t.Context(), set)
 	if got := set.aliases["tab1"]; got != aliasThreadA {
@@ -42,7 +42,7 @@ func TestSessionAliasRefusalIsLoggedOnceAndRetried(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", aliasThreadA)
 	f.mapping("tab2", aliasThreadA)
-	set := &fakeSetter{live: []terminal.SessionID{"tab1", "tab2"}}
+	set := f.setter("tab1", "tab2")
 	set.aliases = map[terminal.SessionID]string{"tab1": aliasThreadA}
 
 	f.sync.pass(t.Context(), set)
@@ -69,7 +69,7 @@ func TestSessionAliasRefusalIsLoggedOnceAndRetried(t *testing.T) {
 func TestSessionAliasIsNeverSetForAClosedTab(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("closedtab", aliasThreadA)
-	set := &fakeSetter{}
+	set := f.setter()
 
 	f.sync.pass(t.Context(), set)
 	if len(set.aliasCalls) != 0 {
@@ -80,7 +80,7 @@ func TestSessionAliasIsNeverSetForAClosedTab(t *testing.T) {
 func TestSessionAliasForgetsAClosedTabsRecord(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", aliasThreadA)
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
 	set.live = nil
@@ -92,12 +92,11 @@ func TestSessionAliasForgetsAClosedTabsRecord(t *testing.T) {
 
 func TestSessionAliasReachesTheLiveManager(t *testing.T) {
 	deps := newTestDeps(true)
-	deps.cmd = staticCmd("/bin/sh", "-c", "exec cat")
+	deps.cmd = staticCmd("/bin/sh", "-c", osc7577Report(kiroLocalArgv(aliasThreadA)...)+"exec cat")
 	_, mgr, _, tab := mustStartSession(t, deps)
+	waitRecord(t, mgr, tab, "the child's report was never accepted", func(r *terminal.ProgramResume) bool { return r != nil })
 
-	f := newTitleFixture(t)
-	f.mapping(tab, aliasThreadA)
-	f.sync.pass(t.Context(), mgr)
+	newTitleFixture(t).sync.pass(t.Context(), mgr)
 
 	list := mgr.List()
 	for i := range list {

@@ -429,8 +429,7 @@ func run() error {
 	}
 	set, restoreOK := store.load(baseCtx)
 
-	// sessionPollers owns the state-directory verdict: refused means inject nothing, sweep nothing.
-	pollers := newSessionPollers(titleStateRoot, envx.String("HOME"), store)
+	pollers := newSessionPollers(envx.String("HOME"), store)
 
 	// True from boot until the restorer finished; holds session creation and the layout
 	// read meanwhile so no page adds a tab beside what the restore brings back.
@@ -468,7 +467,6 @@ func run() error {
 		cmd:             kiro.cmd,
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,
-		sessionTitleEnv: pollers.sessionEnv,
 		sessionActivity: pollers.workflows.sessionActivity,
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
@@ -485,7 +483,7 @@ func run() error {
 		sandbox:         sandbox.state,
 	}
 	build := newSessionBuilder(deps)
-	mgr := registerRoutes(mux, deps, build(""))
+	mgr := registerRoutes(mux, deps, build(nil))
 	shutdownSessions := newSessionShutdown(cancelBase, mgr)
 
 	ln, err := httpserver.Listen(context.Background(), httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})

@@ -111,22 +111,13 @@ func (s *tabStore) arm() {
 	s.armed.Store(true)
 }
 
-// persist saves the live set when it changed. mapped is the poller's tab -> kiro session
-// pairing; a tab missing from it falls back to its alias when that is a kiro session id,
-// which covers a restored tab before its first mapped pass.
-func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer, mapped map[terminal.SessionID]string) {
+// persist saves the live set when it changed. Each entry carries its tab's OSC 7577 record,
+// which names the conversation the restorer resumes; no resume token is stored.
+func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer) {
 	if s == nil || !s.armed.Load() {
 		return
 	}
-	set := mgr.CaptureSessionSet(func(info terminal.SessionInfo) string {
-		if id, ok := mapped[info.ID]; ok {
-			return id
-		}
-		if validKiroResumeID(info.Alias) {
-			return info.Alias
-		}
-		return ""
-	})
+	set := mgr.CaptureSessionSet(nil)
 	// The shutdown guarantee: cancelBase runs before mgr.Shutdown empties the set, so a
 	// capture that saw the emptied set sees a cancelled ctx here and never saves it.
 	if ctx.Err() != nil {

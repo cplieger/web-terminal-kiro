@@ -716,72 +716,34 @@ func TestWSAcceptsSameOrigin(t *testing.T) {
 	}
 }
 
-// TestSessionFactoryRequestsTheTitleEnv pins that the session factory consults
-// deps.sessionTitleEnv for the session it is building.
-//
-// This is a COMPOSITION test, and it exists because the composition is the part
-// that breaks. Tab names come from kiro-cli's own session record, and the whole
-// chain rests on one thing this app must do per session: inject WT_TITLE_HANDLE
-// into the child environment so a kiro-cli hook can report which kiro session the
-// tab is running (sessiontitle.go). Nothing else can supply that pairing. Drop the
-// option and every tab silently falls back to the engine's automatic cwd rung and
-// reads "workspace" forever, which is exactly how the PREVIOUS title mechanism
-// broke here: the engine shipped it as an opt-in and this app stopped passing it,
-// with no failing test anywhere. Asserting it THROUGH registerRoutes is the only
-// place that catches a dropped option.
-func TestSessionFactoryRequestsTheTitleEnv(t *testing.T) {
-	var ready atomic.Bool
-	ready.Store(true)
+// A tab learns its conversation only if every handler the app builds accepts OSC 7577
+// reports, and a dropped option fails nothing else: asserted through registerRoutes.
+func TestSessionFactoryAcceptsProgramResumeReports(t *testing.T) {
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/sh", "-c", osc7577Report(kiroLocalArgv(testKiroID)...)+"exec cat")
+	_, mgr, _, id := mustStartSession(t, deps)
 
-	var gotIDs []terminal.SessionID
-	staticSrv, _ := testStaticSurface()
-	deps := withDefaultPolicies(&routeDeps{
-		static:  staticSrv,
-		ready:   &ready,
-		workDir: "",
-		cmd:     staticCmd("/bin/cat"),
-		sessionTitleEnv: func(id terminal.SessionID) []string {
-			gotIDs = append(gotIDs, id)
-			return []string{"WT_TITLE_HANDLE=" + string(id)}
-		},
+	waitRecord(t, mgr, id, "the tab never accepted its child's OSC 7577 report", func(r *terminal.ProgramResume) bool {
+		return r != nil && slices.Equal(r.Argv, kiroLocalArgv(testKiroID))
 	})
-	_, _, _, id := mustStartSession(t, deps)
-
-	if len(gotIDs) != 1 || gotIDs[0] != id {
-		t.Fatalf("sessionTitleEnv called with %v, want exactly [%q] -- the session factory no longer asks for the per-session title environment, so no kiro-cli hook can pair this tab with its session and every tab falls back to the cwd name", gotIDs, id)
-	}
 }
 
-// TestChildEnvComposesBothOverlays pins that the per-session overlay carries the
-// PATH lead AND the title variables, and that a nil sessionTitleEnv (the root's
-// off-shape constructors, and tests that do not wire a syncer) degrades to the
-// PATH overlay alone rather than panicking.
+// TestChildEnvComposesBothOverlays pins the per-session overlay's order and that a nil engine
+// overlay degrades to the PATH overlay alone.
 func TestChildEnvComposesBothOverlays(t *testing.T) {
-	t.Run("both overlays present", func(t *testing.T) {
+	t.Run("the engine overlay follows the PATH lead", func(t *testing.T) {
 		d := &routeDeps{
-			sessionEnv:      func() []string { return []string{"PATH=/pinned:/usr/bin"} },
-			sessionTitleEnv: func(id terminal.SessionID) []string { return []string{"WT_TITLE_HANDLE=" + string(id)} },
+			sessionEnv: func() []string { return []string{"PATH=/pinned"} },
+			engineEnv:  func() []string { return []string{kasNodePathKey + "=" + kasNodeLauncher} },
 		}
-		got := d.childEnv("tab7")
-		want := []string{"PATH=/pinned:/usr/bin", "WT_TITLE_HANDLE=tab7", noAutoUpdateVar + "=1"}
-		if !slices.Equal(got, want) {
+		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, noAutoUpdateVar + "=1"}
+		if got := d.childEnv(); !slices.Equal(got, want) {
 			t.Errorf("childEnv = %v, want %v", got, want)
 		}
 	})
-	t.Run("the engine overlay rides between them", func(t *testing.T) {
-		d := &routeDeps{
-			sessionEnv:      func() []string { return []string{"PATH=/pinned"} },
-			engineEnv:       func() []string { return []string{kasNodePathKey + "=" + kasNodeLauncher} },
-			sessionTitleEnv: func(id terminal.SessionID) []string { return []string{"WT_TITLE_HANDLE=" + string(id)} },
-		}
-		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, "WT_TITLE_HANDLE=tab7", noAutoUpdateVar + "=1"}
-		if got := d.childEnv("tab7"); !slices.Equal(got, want) {
-			t.Errorf("childEnv = %v, want %v", got, want)
-		}
-	})
-	t.Run("nil title env is harmless", func(t *testing.T) {
+	t.Run("nil engine env is harmless", func(t *testing.T) {
 		d := &routeDeps{sessionEnv: func() []string { return []string{"PATH=/pinned"} }}
-		if got := d.childEnv("tab7"); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1"}) {
+		if got := d.childEnv(); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1"}) {
 			t.Errorf("childEnv = %v, want the PATH overlay and the self-update switch alone", got)
 		}
 	})
@@ -790,16 +752,20 @@ func TestChildEnvComposesBothOverlays(t *testing.T) {
 		// appending into it would let tab A's overlay overwrite tab B's.
 		base := make([]string, 1, 8)
 		base[0] = "PATH=/pinned"
+		n := 0
 		d := &routeDeps{
-			sessionEnv:      func() []string { return base },
-			sessionTitleEnv: func(id terminal.SessionID) []string { return []string{"WT_TITLE_HANDLE=" + string(id)} },
+			sessionEnv: func() []string { return base },
+			engineEnv: func() []string {
+				n++
+				return []string{"CALL=" + strconv.Itoa(n)}
+			},
 		}
-		a := d.childEnv("tabA")
-		b := d.childEnv("tabB")
-		if a[1] != "WT_TITLE_HANDLE=tabA" {
+		a := d.childEnv()
+		b := d.childEnv()
+		if a[1] != "CALL=1" {
 			t.Errorf("first overlay = %v, want it unchanged by the second", a)
 		}
-		if b[1] != "WT_TITLE_HANDLE=tabB" {
+		if b[1] != "CALL=2" {
 			t.Errorf("second overlay = %v", b)
 		}
 	})
@@ -1129,7 +1095,7 @@ func mustRegisterRoutes(t *testing.T, deps *routeDeps) (*http.ServeMux, *termina
 	t.Helper()
 	mux := http.NewServeMux()
 	_, csp := testStaticSurface()
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 	return mux, mgr, csp
 }
@@ -1248,7 +1214,7 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	// A non-default port, so the assertion below fails if the refusal goes back to a
 	// hardcoded address instead of this deployment's own.
 	deps.listenHint = loopbackHint(":8080")
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
 	// Remote peer: refused, even claiming loopback via forwarded headers.
@@ -1407,7 +1373,7 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 func TestToolsAPI_LoopbackOnly_malformedPeerFailsClosed(t *testing.T) {
 	mux := http.NewServeMux()
 	deps := newToolsDeps(t)
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
 	for _, tc := range []struct{ name, remoteAddr string }{
@@ -1482,7 +1448,7 @@ func TestSessionCreateGate_ToolsSyncing(t *testing.T) {
 	syncing.Store(true)
 	deps.toolsSyncing = syncing.Load
 	deps.toolsState = func() string { return "syncing" }
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
 	create := func() *httptest.ResponseRecorder {

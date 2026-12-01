@@ -83,11 +83,6 @@ type routeDeps struct {
 	// engineEnv returns the high-throughput overlay for kiro-cli's agent engine
 	// (engineTuning.env); nil, or a nil result, adds nothing.
 	engineEnv func() []string
-	// sessionTitleEnv returns the per-session variables a kiro-cli hook needs to
-	// report which kiro session this tab is running (the tab's TITLE HANDLE, not the
-	// session id — see sessiontitle.go). A nil function leaves tabs on the engine's
-	// automatic name ladder.
-	sessionTitleEnv func(id terminal.SessionID) []string
 	// sessionActivity reports one tab's SECONDARY state — what a workflow run launched
 	// in it is doing — which the engine carries beside Status and never merges into it.
 	// A nil function OMITS the option, so every tab's activity stays empty.
@@ -281,38 +276,36 @@ func handleKiroRescan(deps *routeDeps) http.HandlerFunc {
 }
 
 // childEnv is the environment overlay for one tab's kiro-cli process: the active version's
-// PATH lead, the agent-engine overlay, the two variables a hook needs to report which kiro
-// session this tab is running, and kiroSpawnEnv's self-update switch. Built as a fresh slice
+// PATH lead, the agent-engine overlay and kiroSpawnEnv's switches. Built as a fresh slice
 // rather than appending to sessionEnv's return, so one session's overlay can never alias
 // another's backing array.
-func (d *routeDeps) childEnv(id terminal.SessionID) []string {
-	var engine, title []string
+func (d *routeDeps) childEnv() []string {
+	var engine []string
 	if d.engineEnv != nil {
 		engine = d.engineEnv()
 	}
-	if d.sessionTitleEnv != nil {
-		title = d.sessionTitleEnv(id)
-	}
-	return kiroSpawnEnv(slices.Concat(d.sessionEnv(), engine, title))
+	return kiroSpawnEnv(slices.Concat(d.sessionEnv(), engine))
 }
 
-// newSessionBuilder returns the per-session handler factory for one resume id ("" starts
-// a fresh chat): one independent PTY-backed kiro-cli chat process with its own VT screen
-// and scrollback. It owns five session-scoped policies — the argv and PATH resolved from
-// the install manager AT session-create time, the resume argv, the LogID-truncated
-// per-session logger, the argv redaction, and the fast-death Warn hook that surfaces a
-// broken kiro-cli install or a refused resume.
-func newSessionBuilder(deps *routeDeps) func(resumeID string) func(terminal.SessionID) *terminal.Handler {
-	return func(resumeID string) func(terminal.SessionID) *terminal.Handler {
-		if resumeID != "" && !validKiroResumeID(resumeID) {
-			slog.Warn("session: refusing a malformed resume id; starting a fresh chat")
-			resumeID = ""
+// newSessionBuilder returns the per-session handler factory for one saved OSC 7577 record
+// (nil starts a fresh chat): one independent PTY-backed kiro-cli chat process with its own VT
+// screen and scrollback. It owns six session-scoped policies — the argv and PATH resolved
+// from the install manager AT session-create time, the resume argv, the restored record,
+// the LogID-truncated per-session logger, the argv redaction, and the fast-death Warn hook
+// that surfaces a broken kiro-cli install or a refused resume. A record selects only which
+// conversation to resume: the command is always the app's own.
+func newSessionBuilder(deps *routeDeps) func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
+	return func(rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
+		conv, ok := kiroConversation(rec)
+		if rec != nil && !ok {
+			slog.Warn("session: refusing a record that names no kiro-cli conversation; starting a fresh chat")
+			rec = nil
 		}
-		return newSessionFactory(deps, resumeID)
+		return newSessionFactory(deps, conv, rec)
 	}
 }
 
-func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID) *terminal.Handler {
+func newSessionFactory(deps *routeDeps, conv kiroResume, rec *terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler {
 	// The child gets the engine's real DEC 1004 focus, not WithKeepUnfocused: kiro-cli draws
 	// its home ghost in colour and animates it only while focused, and tab status rides OSC
 	// 7501, which focus does not gate.
@@ -336,7 +329,10 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 			//
 			// The engine's input-stream title deriver is deliberately NOT requested: every
 			// discard key it does not model fuses abandoned text onto the next prompt.
-			terminal.WithEnv(deps.childEnv(id)),
+			terminal.WithEnv(deps.childEnv()),
+			// kiro-cli reports the conversation a tab holds over OSC 7577; the app reads only
+			// which conversation it names (kiroConversation) and never runs the reported argv.
+			terminal.WithProgramResume(true),
 			// kiro-cli colours a markdown link with SGR 34 (palette slot 4); under the
 			// engine's earlier VGA palette that slot was #0000aa, 1.58:1 against black.
 			// 4.5 is the WCAG AA floor for body text; backgrounds and default foregrounds
@@ -364,7 +360,7 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 					return
 				}
 				const installHint = "check /healthz and the kiro-cli install under /config/tools/kiro-cli-versions"
-				if resumeID != "" {
+				if rec != nil {
 					sessionLogger.Warn(sessionFastDeathMsg, "error", err, "resume", true,
 						"hint", "kiro-cli also exits at once when it cannot find the conversation it was asked to resume, "+
 							"and the tab shows that error. Otherwise "+installHint)
@@ -380,8 +376,11 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 		// with spare capacity, which an append would overwrite across tabs. The id rides
 		// sessionCommand's positional "$@" after chat, never the script text.
 		argv := deps.cmd()
-		if resumeID != "" {
-			argv = slices.Concat(argv, []string{kiroResumeFlag, resumeID})
+		if rec != nil {
+			argv = slices.Concat(argv, conv.args(argv))
+			// Held from the first moment, so a save before kiro-cli reports (a tab at the
+			// sign-in) keeps the conversation.
+			opts = append(opts, terminal.WithRestoredProgram(*rec))
 		}
 		return terminal.NewHandler(argv, opts...)
 	}

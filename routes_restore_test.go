@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -69,8 +70,8 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 
 	const idA = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 	const idB = "sess_47400F57-1C2D-4E5F-8A9B-00000000000B"
-	hA := build(idA)("tab-a")
-	hB := build(idB)("tab-b")
+	hA := build(&terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/elsewhere"})("tab-a")
+	hB := build(&terminal.ProgramResume{Argv: kiroCloudArgv(idB)})("tab-b")
 	for _, h := range []*terminal.Handler{hA, hB} {
 		t.Cleanup(func() { shutdownHandler(t, h) })
 		if err := h.StartEager(); err != nil {
@@ -78,26 +79,33 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 		}
 	}
 	awaitHandlerText(t, hA, "<--tui><--resume-id><"+idA+">|")
-	awaitHandlerText(t, hB, "<--tui><--resume-id><"+idB+">|")
+	awaitHandlerText(t, hB, "<--tui><--cloud><--resume-id><"+idB+">|")
+	if rec, ok := hA.ProgramResume(); !ok || !slices.Equal(rec.Argv, kiroLocalArgv(idA)) {
+		t.Errorf("restored handler holds %+v ok=%v, want the record it was built from", rec, ok)
+	}
 
-	const refusal = "session: refusing a malformed resume id; starting a fresh chat"
-	for _, bad := range []string{
-		"sess_-",
-		"sess_" + strings.Repeat("a", 60),
-		"sess_47400f57-1c2d-4e5f-8a9b0-123456789ab",
+	// A record selects a conversation, never a command: any other shape starts a fresh chat.
+	const refusal = "session: refusing a record that names no kiro-cli conversation; starting a fresh chat"
+	for name, argv := range map[string][]string{
+		"another program": {"/bin/sh", "-c", "touch /tmp/pwned"},
+		"malformed id":    kiroLocalArgv("sess_-"),
+		"extra argument":  append(kiroLocalArgv(idA), "--trust-all-tools"),
 	} {
-		t.Run(bad[:min(len(bad), 20)], func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			before := strings.Count(logs.String(), refusal)
-			h := build(bad)("tab-bad")
+			h := build(&terminal.ProgramResume{Argv: argv})("tab-bad")
 			t.Cleanup(func() { shutdownHandler(t, h) })
 			if err := h.StartEager(); err != nil {
 				t.Fatalf("StartEager: %v", err)
 			}
 			if got := awaitHandlerText(t, h, "<--tui>|"); strings.Contains(got, "--resume-id") {
-				t.Errorf("argv for %q carries --resume-id: %q", bad, got)
+				t.Errorf("argv for %q carries --resume-id: %q", argv, got)
+			}
+			if _, ok := h.ProgramResume(); ok {
+				t.Error("a refused record was restored onto the handler")
 			}
 			if n := strings.Count(logs.String(), refusal) - before; n != 1 {
-				t.Errorf("refusal Warns for %q = %d, want 1", bad, n)
+				t.Errorf("refusal Warns = %d, want 1", n)
 			}
 		})
 	}
@@ -115,7 +123,7 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 		return true, ""
 	}
 	mux := http.NewServeMux()
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
 	serve := func(method, path string) *httptest.ResponseRecorder {

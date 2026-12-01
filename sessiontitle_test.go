@@ -1,37 +1,30 @@
 package main
 
 import (
-	"encoding/hex"
-	"errors"
 	"log/slog"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
-	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// fakeSetter records what the syncer pushed onto the engine's client title
-// rung, and can report a session as gone (the manager's false return).
+// fakeSetter is the session manager as the syncer sees it: a live tab set, each tab's OSC
+// 7577 record, the client title rung and the URL alias.
 type fakeSetter struct {
-	calls   []string // "id=title" in call order, so a repeat push is visible
+	// records is each tab's record as the engine would list it; a tab absent from it has none.
+	records map[terminal.SessionID]*terminal.ProgramResume
 	missing map[terminal.SessionID]bool
-	// live is the tab set List reports. pass() reclaims any mapping whose
-	// tab is not in it, so a test that expects a push has to name its tab
-	// here.
-	live []terminal.SessionID
-	// aliases is each tab's URL alias as the engine would hold it, and
-	// aliasCalls every SetSessionAlias in call order.
-	aliases    map[terminal.SessionID]string
+	// aliases is each tab's URL alias as the engine would hold it.
+	aliases map[terminal.SessionID]string
+	// calls and aliasCalls are "id=value" in call order, so a repeat push is visible.
+	calls      []string
 	aliasCalls []string
+	live       []terminal.SessionID
 }
 
 func (f *fakeSetter) SetSessionTitle(id terminal.SessionID, title string) bool {
@@ -60,103 +53,51 @@ func (f *fakeSetter) SetSessionAlias(id terminal.SessionID, alias string) bool {
 func (f *fakeSetter) List() []terminal.SessionInfo {
 	out := make([]terminal.SessionInfo, 0, len(f.live))
 	for _, id := range f.live {
-		out = append(out, terminal.SessionInfo{ID: id})
+		out = append(out, terminal.SessionInfo{ID: id, ProgramResume: f.records[id]})
 	}
 	return out
 }
 
-// titleFixture builds a syncer over temp dirs plus helpers to plant the two
-// inputs the real system produces: the hook's session reports and kiro-cli's
-// session record.
+// titleFixture is a syncer over a temp HOME plus the two inputs production gives it: each
+// tab's OSC 7577 record and kiro-cli's session records.
 type titleFixture struct {
-	clock time.Time
-	t     *testing.T
-	sync  *sessionTitleSync
-	home  string
+	t       *testing.T
+	sync    *sessionTitleSync
+	records map[terminal.SessionID]*terminal.ProgramResume
+	home    string
 }
 
 func newTitleFixture(t *testing.T) *titleFixture {
 	t.Helper()
-	// The state root is a CHILD of the temp dir, so both levels are created
-	// -- and mode-tightened -- by ensureStateDir itself: a filesystem whose
-	// inheritable ACL widens fresh directories then cannot make the
-	// fixture's own root read as a pre-existing widened level and refuse
-	// every test in this file.
-	root, home := filepath.Join(t.TempDir(), "state"), t.TempDir()
-	s := newSessionTitleSync(root, home)
-	if err := s.ensureStateDir(); err != nil {
-		t.Fatalf("ensureStateDir: %v", err)
+	home := t.TempDir()
+	return &titleFixture{
+		t: t, sync: newSessionTitleSync(home), home: home,
+		records: make(map[terminal.SessionID]*terminal.ProgramResume),
 	}
-	return &titleFixture{t: t, sync: s, home: home, clock: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)}
 }
 
-// mapping is the hook reporting kiroID, a conversation, in tabID: a report plus,
-// when the test planted no record for kiroID, a minimal conversation record under
-// the last-sorting hash dir "zz", so a record the test plants later wins the scan.
+// setter is a manager listing live, sharing the fixture's records.
+func (f *titleFixture) setter(live ...terminal.SessionID) *fakeSetter {
+	return &fakeSetter{live: live, records: f.records}
+}
+
+// kiroLocalArgv is what kiro-cli reports for a local conversation (tui.js TPr plus the id).
+func kiroLocalArgv(kiroID string) []string {
+	return []string{"kiro-cli", "chat", "--agent-engine=v3", "--resume-id", kiroID}
+}
+
+// kiroCloudArgv is what kiro-cli reports for a remote conversation (tui.js RPr plus the id).
+func kiroCloudArgv(kiroID string) []string {
+	return []string{"kiro-cli", "chat", "--agent-engine=v3", "--cloud", "--resume-id", kiroID}
+}
+
+// mapping is kiro-cli in tabID reporting the local conversation kiroID.
 func (f *titleFixture) mapping(tabID terminal.SessionID, kiroID string) {
-	f.t.Helper()
-	f.report(tabID, kiroID)
-	if !validKiroSessionID(kiroID) {
-		return
-	}
-	held, err := filepath.Glob(filepath.Join(f.home, ".kiro", "sessions", "*", kiroID, "session.json"))
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if len(held) == 0 {
-		f.session("zz", kiroID, `{"id":`+quote(kiroID)+`}`)
-	}
+	f.records[tabID] = &terminal.ProgramResume{Argv: kiroLocalArgv(kiroID), Cwd: "/work", PID: 42}
 }
 
-// report plants what the hook writes: an empty file named for kiroID in the
-// report directory named for the tab's TITLE HANDLE, its mtime one second after
-// the fixture's previous report. The handle comes from the real minting path, so
-// a test joins the two identities the same way the poller does.
-func (f *titleFixture) report(tabID terminal.SessionID, kiroID string) {
-	f.t.Helper()
-	dir := f.reportDir(tabID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		f.t.Fatalf("mkdir the report dir of %s: %v", tabID, err)
-	}
-	path := filepath.Join(dir, kiroID)
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		f.t.Fatalf("write report %s: %v", tabID, err)
-	}
-	f.clock = f.clock.Add(time.Second)
-	if err := os.Chtimes(path, f.clock, f.clock); err != nil {
-		f.t.Fatalf("date report %s: %v", tabID, err)
-	}
-}
-
-// reportDir is where the hook reports tabID's kiro sessions.
-func (f *titleFixture) reportDir(tabID terminal.SessionID) string {
-	f.t.Helper()
-	return filepath.Join(f.sync.stateDir, f.handle(tabID)+reportDirSuffix)
-}
-
-// handle mints (or returns) one tab's title handle, which is what a test
-// must use to name anything in the state directory: the report directory is
-// named for the handle and never for the tab, because a tab id is the /ws
-// capability token.
-func (f *titleFixture) handle(tabID terminal.SessionID) string {
-	f.t.Helper()
-	return titleHandleFor(f.t, f.sync, tabID)
-}
-
-// titleHandleFor is the fixture-free form, for tests that build a syncer
-// directly.
-func titleHandleFor(t *testing.T, s *sessionTitleSync, tabID terminal.SessionID) string {
-	t.Helper()
-	handle, err := s.titleHandle(tabID)
-	if err != nil {
-		t.Fatalf("mint a title handle for %s: %v", tabID, err)
-	}
-	return handle
-}
-
-// session plants a kiro session record under a per-workspace hash
-// directory, which is the level the syncer has to scan because the hash is
-// kiro's private business.
+// session plants a kiro session record under a per-workspace hash directory, the level the
+// syncer scans because the hash is kiro's private business.
 func (f *titleFixture) session(hash, kiroID, body string) {
 	f.t.Helper()
 	dir := filepath.Join(f.home, ".kiro", "sessions", hash, kiroID)
@@ -176,289 +117,18 @@ func quote(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
-// TestEnsureStateDirRefusesOnlyAPreExistingWidenedLevel pins the
-// distinction the created flag exists for: a level this process created is
-// tightened to 0700 and accepted (a filesystem with an inheritable
-// group-write ACL widens os.Mkdir's requested mode, and refusing our own
-// directory would disable tab titles for the container's life), while a
-// level that was ALREADY group/other-writable is refused -- pinned through
-// the gate by TestEnableSessionTitlesGatesBothConsumersOnTheVerdict.
-func TestEnsureStateDirRefusesOnlyAPreExistingWidenedLevel(t *testing.T) {
-	t.Run("a level we created is tightened, not refused", func(t *testing.T) {
-		root := filepath.Join(t.TempDir(), "state")
-		s := newSessionTitleSync(root, t.TempDir())
-		if err := s.ensureStateDir(); err != nil {
-			t.Fatalf("ensureStateDir over a self-created tree: %v", err)
-		}
-		for _, dir := range []string{root, s.stateDir} {
-			fi, err := os.Lstat(dir)
-			if err != nil {
-				t.Fatalf("lstat %s: %v", dir, err)
-			}
-			if perm := fi.Mode().Perm(); perm != 0o700 {
-				t.Errorf("%s mode = %#o, want 0700: a level we created must be tightened to what was asked for", dir, perm)
-			}
-		}
-	})
-	t.Run("a level created off-mode is tightened to 0700", func(t *testing.T) {
-		// umask is process-wide: this subtest must NOT call t.Parallel, and
-		// it restores the mask before any assertion can fail. A umask of
-		// 0o200 makes os.Mkdir(0o700) yield 0o500 -- a level WE created
-		// whose mode is not what was asked for -- and it is the only seam
-		// that reaches the chmod-tighten branch on a filesystem that does
-		// not widen modes. The temp parents are made BEFORE the mask
-		// changes, so only the two levels ensureStateDir creates are born
-		// off-mode.
-		parent, home := t.TempDir(), t.TempDir()
-		root := filepath.Join(parent, "state")
-		s := newSessionTitleSync(root, home)
-		old := syscall.Umask(0o200)
-		err := s.ensureStateDir()
-		syscall.Umask(old)
-		if err != nil {
-			t.Fatalf("ensureStateDir over a self-created off-mode tree: %v", err)
-		}
-		for _, dir := range []string{root, s.stateDir} {
-			fi, statErr := os.Lstat(dir)
-			if statErr != nil {
-				t.Fatalf("lstat %s: %v", dir, statErr)
-			}
-			if perm := fi.Mode().Perm(); perm != 0o700 {
-				t.Errorf("%s mode = %#o, want 0700: a level we created off-mode must be tightened", dir, perm)
-			}
-		}
-	})
-}
+const (
+	titleThreadA = "sess_11111111-2222-3333-4444-555555555555"
+	titleThreadB = "sess_99999999-8888-7777-6666-555555555555"
+	titleThreadC = "sess_44444444-3333-2222-1111-000000000000"
+)
 
-// TestEnsureStateDirRefusesAForeignOwnedLevel pins the ownership arm of the custody
-// check, which ensureStateLevel's own comment says nothing else covers: a
-// level at mode 0700 that is a real directory passes the type check, the
-// created check and the group/other-writable check, so OWNERSHIP is the
-// only thing standing between a level another local user controls and
-// pass()/forget() sweeping it with os.ReadDir and os.Remove every
-// sessionPollInterval.
-//
-// The foreign owner is the point rather than the mode: its holder can
-// rename the checked path or replace it with a symlink AFTER the verdict,
-// a post-check window the mode test cannot see.
-//
-// Requires the privilege to give a directory away, which this app has by
-// design (the image runs as root) and an unprivileged CI runner does not,
-// so the test skips there.
-func TestEnsureStateDirRefusesAForeignOwnedLevel(t *testing.T) {
-	const foreignUID, foreignGID = 65534, 65534 // nobody:nogroup, present on the Debian base
-
-	root := filepath.Join(t.TempDir(), "state")
-	if err := os.Mkdir(root, 0o700); err != nil {
-		t.Fatalf("make the level: %v", err)
-	}
-	// os.Mkdir's mode is a REQUEST -- the same fact ensureStateLevel is
-	// built around -- so ASK for the bait mode rather than assuming it: an
-	// inheritable group-write ACL widens the created level to 0770 and the
-	// fixture stops being bait. Chmod SETS the mode exactly even on the
-	// dataset that widens the mkdir, which is what keeps the ownership arm
-	// RUNNING there instead of skipping past it.
-	if err := os.Chmod(root, 0o700); err != nil {
-		t.Fatalf("tighten the level to the bait mode: %v", err)
-	}
-	if err := os.Chown(root, foreignUID, foreignGID); err != nil {
-		t.Skipf("cannot give a directory away here, so a foreign-owned level cannot be built: %v", err)
-	}
-	// Everything except ownership is what the check wants, so this
-	// fixture is only bait if the mode really is 0700 and the path really
-	// is a directory.
-	fi, err := os.Lstat(root)
-	if err != nil {
-		t.Fatalf("lstat the level: %v", err)
-	}
-	if !fi.Mode().IsDir() {
-		t.Fatalf("fixture is not a directory (mode %#o): os.Mkdir reported success, so this is a real anomaly rather than an environment limit", fi.Mode())
-	}
-	if perm := fi.Mode().Perm(); perm != 0o700 {
-		// Not a defect in the code under test: the chmod above ASKED for
-		// the bait mode and this filesystem still would not store it, so
-		// a level that passes every check but the ownership one cannot be
-		// built here. Skip like the Chown guard above.
-		t.Skipf("this filesystem stored mode %#o even after a chmod to 0o700, so a level that passes every check but the ownership one cannot be built here", perm)
-	}
-
-	if err := newSessionTitleSync(root, t.TempDir()).ensureStateDir(); err == nil {
-		t.Errorf("ensureStateDir accepted a level owned by uid %d; its owner can replace the checked path after the verdict, and pass()/forget() then ReadDir and Remove through whatever is there every tick", foreignUID)
-	}
-}
-
-// TestEnsureStateDirRefusesAPlantedPath pins the planted-path arm of the
-// custody check (the CWE-59 shape ensureStateDir's comment is mostly about)
-// and with it the load-bearing syscall choice: each level must be
-// inspected with Lstat, never Stat. Swapping the two silently re-opens the
-// planted-symlink delete loop: Stat follows the link to a directory this
-// process owns at mode 0700, every remaining check passes, and
-// pass()/forget() then ReadDir and Remove through the link every tick.
-func TestEnsureStateDirRefusesAPlantedPath(t *testing.T) {
-	t.Run("a symlink planted at the state root is refused, not followed", func(t *testing.T) {
-		target := t.TempDir()
-		if err := os.Chmod(target, 0o700); err != nil {
-			t.Fatalf("chmod target: %v", err)
-		}
-		root := filepath.Join(t.TempDir(), "state")
-		if err := os.Symlink(target, root); err != nil {
-			t.Fatalf("plant the symlink: %v", err)
-		}
-		s := newSessionTitleSync(root, t.TempDir())
-		if err := s.ensureStateDir(); err == nil {
-			t.Error("ensureStateDir accepted a symlink planted at the state root; pass() and forget() would then ReadDir and Remove through it every tick (the CWE-59 delete loop its own comment describes)")
-		}
-	})
-	t.Run("a plain file planted at the drop directory is refused", func(t *testing.T) {
-		root := filepath.Join(t.TempDir(), "state")
-		if err := os.Mkdir(root, 0o700); err != nil {
-			t.Fatalf("make the root: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(root, titleStateDirName), []byte("x"), 0o600); err != nil {
-			t.Fatalf("plant the file: %v", err)
-		}
-		s := newSessionTitleSync(root, t.TempDir())
-		if err := s.ensureStateDir(); err == nil {
-			t.Error("ensureStateDir accepted a plain file planted at the drop directory")
-		}
-	})
-}
-
-// TestEnforceLevelModeRefusesToRepairThroughAPlantedPath pins the two open
-// flags that make repairing a level by NAME safe: O_NOFOLLOW, so a symlink
-// swapped in after os.Mkdir reported success is refused instead of having
-// the mode of its TARGET rewritten to 0700, and O_DIRECTORY, so a plain
-// file under the same name is refused rather than fchmod'ed. Dropping
-// either flag hands a local user who wins the boot race a chmod on a path
-// of their choosing.
-//
-// Each planted case asserts the victim's mode is UNCHANGED, not merely
-// that an error came back: an implementation that followed the name and
-// then reported some later failure would still have performed the write
-// the refusal exists to prevent. The errno is deliberately not asserted --
-// the kernel returns ENOTDIR for a symlink under O_DIRECTORY|O_NOFOLLOW
-// but ELOOP without O_DIRECTORY, and both are refusals.
-func TestEnforceLevelModeRefusesToRepairThroughAPlantedPath(t *testing.T) {
-	t.Run("a symlink is refused and its target is not chmod'ed", func(t *testing.T) {
-		target := filepath.Join(t.TempDir(), "victim")
-		if err := os.Mkdir(target, 0o750); err != nil {
-			t.Fatalf("make the victim directory: %v", err)
-		}
-		// The mode the filesystem STORED, not the one os.Mkdir asked for:
-		// an inheritable group-write ACL can widen a created mode, and the
-		// property under test is that the victim is UNCHANGED -- compared
-		// against whatever it started as, never against the literal, or a
-		// refusal that WORKED would read as a repair through the link.
-		before, err := os.Lstat(target)
-		if err != nil {
-			t.Fatalf("lstat the victim before the refusal: %v", err)
-		}
-		link := filepath.Join(t.TempDir(), "level")
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatalf("plant the symlink: %v", err)
-		}
-		if _, err := enforceLevelMode(link); err == nil {
-			t.Error("enforceLevelMode followed a symlink planted at the level; O_NOFOLLOW is what turns that boot race into an error instead of a chmod on a path the attacker chose")
-		}
-		fi, err := os.Lstat(target)
-		if err != nil {
-			t.Fatalf("lstat the victim: %v", err)
-		}
-		if perm := fi.Mode().Perm(); perm != before.Mode().Perm() {
-			t.Errorf("the symlink target's mode = %#o, want it untouched at %#o: the repair was applied through the link", perm, before.Mode().Perm())
-		}
-	})
-	t.Run("a plain file is refused and not chmod'ed", func(t *testing.T) {
-		file := filepath.Join(t.TempDir(), "level")
-		if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
-			t.Fatalf("plant the file: %v", err)
-		}
-		// Same reason as the symlink case: the stored mode is the baseline.
-		before, err := os.Lstat(file)
-		if err != nil {
-			t.Fatalf("lstat the planted file before the refusal: %v", err)
-		}
-		if _, err := enforceLevelMode(file); err == nil {
-			t.Error("enforceLevelMode accepted a plain file as a level; O_DIRECTORY is what refuses it")
-		}
-		fi, err := os.Lstat(file)
-		if err != nil {
-			t.Fatalf("lstat the planted file: %v", err)
-		}
-		if perm := fi.Mode().Perm(); perm != before.Mode().Perm() {
-			t.Errorf("the planted file's mode = %#o, want it untouched at %#o", perm, before.Mode().Perm())
-		}
-	})
-	t.Run("a directory this process made is repaired and the stored mode reported", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "level")
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatalf("make the level: %v", err)
-		}
-		stored, err := enforceLevelMode(dir)
-		if err != nil {
-			t.Fatalf("enforceLevelMode over our own directory: %v", err)
-		}
-		if stored != 0o700 {
-			t.Errorf("reported stored mode = %#o, want 0700: ensureStateLevel's group/other-writable check reads this value, not a fresh stat", stored)
-		}
-		fi, err := os.Lstat(dir)
-		if err != nil {
-			t.Fatalf("lstat the level: %v", err)
-		}
-		if perm := fi.Mode().Perm(); perm != 0o700 {
-			t.Errorf("on-disk mode = %#o, want 0700: the repair did not take", perm)
-		}
-	})
-}
-
-// TestEnableSessionTitlesGatesBothConsumersOnTheVerdict pins that
-// ensureStateDir's refusal is AUTHORITATIVE rather than merely logged.
-// Both of the subsystem's sinks hang off this one call, and a warn-only
-// refusal left both pointed at the rejected path: the hook still received
-// WT_TITLE_STATE_DIR (so a directory another local user can read discloses
-// tab ids, which are /ws capability tokens) and the poller still swept it
-// with os.ReadDir + os.Remove. The nil-env half is pinned downstream by
-// TestChildEnvComposesBothOverlays.
-func TestEnableSessionTitlesGatesBothConsumersOnTheVerdict(t *testing.T) {
-	t.Run("a refused level yields no env and no poller", func(t *testing.T) {
-		root := filepath.Join(t.TempDir(), "state")
-		if err := os.Mkdir(root, 0o700); err != nil {
-			t.Fatalf("plant the root: %v", err)
-		}
-		// Pre-existing and group-writable: somebody else's shape, which
-		// ensureStateDir refuses because its owner can swap the checked path.
-		if err := os.Chmod(root, 0o770); err != nil {
-			t.Fatalf("widen the planted root: %v", err)
-		}
-		env := enableSessionTitles(newSessionTitleSync(root, t.TempDir()))
-		if env != nil {
-			t.Error("a refused state dir still produced a session title environment; the hook would write into the rejected path, and a non-nil verdict is also what starts the poller whose os.ReadDir + os.Remove sweep is the delete loop the verification exists to prevent")
-		}
-	})
-	t.Run("a verified level wires both", func(t *testing.T) {
-		s := newSessionTitleSync(filepath.Join(t.TempDir(), "state"), t.TempDir())
-		env := enableSessionTitles(s)
-		if env == nil {
-			t.Fatal("a verified state dir produced no session title environment: no hook could pair a tab with its kiro session, and the poller -- gated on this same value -- would never run")
-		}
-		got := env("tab1")
-		for _, want := range []string{"WT_TITLE_HANDLE=" + titleHandleFor(t, s, "tab1"), "WT_TITLE_STATE_DIR=" + s.stateDir} {
-			if !slices.Contains(got, want) {
-				t.Errorf("session title env = %v, want it to carry %q", got, want)
-			}
-		}
-	})
-}
-
-// TestSessionTitlePushesKiroTitle is the happy path end to end through the two
-// files the real system produces.
 func TestSessionTitlePushesKiroTitle(t *testing.T) {
 	f := newTitleFixture(t)
-	f.mapping("tab1", "sess_11111111-2222-3333-4444-555555555555")
-	f.session("hash0", "sess_11111111-2222-3333-4444-555555555555",
-		titleJSON("Kopia audit: landed, verified, cleaned"))
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("Kopia audit: landed, verified, cleaned"))
 
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
 	want := "tab1=Kopia audit: landed, verified, cleaned"
@@ -467,482 +137,113 @@ func TestSessionTitlePushesKiroTitle(t *testing.T) {
 	}
 }
 
-// TestSessionTitlePushesOnlyOnChange pins the de-duplication: the poller runs every
-// few seconds for the life of a tab, and a title changes a handful of times per
-// conversation, so an unchanged title must not call into the manager again.
+// The poller runs every few seconds for the life of a tab, and a title changes a handful of
+// times per conversation, so an unchanged title must not call into the manager again.
 func TestSessionTitlePushesOnlyOnChange(t *testing.T) {
 	f := newTitleFixture(t)
-	id := "sess_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	f.mapping("tab1", id)
-	f.session("hash0", id, titleJSON("first message verbatim"))
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("first message verbatim"))
 
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 1 {
 		t.Fatalf("pushed %v, want one push for an unchanged title", set.calls)
 	}
 
-	// The agent renames the session mid-conversation: that must reach the tab.
-	f.session("hash0", id, titleJSON("Fixing flaky CI checks"))
+	f.session("hash0", titleThreadA, titleJSON("Fixing flaky CI checks"))
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 2 || set.calls[1] != "tab1=Fixing flaky CI checks" {
 		t.Errorf("pushed %v, want the updated title as a second push", set.calls)
 	}
 }
 
-// TestSessionTitleSkipsUnusableTitles pins the cases that must leave the engine's
-// automatic name ladder alone rather than overwriting it with something worse.
 func TestSessionTitleSkipsUnusableTitles(t *testing.T) {
 	cases := map[string]string{
-		"kiro placeholder":  titleJSON(placeholderTitle),
-		"empty title":       titleJSON(""),
-		"whitespace only":   titleJSON("   "),
-		"title key absent":  `{"id":"x","status":"in_progress"}`,
-		"not json at all":   `this is not json`,
-		"json but not JSON": `{`,
+		"kiro placeholder": titleJSON(placeholderTitle),
+		"empty title":      titleJSON(""),
+		"whitespace only":  titleJSON("   "),
+		"title key absent": `{"id":"x","status":"in_progress"}`,
+		"not json at all":  `this is not json`,
+		"truncated json":   `{`,
+		"over the bound":   `{"title":"` + strings.Repeat("a", maxTitleFileBytes) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newTitleFixture(t)
-			id := "sess_deadbeef-0000-1111-2222-333333333333"
-			f.mapping("tab1", id)
-			f.session("hash0", id, body)
+			f.mapping("tab1", titleThreadA)
+			f.session("hash0", titleThreadA, body)
 
-			set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+			set := f.setter("tab1")
 			f.sync.pass(t.Context(), set)
 			if len(set.calls) != 0 {
 				t.Errorf("pushed %v, want nothing pushed", set.calls)
 			}
+			if got := f.sync.mappedSessions()["tab1"]; got != titleThreadA {
+				t.Errorf("mapped %q, want %q: the record names the conversation whatever its title", got, titleThreadA)
+			}
 		})
 	}
 }
 
-// TestSessionTitleNoMappingIsSilent covers the normal pre-first-hook state and the
-// state after an operator deletes the hook config: no mapping, no push, no error.
-func TestSessionTitleNoMappingIsSilent(t *testing.T) {
-	f := newTitleFixture(t)
-	// A session record exists but nothing paired it to a tab.
-	f.session("hash0", "sess_11111111-2222-3333-4444-555555555555", titleJSON("orphan"))
+// Only kiro-cli's two chat shapes name a conversation; the record is the engine's, so any
+// program in the tab could have reported it.
+func TestSessionTitleMapsOnlyAKiroConversation(t *testing.T) {
+	cases := map[string]*terminal.ProgramResume{
+		"no record":      nil,
+		"another tool":   {Argv: []string{"nvim", "-S", "/tmp/s.vim"}},
+		"project resume": {Argv: []string{"kiro-cli", "kmux", "--resume-id", titleThreadA}},
+		"extra argument": {Argv: append(kiroLocalArgv(titleThreadA), "--trust-all-tools")},
+		"malformed id":   {Argv: kiroLocalArgv("sess_../../etc")},
+	}
+	for name, rec := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newTitleFixture(t)
+			f.session("hash0", titleThreadA, titleJSON("not this tab's"))
+			f.records["tab1"] = rec
 
-	set := &fakeSetter{}
+			set := f.setter("tab1")
+			f.sync.pass(t.Context(), set)
+			if len(set.calls) != 0 || len(set.aliasCalls) != 0 {
+				t.Errorf("pushed %v and aliased %v, want neither", set.calls, set.aliasCalls)
+			}
+			if got := f.sync.mappedSessions(); len(got) != 0 {
+				t.Errorf("mappedSessions() = %v, want none", got)
+			}
+		})
+	}
+}
+
+// A remote conversation has no local record: the tab is mapped and aliased, and keeps the
+// automatic name.
+func TestSessionTitleMapsACloudConversationWithoutATitle(t *testing.T) {
+	f := newTitleFixture(t)
+	f.records["tab1"] = &terminal.ProgramResume{Argv: kiroCloudArgv(titleThreadA)}
+
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 0 {
-		t.Errorf("pushed %v with no mapping present, want nothing", set.calls)
+		t.Errorf("pushed %v, want no title", set.calls)
+	}
+	if got := f.sync.mappedSessions()["tab1"]; got != titleThreadA {
+		t.Errorf("mapped %q, want %q", got, titleThreadA)
+	}
+	if got := set.aliases["tab1"]; got != titleThreadA {
+		t.Errorf("alias = %q, want %q", got, titleThreadA)
 	}
 }
 
-// TestSessionTitleForgetsClosedTabs pins the cleanup: a tab closed while
-// the poller was reading returns false from the manager, and its report
-// directory must go so a long-lived container does not accumulate dead
-// pairings.
-func TestSessionTitleForgetsClosedTabs(t *testing.T) {
-	f := newTitleFixture(t)
-	id := "sess_11111111-2222-3333-4444-555555555555"
-	f.mapping("gonetab", id)
-	f.session("hash0", id, titleJSON("a real title"))
-	// Capture the handle BEFORE the sweep: forget drops it from the index,
-	// so asking afterwards would mint a fresh one and stat a name that was
-	// never written.
-	mappingPath := f.reportDir("gonetab")
-
-	// The tab is still in the manager's list at snapshot time and
-	// disappears at the push -- the within-sweep race this arm exists
-	// for, not the ordinary close, which pass() now reclaims before
-	// syncOne is reached at all.
-	set := &fakeSetter{missing: map[terminal.SessionID]bool{"gonetab": true}, live: []terminal.SessionID{"gonetab"}}
-	f.sync.pass(t.Context(), set)
-
-	if _, err := os.Stat(mappingPath); !os.IsNotExist(err) {
-		t.Errorf("reports of a closed tab still present (stat err = %v), want them removed", err)
-	}
-}
-
-// TestSessionTitleReclaimsAMappingWhoseTabIsGone pins pass()'s liveness
-// sweep, the reclaim path production actually takes: an ordinary close
-// leaves the tab's session.json title FROZEN, so syncOne's
-// `s.pushed[tabID] == title` memo returns before the SetSessionTitle-false
-// probe ever fires again. The manager no longer listing the tab is the
-// only signal that does not depend on a title still changing.
-// TestSessionTitleForgetsClosedTabs covers the other arm (still listed at
-// snapshot time, gone at the push).
-func TestSessionTitleReclaimsAMappingWhoseTabIsGone(t *testing.T) {
-	f := newTitleFixture(t)
-	id := "sess_11111111-2222-3333-4444-555555555555"
-	f.mapping("closedtab", id)
-	f.session("hash0", id, titleJSON("a real title"))
-	// Captured before the reclaim: the handle leaves the index with the
-	// reports, so resolving it afterwards would mint a new one.
-	mappingPath := f.reportDir("closedtab")
-
-	// First sweep with the tab live: the title is pushed and memoized,
-	// which is the state that used to hide the dead tab from the reclaim.
-	set := &fakeSetter{live: []terminal.SessionID{"closedtab"}}
-	f.sync.pass(t.Context(), set)
-	if len(set.calls) != 1 {
-		t.Fatalf("first pass pushed %v, want exactly one push before the tab closes", set.calls)
-	}
-
-	// The tab closes. The title never changes again, so only the
-	// manager's list can report it: the reports must go, and no
-	// further push may be attempted.
-	set.live = nil
-	f.sync.pass(t.Context(), set)
-
-	if _, err := os.Stat(mappingPath); !os.IsNotExist(err) {
-		t.Errorf("reports of a tab the manager no longer lists are still present (stat err = %v), want them reclaimed", err)
-	}
-	if len(set.calls) != 1 {
-		t.Errorf("pushed %v after the tab left the manager's list, want no second push: the sweep must reclaim before syncOne runs", set.calls)
-	}
-	if _, memoized := f.sync.pushed["closedtab"]; memoized {
-		t.Error("the pushed memo still holds the reclaimed tab; a recycled id would then be judged unchanged and never pushed")
-	}
-}
-
-// TestSessionTitleReclaimsAMappingWhoseHandleThisProcessNeverMinted pins
-// the arm the handle reshape made necessary: entry names are TITLE
-// HANDLES and handles live only in this process's index, so a file left
-// behind by a PREVIOUS server run in the same container (/tmp is
-// container-layer and survives a restart) resolves to no tab at all -- a
-// state the old tab-id key could not produce, since a stale tab id was
-// simply not live.
-func TestSessionTitleReclaimsAMappingWhoseHandleThisProcessNeverMinted(t *testing.T) {
-	f := newTitleFixture(t)
-	// A well-formed handle from a previous run: the right alphabet and
-	// length, just not in this process's index.
-	const stale = "0123456789abcdef0123456789abcdef"
-	stalePath := filepath.Join(f.sync.stateDir, stale+reportDirSuffix)
-	plantFile(t, filepath.Join(stalePath, "sess_11111111-2222-3333-4444-555555555555"), "")
-	// A live tab whose own handle IS known, so the sweep is not trivially
-	// empty and an over-broad reclaim shows up as a missing push.
-	kiroID := "sess_22222222-3333-4444-5555-666666666666"
-	f.mapping("tab1", kiroID)
-	f.session("hash0", kiroID, titleJSON("a real title"))
-	own := f.reportDir("tab1")
-
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-	f.sync.pass(t.Context(), set)
-
-	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
-		t.Errorf("reports named for a handle this process never minted survive (stat err = %v); every previous run's files would stay on disk for the container's life, growing the per-tick ReadDir", err)
-	}
-	if _, err := os.Stat(own); err != nil {
-		t.Errorf("stat the live tab's own reports = %v, want the unknown-handle reclaim to leave them alone", err)
-	}
-	if len(set.calls) != 1 {
-		t.Errorf("pushes = %v, want exactly the live tab's title: an unknown handle resolves to no tab, so nothing may be pushed for it", set.calls)
-	}
-}
-
-// TestSessionTitleRejectsHostileIdentifiers is the security half for the
-// one identifier this package validates: the kiro session id a report is
-// named for, chosen freely by a hostile writer and becoming a path
-// component under the kiro session store. The report directory's NAME needs
-// no predicate -- it is a title handle, every production value is an
-// os.ReadDir basename of the state dir, and pass() resolves it through
-// tabForHandle before anything reads it -- so only the kiro id is gated at
-// the Go boundary.
-func TestSessionTitleRejectsHostileIdentifiers(t *testing.T) {
-	t.Run("kiro id must look like a kiro session id", func(t *testing.T) {
-		for _, bad := range []string{
-			"../../../etc", "sess_../..", "sess_", "", "notasession",
-			"sess_" + strings.Repeat("a", 200), "sess_abc/def",
-			// Uppercase past F. The hex arm accepts A-F, so a widening
-			// of that arm admits the rest of the alphabet as a path
-			// component.
-			"sess_ZZZZZZZZ-0000-1111-2222-333333333333",
-		} {
-			if validKiroSessionID(bad) {
-				t.Errorf("validKiroSessionID(%q) = true, want false", bad)
-			}
-		}
-		if !validKiroSessionID("sess_11111111-2222-3333-4444-555555555555") {
-			t.Error("a real kiro session id was rejected")
-		}
-		// Uppercase hex, which the predicate accepts on purpose: a UUID
-		// rendered in upper case is still a kiro session id.
-		if !validKiroSessionID("sess_ABCDEF01-2345-6789-ABCD-EF0123456789") {
-			t.Error("an uppercase-hex kiro session id was rejected; the A-F arm exists to accept it")
-		}
-	})
-	t.Run("the length cap is inclusive", func(t *testing.T) {
-		// The id becomes a path component, so its length is bounded at
-		// 128. Only a pair either side of that number can tell an
-		// inclusive bound from an exclusive one.
-		atLimit := "sess_" + strings.Repeat("a", 123)
-		if len(atLimit) != 128 {
-			t.Fatalf("the fixture is %d characters, want 128: this case no longer sits on the boundary it exists to pin", len(atLimit))
-		}
-		if !validKiroSessionID(atLimit) {
-			t.Errorf("validKiroSessionID(a %d-character id) = false, want true: 128 is the longest id accepted, not the first one refused", len(atLimit))
-		}
-		pastLimit := "sess_" + strings.Repeat("a", 124)
-		if validKiroSessionID(pastLimit) {
-			t.Errorf("validKiroSessionID(a %d-character id) = true, want false", len(pastLimit))
-		}
-	})
-	t.Run("a report not named like a session id reads nothing", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", "..", titleJSON("outside the store"))
-		f.report("tab1", "notasession")
-		plantFile(t, filepath.Join(f.reportDir("tab1"), "sess_aaaaaaaa-0000-1111-2222-333333333333", "inner"), "")
-		f.session("hash0", "sess_aaaaaaaa-0000-1111-2222-333333333333", titleJSON("a directory is not a report"))
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-		f.sync.pass(t.Context(), set)
-		if len(set.calls) != 0 {
-			t.Errorf("pushed %v from a report that names no session, want nothing", set.calls)
-		}
-	})
-}
-
-// TestSessionTitleBoundsFileReads pins that a session record cannot make the
-// server allocate without bound: an oversized session.json is REFUSED at the
-// read (filesafe.ErrFileTooLarge) rather than truncated, so it proves nothing
-// and the tab it was reported in is not mapped to it.
-func TestSessionTitleBoundsFileReads(t *testing.T) {
-	f := newTitleFixture(t)
-	const id = "sess_11111111-2222-3333-4444-555555555555"
-	f.session("hash0", id, `{"title":"`+strings.Repeat("a", maxTitleFileBytes*3)+`"}`)
-	huge := filepath.Join(f.home, ".kiro", "sessions", "hash0", id, "session.json")
-	if _, err := readSmallFile(t.Context(), huge, maxTitleFileBytes); !errors.Is(err, filesafe.ErrFileTooLarge) {
-		t.Fatalf("readSmallFile(t.Context(), oversized, maxTitleFileBytes) = %v, want ErrFileTooLarge", err)
-	}
-	f.report("tab1", id)
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-	f.sync.pass(t.Context(), set)
-	if len(set.calls) != 0 || len(f.sync.mappedSessions()) != 0 {
-		t.Errorf("pushed %v and mapped %v from an oversized record, want neither", set.calls, f.sync.mappedSessions())
-	}
-}
-
-// TestSessionTitleEnvNamesWhatTheHookReads is the contract between the Go
-// side and the shell hook: the hook reads exactly these two variable
-// names, so a rename here silently stops every tab from being named.
-// hooks/session-title.sh is the other half and this asserts they agree.
-// The handle VALUE is the subject of
-// TestSessionTitleNeverExposesTheTabIDAsTheJoinKey; this leg pins the
-// names.
-func TestSessionTitleEnvNamesWhatTheHookReads(t *testing.T) {
-	f := newTitleFixture(t)
-	env := f.sync.sessionEnv("tab42")
-
-	want := map[string]string{
-		"WT_TITLE_HANDLE":    f.handle("tab42"),
-		"WT_TITLE_STATE_DIR": f.sync.stateDir,
-	}
-	got := make(map[string]string, len(env))
-	for _, kv := range env {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			t.Fatalf("env entry %q is not KEY=VALUE", kv)
-		}
-		got[k] = v
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("env %s = %q, want %q", k, got[k], v)
-		}
-	}
-	if len(got) != len(want) {
-		t.Errorf("env has %d entries (%v), want exactly %d", len(got), env, len(want))
-	}
-
-	script, err := os.ReadFile("hooks/session-title.sh")
-	if err != nil {
-		t.Fatalf("read the hook script: %v", err)
-	}
-	for k := range want {
-		if !strings.Contains(string(script), k) {
-			t.Errorf("hooks/session-title.sh does not mention %s; the hook and the server disagree on the variable name, so no tab would ever be named", k)
-		}
-	}
-	// The retired name must not linger anywhere in the hook: it used to
-	// carry the tab id, so a leftover reference would either be dead or
-	// -- worse -- a second writer naming files after a /ws capability
-	// token again.
-	if strings.Contains(string(script), "WT_SESSION_ID") {
-		t.Error("hooks/session-title.sh still references WT_SESSION_ID; the tab id is the /ws capability token and no longer travels to the hook")
-	}
-}
-
-// TestSessionTitleHookWriteFormatReachesThePoller is the OTHER half of
-// the cross-language contract: TestSessionTitleEnvNamesWhatTheHookReads
-// pins the two variable NAMES, this one pins the REPORT LAYOUT by running
-// the shipped script and letting the real poller consume what it wrote.
-// Nothing else executes hooks/session-title.sh -- every other test
-// fabricates the report itself. Both sides fail SILENTLY by
-// construction (the hook exits 0 on every failure path since a non-zero
-// exit can block the user's prompt, and the poller says nothing when the
-// name or location is wrong), so a drift would surface only as tabs
-// quietly reverting to the engine's automatic cwd label.
-func TestSessionTitleHookWriteFormatReachesThePoller(t *testing.T) {
-	sh, err := exec.LookPath("/bin/sh")
-	if err != nil {
-		t.Skipf("no /bin/sh on this host: %v", err)
-	}
-	const kiroID = "sess_0f8fad5b-d9cb-469f-a165-70867728950e"
-	const title = "Kopia audit: landed"
-
-	f := newTitleFixture(t)
-	// Run the REAL hook the image ships, in the environment the session
-	// factory injects, with the payload kiro-cli hands a hook on stdin.
-	cmd := exec.Command(sh, "hooks/session-title.sh")
-	cmd.Env = append(os.Environ(), f.sync.sessionEnv("tab42")...)
-	cmd.Stdin = strings.NewReader(`{"session_id":"` + kiroID + `"}`)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("hook: %v (output %q)", err, out)
-	}
-
-	// The hook chose the path from its environment; assert it chose the
-	// handle, because a poller that scans by handle and a hook that writes by
-	// anything else agree on nothing.
-	if _, err := os.Stat(filepath.Join(f.reportDir("tab42"), kiroID)); err != nil {
-		t.Fatalf("stat the report the hook wrote = %v, want it in the tab's title handle's report directory", err)
-	}
-
-	// Seed the kiro session record the poller resolves, then assert the pairing
-	// lands: the report the hook chose to write is one the poller finds and
-	// believes.
-	f.session("hash0", kiroID, titleJSON(title))
-	set := &fakeSetter{live: []terminal.SessionID{"tab42"}}
-	f.sync.pass(t.Context(), set)
-	if len(set.calls) != 1 || set.calls[0] != "tab42="+title {
-		t.Errorf("the hook's report did not reach the poller: got %v, want [%q]", set.calls, "tab42="+title)
-	}
-}
-
-// TestSessionTitleHookRefusesANameOutsideItsAlphabet pins the hook's path guard:
-// both the session id and the handle become path components under the state dir.
-func TestSessionTitleHookRefusesANameOutsideItsAlphabet(t *testing.T) {
-	sh, err := exec.LookPath("/bin/sh")
-	if err != nil {
-		t.Skipf("no /bin/sh on this host: %v", err)
-	}
-	for name, tc := range map[string]struct{ id, handle string }{
-		"a session id holding a slash": {id: "sess_../../escape", handle: "abc"},
-		"a handle holding a slash":     {id: "sess_0f8fad5b-d9cb-469f-a165-70867728950e", handle: "../escape"},
-		"an id that is not a session":  {id: "notes", handle: "abc"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			state := filepath.Join(root, "state")
-			cmd := exec.Command(sh, "hooks/session-title.sh")
-			cmd.Env = append(os.Environ(), "WT_TITLE_HANDLE="+tc.handle, "WT_TITLE_STATE_DIR="+state)
-			cmd.Stdin = strings.NewReader(`{"session_id":"` + tc.id + `"}`)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("hook: %v (output %q)", err, out)
-			}
-			entries, err := os.ReadDir(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(entries) != 0 {
-				t.Errorf("the hook wrote %d entries under %s, want none", len(entries), root)
-			}
-		})
-	}
-}
-
-// TestSessionTitleNeverExposesTheTabIDAsTheJoinKey pins the invariant the
-// whole handle mechanism exists for, in all three places this feature
-// writes an identifier: the hook's environment, the report directory NAME (a
-// directory under world-writable /tmp that neither this app nor kiro-cli
-// owns), and every log attribute. A tab id is the /ws attach+resume
-// capability token, so none of the three may carry it, whole or
-// truncated.
-//
-// slog.Default is process-global, so this test must not call t.Parallel.
-func TestSessionTitleNeverExposesTheTabIDAsTheJoinKey(t *testing.T) {
-	// Shaped like the engine's own newSessionID (128-bit crypto-random hex), which
-	// is what makes a substring search for it meaningful.
-	const tabID terminal.SessionID = "3f7a1c9e5b2d4086af13e7c05d9b2846"
-	const kiroID = "sess_11111111-2222-3333-4444-555555555555"
-
-	f := newTitleFixture(t)
-
-	// 1. The child environment. sessionEnv mints on first use, so ask it first and
-	// resolve the handle afterwards.
-	env := f.sync.sessionEnv(tabID)
-	handle := f.handle(tabID)
-	for _, kv := range env {
-		if strings.Contains(kv, string(tabID)) {
-			t.Errorf("child env entry %q carries the tab id; that value is the /ws attach+resume capability token", kv)
-		}
-	}
-	if !slices.Contains(env, "WT_TITLE_HANDLE="+handle) {
-		t.Fatalf("child env = %v, want it to carry WT_TITLE_HANDLE=%s", env, handle)
-	}
-	if handle == string(tabID) {
-		t.Fatal("the title handle IS the tab id; minting exists precisely so it is not")
-	}
-	// 128 bits of hex, the engine's own shape: unguessable on purpose
-	// even though the handle authenticates nothing.
-	if raw, err := hex.DecodeString(handle); err != nil || len(raw) != 16 {
-		t.Errorf("handle %q decoded to %d bytes (err %v), want 16 bytes of hex", handle, len(raw), err)
-	}
-
-	// 2. The report directory's name.
-	f.session("hash0", kiroID, titleJSON("Kopia audit: landed"))
-	f.mapping(tabID, kiroID)
-	entries, err := os.ReadDir(f.sync.stateDir)
-	if err != nil {
-		t.Fatalf("read the state dir: %v", err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("state dir holds %d entries, want exactly the one report directory", len(entries))
-	}
-	if name := entries[0].Name(); name != handle+reportDirSuffix {
-		t.Errorf("report directory is named %q, want the title handle %q plus %q: a name in this directory must not be a capability token", name, handle, reportDirSuffix)
-	}
-
-	// 3. Every log attribute. The sync path emits TWO records about a
-	// tab's reports -- the adopted title and an unusable report -- and the
-	// reclaim emits none, since forget logs only when os.RemoveAll fails.
-	// The third pass below proves the reclaim adds no record naming the
-	// tab id.
-	logged := capturedLog(t)
-
-	set := &fakeSetter{live: []terminal.SessionID{tabID}}
-	f.sync.pass(t.Context(), set)
-	f.mapping(tabID, "not-a-session-id")
-	f.sync.pass(t.Context(), set)
-	set.live = nil
-	f.sync.pass(t.Context(), set)
-
-	out := logged.String()
-	if strings.Contains(out, string(tabID)) {
-		t.Errorf("the tab id reached a log attribute whole; output was:\n%s", out)
-	}
-	// The truncating form too: `terminal.LogID(tabID)` is what a reviewer
-	// re-adding a "session" attribute would reach for, and 8 hex
-	// characters of a capability token is still 8 characters of one.
-	if truncated := terminal.LogID(tabID); strings.Contains(out, truncated) {
-		t.Errorf("the tab id reached a log attribute as %q; the handle is the diagnostic identifier for this feature, output was:\n%s", truncated, out)
-	}
-	if !strings.Contains(out, handle) {
-		t.Errorf("no log record named the title handle, so a tab's reports are undiagnosable; output was:\n%s", out)
-	}
-}
-
-// TestSessionTitleScansEveryWorkspaceHashDir pins the reason findSessionRecord
-// loops over the hash level at all: kiro-cli files each session under a
-// per-workspace hash directory, a /config volume accumulates one per
-// workspace path it has ever seen, and os.ReadDir returns them sorted --
-// so a tab's session is routinely NOT under the first entry.
 func TestSessionTitleScansEveryWorkspaceHashDir(t *testing.T) {
 	f := newTitleFixture(t)
 	id := "sess_abcdef01-2345-6789-abcd-ef0123456789"
 	f.mapping("tab1", id)
-	// Two earlier-sorting hash directories that do not hold this session:
-	// one belonging to another workspace, one with no sessions at all.
 	f.session("hash0", "sess_00000000-0000-0000-0000-000000000000", titleJSON("another workspace"))
 	if err := os.MkdirAll(filepath.Join(f.home, ".kiro", "sessions", "hash1"), 0o750); err != nil {
 		t.Fatalf("mkdir a hash directory with no sessions in it: %v", err)
 	}
 	f.session("hash2", id, titleJSON("Kopia audit: landed, verified, cleaned"))
 
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
 	want := "tab1=Kopia audit: landed, verified, cleaned"
@@ -951,116 +252,195 @@ func TestSessionTitleScansEveryWorkspaceHashDir(t *testing.T) {
 	}
 }
 
-// TestSessionTitleSanitizesUntrustedTitle pins the rune policy titleFromRecord
-// applies before the title reaches either sink it does not own: the slog
-// attribute in syncOne and the engine's client title rung, whose own
-// sanitizer drops only C0 + DEL.
+// The engine's rung drops only C0 and DEL, so bidi, C1 and line controls are the syncer's.
 func TestSessionTitleSanitizesUntrustedTitle(t *testing.T) {
 	f := newTitleFixture(t)
-	id := "sess_11111111-2222-3333-4444-555555555555"
-	f.mapping("tab1", id)
-	f.session("hash0", id, `{"title":"alpha\u202ebeta\nline\u0085tail"}`)
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, `{"title":"alpha\u202ebeta\nline\u0085tail"}`)
 
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
 	const want = "tab1=alpha beta line tail"
 	if len(set.calls) != 1 || set.calls[0] != want {
-		t.Errorf("pushed %q, want [%q]; browser and log title sinks must not receive bidi, C1, or line-control runes", set.calls, want)
+		t.Errorf("pushed %q, want [%q]", set.calls, want)
 	}
 }
 
-// TestSessionTitleClearsTheRungWhenTheTabIsRepointed pins the /chat and
-// /tangent switch: the hook re-points a live tab from one kiro session to
-// another and the new conversation has no usable title yet. Without the
-// clear the tab keeps displaying the PREVIOUS conversation's title --
-// forever if the new session never gains one -- because the engine
-// retains clientTitle until something replaces it.
+// /chat in a tab re-points its record to another conversation. The engine keeps a client
+// title until something replaces it, so a new conversation with no title yet must clear the
+// old one's.
 func TestSessionTitleClearsTheRungWhenTheTabIsRepointed(t *testing.T) {
 	f := newTitleFixture(t)
-	const first = "sess_11111111-2222-3333-4444-555555555555"
-	const second = "sess_99999999-8888-7777-6666-555555555555"
-	f.mapping("tab1", first)
-	f.session("hash0", first, titleJSON("the first conversation"))
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("the first conversation"))
 
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 	if want := "tab1=the first conversation"; len(set.calls) != 1 || set.calls[0] != want {
 		t.Fatalf("first pass pushed %v, want [%q]", set.calls, want)
 	}
 
-	// The hook re-points the tab. The new session's record exists but
-	// holds kiro's own placeholder, which titleFromRecord reads as "no title"
-	// -- the case that used to strand the first conversation's title on
-	// the tab.
-	f.mapping("tab1", second)
-	f.session("hash0", second, titleJSON(placeholderTitle))
+	f.mapping("tab1", titleThreadB)
+	f.session("hash0", titleThreadB, titleJSON(placeholderTitle))
 	f.sync.pass(t.Context(), set)
-
 	if want := "tab1="; len(set.calls) != 2 || set.calls[1] != want {
-		t.Fatalf("after the re-point pushed %v, want a clearing %q so the tab falls back to the engine's automatic ladder", set.calls, want)
-	}
-	if _, memoized := f.sync.pushed["tab1"]; memoized {
-		t.Error("the memo still holds the cleared tab; the new conversation's first real title would then be judged against the old one's")
+		t.Fatalf("after the re-point pushed %v, want a clearing %q", set.calls, want)
 	}
 
-	// The new conversation gains a real title: it must still be pushed after the clear
-	// dropped the tab's memo entry.
-	f.session("hash0", second, titleJSON("the second conversation"))
+	f.session("hash0", titleThreadB, titleJSON("the second conversation"))
 	f.sync.pass(t.Context(), set)
 	if want := "tab1=the second conversation"; len(set.calls) != 3 || set.calls[2] != want {
 		t.Errorf("after the new session gained a title pushed %v, want %q", set.calls, want)
 	}
 }
 
-// TestSessionTitleRepointWithATitleReplacesWithoutClearing pins the OTHER
-// half of the re-point branch: when the new conversation already has a
-// usable title the tab is re-labelled in ONE store and never blanked in
-// between, and the memo follows the new kiro session even when the two
-// titles are identical strings -- otherwise the memo keeps pointing at
-// the previous conversation forever.
+// A new conversation that already has a title replaces the old one in one push, and the memo
+// follows the conversation even when the two titles are the same text.
 func TestSessionTitleRepointWithATitleReplacesWithoutClearing(t *testing.T) {
 	f := newTitleFixture(t)
-	const first = "sess_11111111-2222-3333-4444-555555555555"
-	const second = "sess_99999999-8888-7777-6666-555555555555"
-	const third = "sess_44444444-3333-2222-1111-000000000000"
-	f.mapping("tab1", first)
-	f.session("hash0", first, titleJSON("the first conversation"))
-
-	set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("the first conversation"))
+	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
-	// The hook re-points the tab to a conversation that ALREADY has its title.
-	f.mapping("tab1", second)
-	f.session("hash0", second, titleJSON("the second conversation"))
+	f.mapping("tab1", titleThreadB)
+	f.session("hash0", titleThreadB, titleJSON("the second conversation"))
 	f.sync.pass(t.Context(), set)
-
-	if len(set.calls) != 2 || set.calls[0] != "tab1=the first conversation" || set.calls[1] != "tab1=the second conversation" {
-		t.Fatalf("pushed %v, want the two titles and no blanking push between them: a usable title replaces the rung in one store", set.calls)
-	}
-	if got := f.sync.pushed["tab1"]; got.kiroID != second {
-		t.Fatalf("memo kiroID = %q, want %q", got.kiroID, second)
+	if want := []string{"tab1=the first conversation", "tab1=the second conversation"}; !slices.Equal(set.calls, want) {
+		t.Fatalf("pushed %v, want %v", set.calls, want)
 	}
 
-	// A re-point whose new title happens to equal the old one still has
-	// to be pushed and memoized: the memo is keyed on the PAIR, so a
-	// title-only comparison would strand it on the previous session's id.
-	f.mapping("tab1", third)
-	f.session("hash0", third, titleJSON("the second conversation"))
+	f.mapping("tab1", titleThreadC)
+	f.session("hash0", titleThreadC, titleJSON("the second conversation"))
 	f.sync.pass(t.Context(), set)
-
 	if len(set.calls) != 3 || set.calls[2] != "tab1=the second conversation" {
 		t.Errorf("pushed %v, want a third push: a re-point is a change even when the title text is unchanged", set.calls)
 	}
-	if got := f.sync.pushed["tab1"]; got.kiroID != third {
-		t.Errorf("memo kiroID = %q, want %q: the memo must follow the re-point", got.kiroID, third)
+
+	// The memo now names titleThreadC: renaming titleThreadB must not reach the tab.
+	f.session("hash0", titleThreadB, titleJSON("renamed elsewhere"))
+	f.sync.pass(t.Context(), set)
+	if len(set.calls) != 3 {
+		t.Errorf("pushed %v, want no push for a conversation the tab left", set.calls)
 	}
 }
 
-// capturedLog swaps the process-global default logger for a Debug-level handler
-// writing into a buffer, restores the previous one when the test ends, and returns
-// the buffer. slog.Default is process-global, so no test using this may be parallel:
-// a parallel sibling's records would land in this buffer.
+// A clear, or a record in another shape, means the tab holds no conversation: its title from
+// the last one goes, and so does its mapping.
+func TestSessionTitleUnmappedTabLosesItsTitle(t *testing.T) {
+	for name, rec := range map[string]*terminal.ProgramResume{
+		"clear":         nil,
+		"another shape": {Argv: []string{"bash"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTitleFixture(t)
+			f.mapping("tab1", titleThreadA)
+			f.session("hash0", titleThreadA, titleJSON("a conversation"))
+			set := f.setter("tab1")
+			f.sync.pass(t.Context(), set)
+
+			f.records["tab1"] = rec
+			f.sync.pass(t.Context(), set)
+			f.sync.pass(t.Context(), set)
+
+			if want := []string{"tab1=a conversation", "tab1="}; !slices.Equal(set.calls, want) {
+				t.Errorf("pushed %v, want %v: one clear, then nothing", set.calls, want)
+			}
+			if got := f.sync.mappedSessions(); len(got) != 0 {
+				t.Errorf("mappedSessions() = %v, want none", got)
+			}
+
+			// The same conversation reported again is pushed again.
+			f.mapping("tab1", titleThreadA)
+			f.sync.pass(t.Context(), set)
+			if len(set.calls) != 3 || set.calls[2] != "tab1=a conversation" {
+				t.Errorf("pushed %v, want the title again once the tab reports it", set.calls)
+			}
+		})
+	}
+}
+
+// A tab that closed between the sweep's snapshot and its push returns false from the
+// manager; nothing about it may be kept.
+func TestSessionTitleForgetsATabThatClosedMidSweep(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("gonetab", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("a real title"))
+
+	set := f.setter("gonetab")
+	set.missing = map[terminal.SessionID]bool{"gonetab": true}
+	f.sync.pass(t.Context(), set)
+
+	if _, ok := f.sync.pushed["gonetab"]; ok {
+		t.Error("pushed still holds a tab the manager refused")
+	}
+	if _, ok := f.sync.aliased["gonetab"]; ok {
+		t.Error("aliased holds a tab the manager refused")
+	}
+}
+
+// A closed tab's title is frozen, so only the manager's list can say it is gone; a recycled
+// memo would judge a later tab's title unchanged.
+func TestSessionTitleForgetsAClosedTab(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("closedtab", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("a real title"))
+	set := f.setter("closedtab")
+	f.sync.pass(t.Context(), set)
+	if len(set.calls) != 1 {
+		t.Fatalf("first pass pushed %v, want exactly one push before the tab closes", set.calls)
+	}
+
+	set.live = nil
+	f.sync.pass(t.Context(), set)
+
+	if len(set.calls) != 1 {
+		t.Errorf("pushed %v after the tab left the manager's list, want no second push", set.calls)
+	}
+	if _, ok := f.sync.pushed["closedtab"]; ok {
+		t.Error("pushed still holds the closed tab")
+	}
+	if _, ok := f.sync.aliased["closedtab"]; ok {
+		t.Error("aliased still holds the closed tab")
+	}
+	if got := f.sync.mappedSessions(); len(got) != 0 {
+		t.Errorf("mappedSessions() = %v after the tab closed, want none", got)
+	}
+}
+
+func TestValidKiroSessionID(t *testing.T) {
+	for _, bad := range []string{
+		"../../../etc", "sess_../..", "sess_", "", "notasession",
+		"sess_" + strings.Repeat("a", 200), "sess_abc/def",
+		"sess_ZZZZZZZZ-0000-1111-2222-333333333333",
+	} {
+		if validKiroSessionID(bad) {
+			t.Errorf("validKiroSessionID(%q) = true, want false", bad)
+		}
+	}
+	for _, good := range []string{titleThreadA, "sess_ABCDEF01-2345-6789-ABCD-EF0123456789"} {
+		if !validKiroSessionID(good) {
+			t.Errorf("validKiroSessionID(%q) = false, want true", good)
+		}
+	}
+	t.Run("the length cap is inclusive", func(t *testing.T) {
+		atLimit := "sess_" + strings.Repeat("a", 123)
+		if len(atLimit) != 128 {
+			t.Fatalf("the fixture is %d characters, want 128", len(atLimit))
+		}
+		if !validKiroSessionID(atLimit) {
+			t.Error("validKiroSessionID(a 128-character id) = false, want true")
+		}
+		if validKiroSessionID(atLimit + "a") {
+			t.Error("validKiroSessionID(a 129-character id) = true, want false")
+		}
+	})
+}
+
+// capturedLog swaps the process-global default logger for a Debug-level handler writing into
+// a buffer, restores it when the test ends, and returns the buffer. No test using it may be
+// parallel.
 func capturedLog(t *testing.T) *strings.Builder {
 	t.Helper()
 	var buf strings.Builder
@@ -1068,418 +448,83 @@ func capturedLog(t *testing.T) *strings.Builder {
 	return &buf
 }
 
-// TestSessionTitleZeroMappingRecordNamesItsDiscriminator pins the sweep's
-// no-mapping diagnosis: which sweeps produce it, and the attribute that
-// tells its two causes apart. state_entries is what sends the reader to
-// the right half -- 0 means no report directory was there at all (the hook
-// never ran), while non-zero means there were and none decided a live tab.
-func TestSessionTitleZeroMappingRecordNamesItsDiscriminator(t *testing.T) {
-	// A fragment of the message, not all of it: the hint attribute beside
-	// it carries prose a whole-message match would make brittle.
-	const record = "no live tab has a kiro session mapping"
+// Serial: capturedLog swaps the process-global logger.
+func TestSessionTitleNoMappingRecord(t *testing.T) {
+	const record = "no live tab names a kiro-cli conversation"
 
-	t.Run("a live tab and an empty state dir reports zero entries", func(t *testing.T) {
+	t.Run("a live tab with no record is reported", func(t *testing.T) {
 		f := newTitleFixture(t)
 		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		out := logged.String()
-		if !strings.Contains(out, record) {
-			t.Errorf("pass() with one live tab and nothing in the state dir logged %q, want a record naming %q", out, record)
-		}
-		if !strings.Contains(out, "state_entries=0") {
-			t.Errorf("pass() logged %q, want state_entries=0: an empty directory is the hook-never-ran half of the diagnosis", out)
+		f.sync.pass(t.Context(), f.setter("tab1"))
+		if out := logged.String(); !strings.Contains(out, record) {
+			t.Errorf("logged %q, want a record naming %q", out, record)
 		}
 	})
 
-	t.Run("a live tab and one stale name reports one entry", func(t *testing.T) {
-		f := newTitleFixture(t)
-		// A well-formed handle from a previous run: the right alphabet
-		// and length, but no tab in this process answers to it, so the
-		// sweep reclaims it and leaves the live tab unmapped.
-		plantFile(t, filepath.Join(f.sync.stateDir, "0123456789abcdef0123456789abcdef"+reportDirSuffix,
-			"sess_11111111-2222-3333-4444-555555555555"), "")
-		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		out := logged.String()
-		if !strings.Contains(out, record) {
-			t.Errorf("pass() with one live tab and one stale name logged %q, want a record naming %q", out, record)
-		}
-		if !strings.Contains(out, "state_entries=1") {
-			t.Errorf("pass() logged %q, want state_entries=1: a name WAS present and belonged to no live tab, the opposite diagnosis from an empty directory", out)
-		}
-	})
-
-	t.Run("no live tab at all is silent", func(t *testing.T) {
+	t.Run("no live tab is silent", func(t *testing.T) {
 		f := newTitleFixture(t)
 		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{})
-
+		f.sync.pass(t.Context(), f.setter())
 		if out := logged.String(); strings.Contains(out, record) {
-			t.Errorf("pass() with no live tab logged %q, want no record naming %q: with no tabs open there is no tab wearing the wrong label", out, record)
+			t.Errorf("logged %q, want no record naming %q", out, record)
 		}
 	})
 
 	t.Run("a mapped tab is silent", func(t *testing.T) {
 		f := newTitleFixture(t)
-		id := "sess_22222222-3333-4444-5555-666666666666"
-		f.mapping("tab1", id)
-		f.session("hash0", id, titleJSON("a real title"))
+		f.mapping("tab1", titleThreadA)
 		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
+		f.sync.pass(t.Context(), f.setter("tab1"))
 		if out := logged.String(); strings.Contains(out, record) {
-			t.Errorf("pass() over a tab whose mapping resolved logged %q, want no record naming %q", out, record)
+			t.Errorf("logged %q, want no record naming %q", out, record)
 		}
 	})
 }
 
-// TestSessionTitleUnusableReportRecordSkipsAnEmptyDirectory pins the gate on
-// the unusable-report record: a report directory the hook has created but not
-// yet filled is a transient of every first report, while a report not named
-// for a kiro session is the only signal that something else writes there.
-func TestSessionTitleUnusableReportRecordSkipsAnEmptyDirectory(t *testing.T) {
-	const record = "report names no usable session id"
-
-	t.Run("a report not named for a session id is logged", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.report("tab1", "not-a-session-id")
-		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		if out := logged.String(); !strings.Contains(out, record) {
-			t.Errorf("pass() over a report named %q logged %q, want a record naming %q", "not-a-session-id", out, record)
-		}
-	})
-
-	t.Run("a report directory the hook has not filled yet is silent", func(t *testing.T) {
-		f := newTitleFixture(t)
-		if err := os.MkdirAll(f.reportDir("tab1"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		logged := capturedLog(t)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		if out := logged.String(); strings.Contains(out, record) {
-			t.Errorf("pass() over an empty report directory logged %q, want no record naming %q", out, record)
-		}
-	})
-}
-
-// TestSessionTitleReclaimIsSilentWhenItSucceeds pins the gate on forget's
-// failure record. The reclaim is routine -- every closed tab and every
-// file a previous run left behind goes through it -- so a record on the
-// SUCCESS path is one line per reclaim describing nothing wrong, and it
-// buries the case the record exists for: a mapping the sweep cannot
-// remove, which it then re-reads and re-reclaims on every tick forever.
-func TestSessionTitleReclaimIsSilentWhenItSucceeds(t *testing.T) {
-	const record = "could not drop a closed tab's session reports"
-
-	f := newTitleFixture(t)
-	id := "sess_11111111-2222-3333-4444-555555555555"
-	f.mapping("closedtab", id)
-	f.session("hash0", id, titleJSON("a real title"))
-	logged := capturedLog(t)
-
-	// The manager no longer lists closedtab, so the sweep reclaims its
-	// reports, which are present and removable -- the ordinary close.
-	f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"othertab"}})
-
-	if out := logged.String(); strings.Contains(out, record) {
-		t.Errorf("a reclaim that removed the file logged %q, want no record naming %q", out, record)
-	}
-}
-
-// TestNewSessionTitleSyncWarnsOnlyOnAnEmptyHome pins the constructor's one
-// diagnostic. With HOME blank, filepath.Join("", ".kiro", "sessions") is
-// RELATIVE, so every title read resolves against the server's working
-// directory and fails; the feature degrades to the automatic name ladder
-// either way, and this record is the only thing that says why.
+// With HOME blank, filepath.Join("", ".kiro", "sessions") is relative, so every title read
+// resolves against the server's working directory; this record is the only thing that says why.
 func TestNewSessionTitleSyncWarnsOnlyOnAnEmptyHome(t *testing.T) {
 	const record = "HOME is empty"
 
 	t.Run("a blank home says why no title will resolve", func(t *testing.T) {
 		logged := capturedLog(t)
-
-		newSessionTitleSync(t.TempDir(), "")
-
+		newSessionTitleSync("")
 		if out := logged.String(); !strings.Contains(out, record) {
-			t.Errorf("newSessionTitleSync with a blank home logged %q, want a record naming %q", out, record)
+			t.Errorf("logged %q, want a record naming %q", out, record)
 		}
 	})
 
 	t.Run("a real home is silent", func(t *testing.T) {
 		logged := capturedLog(t)
-
-		newSessionTitleSync(t.TempDir(), t.TempDir())
-
+		newSessionTitleSync(t.TempDir())
 		if out := logged.String(); strings.Contains(out, record) {
-			t.Errorf("newSessionTitleSync with a real home logged %q, want silence: the image always sets HOME", out)
+			t.Errorf("logged %q, want silence", out)
 		}
 	})
 }
 
-// TestSessionTitlePublishesTheMappingItResolved pins the surface the
-// workflow watcher joins through. Every case here has to keep failing if a
-// later edit re-points mappedSessions at pushed: that map is written only
-// after a SUCCESSFUL title push, so the fourth case -- a mapped tab whose
-// session record carries no usable title -- is the one it cannot serve.
+// The workflow watcher and the saved set join through mappedSessions, which is written at
+// mapping time: a mapped tab whose record has no usable title is still published.
 func TestSessionTitlePublishesTheMappingItResolved(t *testing.T) {
 	t.Run("one entry per live mapped tab", func(t *testing.T) {
 		f := newTitleFixture(t)
-		const one = "sess_11111111-2222-3333-4444-555555555555"
-		const two = "sess_99999999-8888-7777-6666-555555555555"
-		f.mapping("tab1", one)
-		f.mapping("tab2", two)
-		f.session("hash0", one, titleJSON("the first conversation"))
-		f.session("hash0", two, titleJSON("the second conversation"))
+		f.mapping("tab1", titleThreadA)
+		f.mapping("tab2", titleThreadB)
+		f.records["tab3"] = &terminal.ProgramResume{Argv: kiroCloudArgv(titleThreadC)}
+		f.session("hash0", titleThreadA, titleJSON(placeholderTitle))
 
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1", "tab2"}})
+		f.sync.pass(t.Context(), f.setter("tab1", "tab2", "tab3", "tab4"))
 
-		want := map[terminal.SessionID]string{"tab1": one, "tab2": two}
+		want := map[terminal.SessionID]string{"tab1": titleThreadA, "tab2": titleThreadB, "tab3": titleThreadC}
 		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
 			t.Errorf("mappedSessions() = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("a decision stands while the tab's reports or the state dir are gone", func(t *testing.T) {
-		f := newTitleFixture(t)
-		const id = "sess_11111111-2222-3333-4444-555555555555"
-		f.session("hash0", id, titleJSON("a conversation"))
-		f.mapping("tab1", id)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-
-		f.sync.pass(t.Context(), set)
-		if err := os.RemoveAll(f.reportDir("tab1")); err != nil {
-			t.Fatal(err)
-		}
-		f.sync.pass(t.Context(), set)
-		want := map[terminal.SessionID]string{"tab1": id}
-		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
-			t.Errorf("after the reports vanished mappedSessions() = %v, want %v: the server owns the decision, the hook only reports", got, want)
-		}
-
-		// A regular file where the directory was, rather than a chmod: this
-		// suite runs as root in the image, where a mode of 0 still reads.
-		if err := os.RemoveAll(f.sync.stateDir); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(f.sync.stateDir, []byte("not a directory"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		f.sync.pass(t.Context(), set)
-		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
-			t.Errorf("with the state dir unreadable mappedSessions() = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("a closed tab's decision is dropped", func(t *testing.T) {
-		f := newTitleFixture(t)
-		const id = "sess_11111111-2222-3333-4444-555555555555"
-		f.mapping("tab1", id)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-		f.sync.pass(t.Context(), set)
-
-		set.live = nil
-		f.sync.pass(t.Context(), set)
-
-		if got := f.sync.mappedSessions(); len(got) != 0 {
-			t.Errorf("mappedSessions() = %v after the tab closed, want none", got)
-		}
-		if _, ok := f.sync.decided["tab1"]; ok {
-			t.Error("the closed tab's decision is still held")
-		}
-	})
-
-	t.Run("a mapped tab with no usable title is still published", func(t *testing.T) {
-		f := newTitleFixture(t)
-		const id = "sess_11111111-2222-3333-4444-555555555555"
-		f.mapping("tab1", id)
-		f.session("hash0", id, titleJSON(placeholderTitle))
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-
-		f.sync.pass(t.Context(), set)
-
-		if len(set.calls) != 0 {
-			t.Fatalf("pushed %v, want nothing: the placeholder title is treated as absent", set.calls)
-		}
-		want := map[terminal.SessionID]string{"tab1": id}
-		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
-			t.Errorf("mappedSessions() = %v, want %v: the pairing is recorded at MAPPING time, so a tab with no title yet is still joinable", got, want)
 		}
 	})
 
 	t.Run("nothing is published before the first sweep", func(t *testing.T) {
 		f := newTitleFixture(t)
-
 		if got := f.sync.mappedSessions(); got != nil {
 			t.Errorf("mappedSessions() = %v before any sweep, want nil", got)
-		}
-	})
-}
-
-// stepJSON is the record KAS writes for a workflow step's session, trimmed to the fields
-// the join reads: the step marker and the launching session it reports to.
-func stepJSON(id, owner, title string) string {
-	return `{"id":` + quote(id) + `,"title":` + quote(title) + `,"rootConversationId":` + quote(owner) +
-		`,"_meta":{"kiro":{"workflow":{"type":"step"},"serverSession":{"role":"workflow-step","ownerSessionId":` + quote(owner) + `}}}}`
-}
-
-// A workflow step's session runs inside the launching tab's kiro-cli process, so its hooks
-// inherit the tab's title handle and report the step in the tab. The tab still holds the
-// launching conversation: that is what its title, URL and saved tab set must name, or a
-// restart resumes the step's thread in the tab.
-func TestSessionTitleMapsAWorkflowStepToTheTabsConversation(t *testing.T) {
-	const tab = "sess_11111111-2222-3333-4444-555555555555"
-	const step = "sess_99999999-8888-7777-6666-555555555555"
-
-	t.Run("a step written by the current KAS", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", tab, `{"id":`+quote(tab)+`,"title":"the tab's conversation"}`)
-		f.session("hash0", step, stepJSON(step, tab, "run · review #1"))
-		f.mapping("tab1", tab)
-		f.report("tab1", step)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-
-		f.sync.pass(t.Context(), set)
-
-		want := map[terminal.SessionID]string{"tab1": tab}
-		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
-			t.Errorf("mappedSessions() = %v, want %v", got, want)
-		}
-		if want := []string{"tab1=the tab's conversation"}; !slices.Equal(set.calls, want) {
-			t.Errorf("pushed %v, want %v", set.calls, want)
-		}
-		if got := set.aliases["tab1"]; got != tab {
-			t.Errorf("alias = %q, want %q", got, tab)
-		}
-	})
-
-	t.Run("an older step record with no serverSession", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", tab, `{"id":`+quote(tab)+`,"title":"the tab's conversation"}`)
-		f.session("hash1", step, `{"id":`+quote(step)+`,"title":"run · build #1","rootConversationId":`+quote(tab)+
-			`,"_meta":{"kiro":{"workflow":{"type":"step"}}}}`)
-		f.mapping("tab1", tab)
-		f.report("tab1", step)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Errorf("mapped %q, want %q", got, tab)
-		}
-	})
-
-	t.Run("a top-level session with a root conversation is a conversation", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", step, `{"id":`+quote(step)+`,"title":"a fork","rootConversationId":`+quote(tab)+`}`)
-		f.mapping("tab1", tab)
-		f.report("tab1", step)
-
-		f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-		if got := f.sync.mappedSessions()["tab1"]; got != step {
-			t.Errorf("mapped %q, want %q: only a workflow step marker keeps a session from being the tab's", got, step)
-		}
-	})
-
-	t.Run("a step naming a malformed or circular owner is still a step", func(t *testing.T) {
-		for name, owner := range map[string]string{"malformed": "../../etc", "itself": step} {
-			t.Run(name, func(t *testing.T) {
-				f := newTitleFixture(t)
-				f.mapping("tab1", tab)
-				f.session("hash0", step, stepJSON(step, owner, "run · review #1"))
-				f.report("tab1", step)
-
-				f.sync.pass(t.Context(), &fakeSetter{live: []terminal.SessionID{"tab1"}})
-
-				if got := f.sync.mappedSessions()["tab1"]; got != tab {
-					t.Errorf("mapped %q, want %q", got, tab)
-				}
-			})
-		}
-	})
-
-	t.Run("a step whose record cannot be read never becomes the tab's conversation", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", tab, `{"id":`+quote(tab)+`,"title":"the tab's conversation"}`)
-		f.mapping("tab1", tab)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-		f.sync.pass(t.Context(), set)
-		// The step's record is over the read bound, so nothing proves what it is.
-		f.session("hash0", step, `{"id":`+quote(step)+`,"title":"`+strings.Repeat("x", maxTitleFileBytes)+`"}`)
-		f.report("tab1", step)
-
-		f.sync.pass(t.Context(), set)
-
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Errorf("mapped %q, want the tab's own conversation %q", got, tab)
-		}
-		if got := set.aliases["tab1"]; got != tab {
-			t.Errorf("alias = %q, want %q", got, tab)
-		}
-	})
-
-	t.Run("a step reported first leaves the tab undecided until its conversation reports", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", step, stepJSON(step, tab, "run · review #1"))
-		f.report("tab1", step)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-
-		f.sync.pass(t.Context(), set)
-		if got, ok := f.sync.mappedSessions()["tab1"]; ok {
-			t.Fatalf("mapped %q from a step alone, want no decision", got)
-		}
-
-		f.mapping("tab1", tab)
-		f.sync.pass(t.Context(), set)
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Errorf("mapped %q, want %q", got, tab)
-		}
-	})
-
-	t.Run("a report older than the decision does not move it", func(t *testing.T) {
-		f := newTitleFixture(t)
-		const other = "sess_44444444-3333-2222-1111-000000000000"
-		f.mapping("tab1", other)
-		f.mapping("tab1", tab)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-		f.sync.pass(t.Context(), set)
-		// other's record was unreadable at its report, then becomes readable: its report
-		// is older than the decision, so the decision stands.
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Fatalf("mapped %q, want the newest report %q", got, tab)
-		}
-		f.sync.pass(t.Context(), set)
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Errorf("mapped %q on the next pass, want %q", got, tab)
-		}
-	})
-
-	t.Run("a seed holds until the hook reports", func(t *testing.T) {
-		f := newTitleFixture(t)
-		f.session("hash0", tab, `{"id":`+quote(tab)+`,"title":"restored"}`)
-		f.handle("tab1")
-		f.sync.seedConversation("tab1", tab)
-		set := &fakeSetter{live: []terminal.SessionID{"tab1"}}
-
-		f.sync.pass(t.Context(), set)
-		if got := f.sync.mappedSessions()["tab1"]; got != tab {
-			t.Fatalf("mapped %q from the seed, want %q", got, tab)
-		}
-
-		const next = "sess_44444444-3333-2222-1111-000000000000"
-		f.mapping("tab1", next)
-		f.sync.pass(t.Context(), set)
-		if got := f.sync.mappedSessions()["tab1"]; got != next {
-			t.Errorf("mapped %q after /chat reported %q, want the report to win", got, next)
 		}
 	})
 }

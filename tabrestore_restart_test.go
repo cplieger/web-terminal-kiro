@@ -21,10 +21,11 @@ import (
 // over temp directories.
 type bootFixture struct {
 	pollers *sessionPollers
+	deps    *routeDeps
 	mgr     *terminal.SessionManager
 	store   *tabStore
 	srv     *httptest.Server
-	build   func(string) func(terminal.SessionID) *terminal.Handler
+	build   func(*terminal.ProgramResume) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool
 	set     terminal.SessionSet
 	cancel  context.CancelFunc
@@ -32,8 +33,13 @@ type bootFixture struct {
 	restore bool
 }
 
-// boot wires one run. Each tab's command records its positional args into argvDir under
-// its title handle, then waits on stdin.
+// argvRecorder is a tab command body: record the positional args into argvDir under the
+// shell's pid, then wait on stdin.
+func argvRecorder(argvDir string) string {
+	return `printf '%s\n' "$@" >"` + argvDir + `/$$"; exec cat`
+}
+
+// boot wires one run. Each tab's command records its positional args into argvDir.
 func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	t.Helper()
 	f := &bootFixture{pending: new(atomic.Bool)}
@@ -41,16 +47,15 @@ func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	t.Cleanup(f.cancel)
 	f.store = newTabStore(configDir)
 	f.set, f.restore = f.store.load(f.ctx)
-	f.pollers = newSessionPollers(filepath.Join(t.TempDir(), "state"), home, f.store)
+	f.pollers = newSessionPollers(home, f.store)
 	f.pending.Store(f.restore && len(f.set.Sessions) > 0)
 	deps := newTestDeps(true)
 	deps.restoring = f.pending.Load
-	deps.sessionTitleEnv = f.pollers.sessionEnv
-	deps.cmd = staticCmd("/bin/sh", "-c",
-		`printf '%s\n' "$@" >"`+argvDir+`/$WT_TITLE_HANDLE-$$"; exec cat`, "sh", "--tui")
+	deps.cmd = staticCmd("/bin/sh", "-c", argvRecorder(argvDir), "sh", "--tui")
+	f.deps = deps
 	f.build = newSessionBuilder(deps)
 	mux := http.NewServeMux()
-	f.mgr = registerRoutes(mux, deps, f.build(""))
+	f.mgr = registerRoutes(mux, deps, f.build(nil))
 	t.Cleanup(func() { shutdownManager(t, f.mgr) })
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -84,54 +89,56 @@ func (f *bootFixture) mustCall(t *testing.T, method, path, body string, want int
 	return raw
 }
 
-// awaitArgv reads the args the tab with this title handle was started with.
-func awaitArgv(t *testing.T, argvDir, handle string) []string {
+// awaitArgvs reads the args every tab started in argvDir recorded, once n have.
+func awaitArgvs(t *testing.T, argvDir string, n int) [][]string {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		matches, _ := filepath.Glob(filepath.Join(argvDir, handle+"-*"))
-		if len(matches) == 1 {
-			if raw, err := os.ReadFile(matches[0]); err == nil && strings.HasSuffix(string(raw), "\n") {
-				return strings.Fields(string(raw))
+		matches, _ := filepath.Glob(filepath.Join(argvDir, "*"))
+		var out [][]string
+		for _, m := range matches {
+			if raw, err := os.ReadFile(m); err == nil && strings.HasSuffix(string(raw), "\n") {
+				out = append(out, strings.Fields(string(raw)))
 			}
 		}
+		if len(out) == n && len(matches) == n {
+			return out
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no argv recorded for title handle %s (%d files)", handle, len(matches))
+			t.Fatalf("%d complete argv records of %d files, want %d", len(out), len(matches), n)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
 func TestTabRestore_survivesARestart(t *testing.T) {
-	configDir, home, argvDir := t.TempDir(), t.TempDir(), t.TempDir()
+	configDir, home := t.TempDir(), t.TempDir()
 
-	// Boot 1: three tabs, one mapped to a kiro conversation, one pinned, a reorder
-	// and a split, then one poller pass and the production shutdown.
-	b1 := boot(t, configDir, home, argvDir)
+	// Boot 1: three tabs, the middle one's kiro-cli reporting a conversation over OSC 7577,
+	// one pinned, a reorder and a split, then one poller pass and the production shutdown.
+	b1 := boot(t, configDir, home, t.TempDir())
 	if b1.restore {
 		t.Fatal("boot 1 found a saved set in an empty config dir")
 	}
 	b1.store.arm()
-	var tabs []terminal.SessionInfo
-	for range 3 {
+	recordDir := plantRecord(t, home, resumeA, resumeA, "restored title")
+	lock := plantStaleLock(t, recordDir)
+	reporting := *b1.deps
+	reporting.cmd = staticCmd("/bin/sh", "-c", osc7577Report(kiroLocalArgv(resumeA)...)+"exec cat")
+	post := func() terminal.SessionInfo {
 		var info terminal.SessionInfo
 		if err := json.Unmarshal(b1.mustCall(t, http.MethodPost, terminal.SessionsPath, "", http.StatusCreated), &info); err != nil {
 			t.Fatal(err)
 		}
-		tabs = append(tabs, info)
+		return info
 	}
-	recordDir := plantRecord(t, home, resumeA, resumeA, "restored title")
-	lock := plantStaleLock(t, recordDir)
-	handle, ok := b1.pollers.titles.handleFor(tabs[1].ID)
-	if !ok {
-		t.Fatal("tab 1 has no title handle")
-	}
-	if err := os.MkdirAll(filepath.Join(b1.pollers.titles.stateDir, handle+reportDirSuffix), 0o700); err != nil {
+	tabs := []terminal.SessionInfo{post()}
+	reported, err := b1.mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(&reporting)(nil)})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b1.pollers.titles.stateDir, handle+reportDirSuffix, resumeA), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	tabs = append(tabs, reported, post())
+	waitRecord(t, b1.mgr, tabs[1].ID, "tab 1's report was never accepted", func(r *terminal.ProgramResume) bool { return r != nil })
 	b1.mustCall(t, http.MethodPut, terminal.SessionsSubtreePath+string(tabs[2].ID)+"/pinned-title", `{"title":"pinned two"}`, http.StatusNoContent)
 	b1.mustCall(t, http.MethodPut, terminal.SessionsSubtreePath+"order",
 		`{"order":["`+string(tabs[2].ID)+`","`+string(tabs[0].ID)+`","`+string(tabs[1].ID)+`"]}`, http.StatusNoContent)
@@ -141,6 +148,7 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	newSessionShutdown(b1.cancel, b1.mgr)(context.Background())
 
 	// Boot 2: a fresh store, routes and restorer over the same config dir and home.
+	argvDir := t.TempDir()
 	b2 := boot(t, configDir, home, argvDir)
 	if !b2.restore || !b2.pending.Load() {
 		t.Fatalf("boot 2 restore = %v pending = %v, want the saved set pending", b2.restore, b2.pending.Load())
@@ -178,27 +186,31 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 		t.Errorf("restored layout = %+v, want the split over the resumed tab and the pinned one, right selected, handle 0.3", layout)
 	}
 
-	for i, info := range list {
-		h, ok := b2.pollers.titles.handleFor(info.ID)
-		if !ok {
-			t.Fatalf("restored tab %d has no title handle", i)
+	var resumed, freshChats int
+	for _, argv := range awaitArgvs(t, argvDir, 3) {
+		switch {
+		case slices.Equal(argv, []string{"--tui", "--resume-id", resumeA}):
+			resumed++
+		case slices.Equal(argv, []string{"--tui"}):
+			freshChats++
+		default:
+			t.Errorf("a restored tab started with %v", argv)
 		}
-		argv := awaitArgv(t, argvDir, h)
-		want := []string{"--tui"}
-		if info.Alias == resumeA {
-			want = []string{"--tui", "--resume-id", resumeA}
-		}
-		if !slices.Equal(argv, want) {
-			t.Errorf("restored tab %d (%s) argv = %v, want %v", i, info.Alias, argv, want)
-		}
+	}
+	if resumed != 1 || freshChats != 2 {
+		t.Errorf("restored %d resumes and %d fresh chats, want 1 and 2", resumed, freshChats)
 	}
 	if _, err := os.Lstat(lock); !os.IsNotExist(err) {
 		t.Errorf("the stale .lock survived the restore (%v)", err)
 	}
+	// The restored tab's kiro-cli has not reported: its saved record maps it.
 	b2.pollers.pass(b2.ctx, b2.mgr)
 	for _, info := range b2.mgr.List() {
 		if info.Alias == resumeA && info.Title != "restored title" {
 			t.Errorf("resumed tab title = %q after one pass, want the record's", info.Title)
 		}
+	}
+	if got := b2.pollers.titles.mappedSessions()[list[2].ID]; got != resumeA {
+		t.Errorf("resumed tab mapped to %q, want %q", got, resumeA)
 	}
 }

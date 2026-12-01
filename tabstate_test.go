@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -84,7 +85,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	dir := t.TempDir()
 	store := newTabStore(dir)
 	store.arm()
-	store.persist(t.Context(), mgr, nil)
+	store.persist(t.Context(), mgr)
 
 	fi, err := os.Stat(store.path)
 	if err != nil {
@@ -100,7 +101,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	want := terminal.SessionSet{
 		Version: terminal.SessionSetVersion,
 		Sessions: []terminal.SessionSetEntry{
-			{Alias: resumeA, Resume: resumeA},
+			{Alias: resumeA},
 			{Alias: listedAlias(t, mgr, b), PinnedTitle: "fix build"},
 		},
 	}
@@ -109,7 +110,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	}
 
 	ino := fi.Sys().(*syscall.Stat_t).Ino
-	store.persist(t.Context(), mgr, nil)
+	store.persist(t.Context(), mgr)
 	again, err := os.Stat(store.path)
 	if err != nil {
 		t.Fatalf("stat tabs.json: %v", err)
@@ -205,7 +206,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 			moved, _ := os.Lstat(aside)
 
 			store.arm()
-			store.persist(t.Context(), liveSet, nil)
+			store.persist(t.Context(), liveSet)
 			// Lstat first: reading a FIFO left in place would block the test.
 			if fi, err := os.Lstat(store.path); err != nil || !fi.Mode().IsRegular() {
 				t.Fatalf("tabs.json after a save is not a regular file (%v)", err)
@@ -237,7 +238,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 			t.Errorf("could-not-move Errors = %d, want 1", n)
 		}
 		store.arm()
-		store.persist(t.Context(), liveSet, nil)
+		store.persist(t.Context(), liveSet)
 		if got := mustReadFile(t, store.path); !bytes.Equal(got, corrupt) {
 			t.Errorf("tabs.json = %q after a save, want the unmovable file kept byte-identical", got)
 		}
@@ -271,7 +272,7 @@ func TestTabStore_disarmedNeverWrites(t *testing.T) {
 	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
 		t.Fatalf("plant tabs.json: %v", err)
 	}
-	store.persist(t.Context(), liveSet, nil)
+	store.persist(t.Context(), liveSet)
 	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
 		t.Errorf("a disarmed store wrote %q, want the file untouched", got)
 	}
@@ -284,7 +285,7 @@ func TestTabStore_cancelledContextAfterShutdownDoesNotWipe(t *testing.T) {
 	store := newTabStore(t.TempDir())
 	store.arm()
 	ctx, cancel := context.WithCancel(t.Context())
-	store.persist(ctx, mgr, nil)
+	store.persist(ctx, mgr)
 	saved := mustReadFile(t, store.path)
 	if got := readSavedSet(t, store.path); len(got.Sessions) != 2 {
 		t.Fatalf("saved %d tabs, want 2", len(got.Sessions))
@@ -292,7 +293,7 @@ func TestTabStore_cancelledContextAfterShutdownDoesNotWipe(t *testing.T) {
 
 	cancel()
 	shutdownManager(t, mgr)
-	store.persist(ctx, mgr, nil)
+	store.persist(ctx, mgr)
 	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
 		t.Errorf("a save after shutdown wrote %s, want the pre-shutdown set kept", got)
 	}
@@ -319,11 +320,11 @@ func TestTabStore_retriesAFailedWrite(t *testing.T) {
 	}
 	store.arm()
 
-	store.persist(t.Context(), liveSet, nil)
+	store.persist(t.Context(), liveSet)
 	if n := logLines(logs, "WARN", failedMsg); n != 1 {
 		t.Fatalf("write-failed Warns after one failing pass = %d, want 1", n)
 	}
-	store.persist(t.Context(), liveSet, nil)
+	store.persist(t.Context(), liveSet)
 	if n := logLines(logs, "WARN", failedMsg); n != 1 {
 		t.Errorf("write-failed Warns after two failing passes = %d, want still 1", n)
 	}
@@ -334,14 +335,14 @@ func TestTabStore_retriesAFailedWrite(t *testing.T) {
 	if err := os.RemoveAll(store.path); err != nil {
 		t.Fatalf("remove the blocking directory: %v", err)
 	}
-	store.persist(t.Context(), liveSet, nil)
+	store.persist(t.Context(), liveSet)
 	if got := readSavedSet(t, store.path); len(got.Sessions) != 1 || got.Sessions[0].Alias != "k3q7m2xa" {
 		t.Errorf("tabs.json after the condition cleared = %+v, want the unchanged live set retried and saved", got)
 	}
 	if n := logLines(logs, "INFO", recoveredMsg); n != 1 {
 		t.Errorf("recovery Infos = %d, want 1", n)
 	}
-	store.persist(t.Context(), liveSet, nil)
+	store.persist(t.Context(), liveSet)
 	if n := logLines(logs, "INFO", recoveredMsg); n != 1 {
 		t.Errorf("recovery Infos after a further pass = %d, want still 1", n)
 	}
@@ -353,43 +354,49 @@ func TestTabStore_userCloseRemovesTheEntry(t *testing.T) {
 	b := createTab(t, mgr)
 	store := newTabStore(t.TempDir())
 	store.arm()
-	store.persist(t.Context(), mgr, nil)
+	store.persist(t.Context(), mgr)
 	if !mgr.Close(a) {
 		t.Fatal("Close = false")
 	}
-	store.persist(t.Context(), mgr, nil)
+	store.persist(t.Context(), mgr)
 	got := readSavedSet(t, store.path)
 	if len(got.Sessions) != 1 || got.Sessions[0].Alias != listedAlias(t, mgr, b) {
 		t.Errorf("saved %+v after a close, want only the remaining tab", got.Sessions)
 	}
 }
 
-func TestTabStore_persistFallsBackToTheAlias(t *testing.T) {
-	mgr := catManager(t)
-	id := createTab(t, mgr)
-	tests := []struct {
-		mapped map[terminal.SessionID]string
-		name   string
-		alias  string
-		want   string
-	}{
-		{name: "a kiro session alias", alias: resumeA, want: resumeA},
-		{name: "a minted alias", alias: "k3q7m2xa", want: ""},
-		{name: "a loose sess_ alias", alias: "sess_-", want: ""},
-		{name: "a mapped id outranks the alias", alias: resumeA, mapped: map[terminal.SessionID]string{id: resumeB}, want: resumeB},
+// The saved entry carries the tab's OSC 7577 record and no resume token: an alias naming a
+// conversation is not evidence the tab still holds it.
+func TestTabStore_persistSavesTheRecord(t *testing.T) {
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/sh", "-c", osc7577Report(kiroLocalArgv(resumeA)...)+"exec cat")
+	build := newSessionBuilder(deps)
+	mgr := terminal.NewSessionManager(build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	reported := createTab(t, mgr)
+	waitRecord(t, mgr, reported, "the tab never accepted its report", func(r *terminal.ProgramResume) bool { return r != nil })
+	deps.cmd = staticCmd("/bin/sh", "-c", "exec cat")
+	silent, err := mgr.CreateWith(terminal.CreateSpec{Build: build(nil)})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if !mgr.SetSessionAlias(id, tt.alias) {
-				t.Fatalf("SetSessionAlias(%q) = false", tt.alias)
-			}
-			store := newTabStore(t.TempDir())
-			store.arm()
-			store.persist(t.Context(), mgr, tt.mapped)
-			if got := readSavedSet(t, store.path).Sessions[0].Resume; got != tt.want {
-				t.Errorf("saved resume = %q, want %q", got, tt.want)
-			}
-		})
+	if !mgr.SetSessionAlias(silent.ID, resumeB) {
+		t.Fatal("alias the silent tab")
+	}
+
+	store := newTabStore(t.TempDir())
+	store.arm()
+	store.persist(t.Context(), mgr)
+
+	got := readSavedSet(t, store.path).Sessions
+	if len(got) != 2 {
+		t.Fatalf("saved %d entries, want 2", len(got))
+	}
+	if got[0].Resume != "" || got[0].ProgramResume == nil || !slices.Equal(got[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
+		t.Errorf("reported tab saved as %+v (record %+v), want its record and no resume token", got[0], got[0].ProgramResume)
+	}
+	if got[1].Resume != "" || got[1].ProgramResume != nil {
+		t.Errorf("silent tab aliased after a conversation saved as %+v, want no record and no resume token", got[1])
 	}
 }
 
