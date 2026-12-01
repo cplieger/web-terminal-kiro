@@ -51,14 +51,36 @@ func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 	return kiroResume{id: rest[1], cloud: cloud}, true
 }
 
-// args is the resume tail appended to a tab's command cmd: --resume-id <id>, after --cloud
-// for a remote conversation unless cmd already carries it.
-func (k kiroResume) args(cmd []string) []string {
-	if k.cloud && !slices.Contains(cmd, kiroCloudFlag) {
-		return []string{kiroCloudFlag, kiroResumeFlag, k.id}
+// argv is cmd, a sessionCommand argv, resuming k. The saved record decides the source and
+// the conversation, so a configured chat flag that picks either is dropped. k's flags go
+// after the rest, ahead of any "--" that ends kiro-cli's options.
+func (k kiroResume) argv(cmd []string) []string {
+	out := slices.Clone(cmd[:chatArgsAt])
+	chat := cmd[chatArgsAt:]
+	end := len(chat)
+	for i := 0; i < len(chat); i++ {
+		switch a := chat[i]; {
+		case a == "--":
+			end = i
+			i = len(chat)
+		case a == kiroResumeFlag:
+			i++
+		case strings.HasPrefix(a, kiroResumeFlag+"="), slices.Contains(conversationFlags, a):
+		default:
+			out = append(out, a)
+		}
 	}
-	return []string{kiroResumeFlag, k.id}
+	if k.cloud {
+		out = append(out, kiroCloudFlag)
+	}
+	out = append(out, kiroResumeFlag, k.id)
+	return append(out, chat[end:]...)
 }
+
+// conversationFlags are kiro-cli chat's value-less flags that pick a source or a
+// conversation; each conflicts with --resume-id or overrides the record's source. A short
+// option cluster holding -r is not split: which letters take a value is kiro-cli's table.
+var conversationFlags = []string{kiroCloudFlag, "--resume", "-r", "--resume-picker", "--sessions"}
 
 // validKiroResumeID is the shape kiro-cli gives a local conversation: "sess_" plus a
 // canonical UUID, 41 bytes, within the engine's 64-byte alias bound.

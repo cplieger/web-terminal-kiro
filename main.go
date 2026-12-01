@@ -200,6 +200,9 @@ exec "$0" chat "$@"`
 	return append([]string{"/bin/sh", "-c", script, cliPath}, chatArgs...)
 }
 
+// chatArgsAt is the index of the first chat arg in a sessionCommand argv.
+const chatArgsAt = 4
+
 // loopbackHint renders the address an in-container caller uses to reach this
 // server, for the loopback surfaces' refusal messages. Derived from LISTEN_ADDR so a
 // deployment that moved the port is not told to curl the default one — the 403 is

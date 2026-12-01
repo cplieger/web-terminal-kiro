@@ -26,35 +26,49 @@ var _ sessionRestorer = (*terminal.SessionManager)(nil)
 type tabRestorer struct {
 	titles  *sessionTitleSync
 	build   func(*restoredConversation) func(terminal.SessionID) *terminal.Handler
-	pending *atomic.Bool   // the create gate's verdict; cleared once the restore finished
-	owner   map[string]int // kiro session id -> the one index allowed to resume it
-	set     terminal.SessionSet
-	warned  bool // the store-unreadable Warn was emitted; restorer goroutine only
+	pending *atomic.Bool // the create gate's verdict; cleared once the restore finished
+	// owner maps a kiro session id to the one index allowed to resume it, elected at the
+	// first plan that sees a record; resumable says which indexes can.
+	owner     map[string]int
+	resumable map[int]bool
+	set       terminal.SessionSet
+	warned    bool // the store-unreadable Warn was emitted; restorer goroutine only
 }
 
 func newTabRestorer(titles *sessionTitleSync, set *terminal.SessionSet,
 	build func(*restoredConversation) func(terminal.SessionID) *terminal.Handler,
 	pending *atomic.Bool,
 ) *tabRestorer {
-	return &tabRestorer{
-		titles: titles, build: build, set: *set, pending: pending,
-		owner: resumeOwners(set.Sessions),
-	}
+	return &tabRestorer{titles: titles, build: build, set: *set, pending: pending}
 }
 
-// resumeOwners maps each kiro conversation to the one entry allowed to resume it. The entry
-// whose address already names the conversation owns it, then the earliest: an old
-// bookmark expects that tab, and order alone would let a duplicate take it.
-func resumeOwners(entries []terminal.SessionSetEntry) map[string]int {
-	owner := make(map[string]int)
-	for i, e := range entries {
-		if conv, ok := kiroConversation(e.ProgramResume); ok && e.Alias == conv.id {
-			owner[conv.id] = i
+// elect sets which entries can resume, then their conversations' owners.
+func (r *tabRestorer) elect(ctx context.Context) {
+	r.resumable = make(map[int]bool)
+	local := make(map[string]bool)
+	for i, e := range r.set.Sessions {
+		conv, ok := kiroConversation(e.ProgramResume)
+		if !ok {
+			continue
 		}
+		if _, seen := local[conv.id]; !conv.cloud && !seen {
+			local[conv.id] = r.recordMayExist(ctx, conv.id)
+		}
+		r.resumable[i] = conv.cloud || local[conv.id]
 	}
-	for i, e := range entries {
-		if conv, ok := kiroConversation(e.ProgramResume); ok {
-			if _, held := owner[conv.id]; !held {
+	r.owner = resumeOwners(r.set.Sessions, r.resumable)
+}
+
+// resumeOwners maps each kiro conversation to the one resumable entry allowed to resume it:
+// the entry whose address already names it, then the earliest. An old bookmark expects that
+// tab, order alone would let a duplicate take it, and an entry whose local record is gone
+// would hold the id while it opens fresh.
+func resumeOwners(entries []terminal.SessionSetEntry, resumable map[int]bool) map[string]int {
+	owner := make(map[string]int)
+	for _, byAlias := range []bool{true, false} {
+		for i, e := range entries {
+			conv, _ := kiroConversation(e.ProgramResume)
+			if _, held := owner[conv.id]; resumable[i] && !held && (!byAlias || e.Alias == conv.id) {
 				owner[conv.id] = i
 			}
 		}
@@ -119,14 +133,17 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 		}
 		return fresh, true
 	}
+	if r.owner == nil {
+		r.elect(ctx)
+	}
+	if !r.resumable[i] {
+		return fresh, true
+	}
 	if r.owner[conv.id] != i {
 		// kiro-cli 3.6.0+ exits a second TUI on a conversation open in another tab, so a
 		// duplicate would come back crashed.
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
-	}
-	if !conv.cloud && !r.recordMayExist(ctx, conv.id) {
-		return fresh, true
 	}
 	restored := &restoredConversation{rec: *e.ProgramResume, conv: conv}
 	return terminal.CreateSpec{Build: r.build(restored), Alias: conv.id, PinnedTitle: e.PinnedTitle}, true

@@ -66,6 +66,41 @@ func restoredFrom(t *testing.T, rec terminal.ProgramResume) *restoredConversatio
 	return &restoredConversation{rec: rec, conv: conv}
 }
 
+// TestSessionBuilder_savedSourceDecides pins that the saved record picks the conversation
+// source and id: a configured flag that picks another is dropped, the rest kept.
+func TestSessionBuilder_savedSourceDecides(t *testing.T) {
+	const id = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
+	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	cases := []struct {
+		name string
+		chat []string
+		rec  []string
+		want string
+	}{
+		{"local record, configured cloud", []string{"--cloud", "--effort", "high"}, kiroLocalArgv(id), "[<--effort><high><--resume-id><" + id + ">|"},
+		{"cloud record, configured cloud", []string{"--tui", "--cloud"}, kiroCloudArgv(id), "[<--tui><--cloud><--resume-id><" + id + ">|"},
+		{
+			"configured conversation pickers",
+			[]string{"--resume", "-r", "--resume-picker", "--sessions", "--resume-id", "sess_other", "--resume-id=sess_other", "--tui"},
+			kiroLocalArgv(id),
+			"[<--tui><--resume-id><" + id + ">|",
+		},
+		{"input after the end of options", []string{"--tui", "--", "--cloud"}, kiroLocalArgv(id), "[<--tui><--resume-id><" + id + "><--><--cloud>|"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := newTestDeps(true)
+			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
+			h := newSessionBuilder(deps)(restoredFrom(t, terminal.ProgramResume{Argv: tc.rec}))("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatalf("StartEager: %v", err)
+			}
+			awaitHandlerText(t, h, tc.want)
+		})
+	}
+}
+
 func TestSessionBuilder_resumeArgv(t *testing.T) {
 	// The shape sessionCommand returns: four fixed items plus one chat arg, so len 5
 	// and cap 8, with spare capacity an append would write into across tabs.

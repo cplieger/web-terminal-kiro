@@ -86,28 +86,3 @@ func TestKiroConversation(t *testing.T) {
 		})
 	}
 }
-
-func TestKiroResumeArgs(t *testing.T) {
-	cases := []struct {
-		name string
-		k    kiroResume
-		cmd  []string
-		want []string
-	}{
-		{"local", kiroResume{id: testKiroID}, []string{"sh", "-c", "x", "sh"}, []string{"--resume-id", testKiroID}},
-		{"cloud", kiroResume{id: testKiroID, cloud: true}, []string{"sh", "-c", "x", "sh"}, []string{"--cloud", "--resume-id", testKiroID}},
-		{
-			"cloud already in the command",
-			kiroResume{id: testKiroID, cloud: true},
-			[]string{"sh", "-c", "x", "sh", "--cloud"},
-			[]string{"--resume-id", testKiroID},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.k.args(tc.cmd); !slices.Equal(got, tc.want) {
-				t.Errorf("args = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}

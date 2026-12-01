@@ -378,12 +378,10 @@ func newSessionFactory(deps *routeDeps, restored *restoredConversation) func(ter
 		if deps.scrollback != nil {
 			opts = append(opts, terminal.WithScrollbackCapacity(*deps.scrollback))
 		}
-		// slices.Concat, not append: unmanagedKiroRuntime.cmd returns one shared slice
-		// with spare capacity, which an append would overwrite across tabs. The id rides
-		// sessionCommand's positional "$@" after chat, never the script text.
+		// The id rides sessionCommand's positional "$@" after chat, never the script text.
 		argv := deps.cmd()
 		if restored != nil {
-			argv = slices.Concat(argv, restored.conv.args(argv))
+			argv = restored.conv.argv(argv)
 			// Held from the first moment, so a save before kiro-cli reports (a tab at the
 			// sign-in) keeps the conversation.
 			opts = append(opts, terminal.WithRestoredProgram(restored.rec))

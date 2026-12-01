@@ -12,46 +12,19 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// TestSessionFastDeathWarn pins the operator-facing fast-death signal wired in
-// registerRoutes' session factory (WithOnProcessExit): a session whose process
-// dies within seconds of spawn while the server is SERVING (ready=true) is the
-// kiro-cli-missing/broken signature and must be promoted to exactly one Warn;
-// an app-initiated teardown (readiness already cleared by the SIGTERM pre-drain
-// or the Serve-error path) must stay quiet, or every deploy would emit a false
-// broken-install alert. Neither branch was asserted anywhere: the hook's
-// statements were executed only incidentally when unrelated tests' cleanups
-// killed their live sessions, so deleting the Warn or inverting the ready gate
-// would have passed the suite.
-//
-// Synchronization: the manager's session status derives from Handler.Exited(),
-// whose procExitCh closes only AFTER the engine's process monitor has invoked
-// the OnProcessExit callback (terminal.go: the callback runs in the monitor
-// body, the channel close in its defer). Polling GET /api/sessions for a
-// TERMINAL status is therefore a deterministic happens-after barrier for the
-// Warn decision on BOTH branches — no bare sleep guessing.
-//
-// The barrier accepts EITHER terminal status, because which one the engine
-// reports is not this test's subject. Engine v3.3.0 split session exit in two
-// (refinedStatus reads Handler.exitOutcome): StatusCrashed for a non-zero
-// status or an unrequested terminating signal, StatusExited narrowed to an
-// ordinary end — status 0, or any exit the server itself caused. /bin/false
-// exits 1 unprompted, so it lands on crashed, while a teardown-initiated Close
-// of the same session lands on exited. Both mean the monitor ran, which is the
-// only thing the barrier needs; classifying the exit is the engine's own test's
-// job, not a consumer's. Matching only "exited" is what stalled the v3.2.1 ->
-// v3.3.2 bump: all three rows burned their full deadline on a session already
-// sitting at crashed.
-//
-// Serial: capture.Default mutates the process-global default logger, and the
-// factory binds its session logger from slog.Default() at Create time (no
-// t.Parallel).
+// TestSessionFastDeathWarn pins the fast-death Warn: a session dying within seconds while
+// the server is ready gets exactly one Warn, and a teardown after readiness cleared stays
+// quiet, or every deploy would alert. A terminal status on GET /api/sessions is the barrier:
+// the engine closes the exit channel only after the OnProcessExit callback ran. Either
+// terminal status counts, since a non-zero exit reads crashed and a teardown exited.
+// Serial: capture.Default swaps the process-global logger the factory binds at create.
 func TestSessionFastDeathWarn(t *testing.T) {
 	runFastDeathSession := func(t *testing.T, ready bool, kiroReady func() (bool, string), restored *restoredConversation) *capture.Recorder {
 		t.Helper()
 		records := capture.Default(t) // before registerRoutes: the factory derives its logger from slog.Default()
 		deps := newTestDeps(ready)
-		deps.kiroReady = kiroReady         // the composition root's permissive default is the no-install shape
-		deps.cmd = staticCmd("/bin/false") // exits 1 instantly: the broken-install signature (non-nil Wait error, well under 10s)
+		deps.kiroReady = kiroReady                            // the composition root's permissive default is the no-install shape
+		deps.cmd = staticCmd("/bin/sh", "-c", "exit 1", "sh") // a sessionCommand-shaped argv exiting 1 at once: the broken-install signature
 		mux, mgr, _ := mustRegisterRoutes(t, deps)
 		if _, err := mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(deps)(restored)}); err != nil {
 			t.Fatalf("CreateWith: %v", err)
@@ -93,8 +66,8 @@ func TestSessionFastDeathWarn(t *testing.T) {
 		}
 	})
 
-	// /bin/false ignores the appended --resume-id and exits 1, the same shape as kiro-cli
-	// refusing a conversation it cannot find.
+	// The script ignores the --resume-id among its args and exits 1, the same shape as
+	// kiro-cli refusing a conversation it cannot find.
 	t.Run("a resumed session's fast death names the resume cause", func(t *testing.T) {
 		records := runFastDeathSession(t, true, noInstall, restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(resumeA)}))
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 1 {
