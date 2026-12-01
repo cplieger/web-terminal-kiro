@@ -701,33 +701,6 @@ func readSmallFile(ctx context.Context, path string, limit int) ([]byte, error) 
 	return filesafe.ReadBoundedFile(ctx, f, int64(limit))
 }
 
-// validKiroResumeID is the only shape passed to --resume-id: "sess_" plus a canonical UUID,
-// 41 bytes, within the engine's 64-byte alias bound.
-func validKiroResumeID(id string) bool {
-	rest, ok := strings.CutPrefix(id, "sess_")
-	if !ok || len(rest) != 36 {
-		return false
-	}
-	for i := range len(rest) {
-		c := rest[i]
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return false
-			}
-		default:
-			if !isHexDigit(c) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func isHexDigit(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
-}
-
 // validKiroSessionID gates an id from a hook report or a record before it becomes a path
 // component.
 func validKiroSessionID(id string) bool {

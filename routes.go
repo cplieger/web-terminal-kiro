@@ -381,7 +381,7 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 		// sessionCommand's positional "$@" after chat, never the script text.
 		argv := deps.cmd()
 		if resumeID != "" {
-			argv = slices.Concat(argv, []string{"--resume-id", resumeID})
+			argv = slices.Concat(argv, []string{kiroResumeFlag, resumeID})
 		}
 		return terminal.NewHandler(argv, opts...)
 	}
