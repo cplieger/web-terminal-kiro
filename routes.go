@@ -470,8 +470,13 @@ const sessionFastDeathMsg = "session process exited almost immediately after sta
 // every other OSC 9 text unclassified, so done and error come from OSC 7501 alone. The
 // engine shows a classified notification newer than the last OSC 7501 change until the
 // next one, which covers kiro-cli reporting error over a pending ask
-// (https://github.com/kirodotdev/Kiro/issues/11987).
+// (https://github.com/kirodotdev/Kiro/issues/11987). An ask comes bare from the chat, or as
+// `<member name>: <ask>` from a background member (tui.js 3.8.0 `m3o`), and a member name
+// may itself hold ": ", so the ask is the text after the last one.
 func classifyNotification(msg string) (string, bool) {
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		msg = msg[i+len(": "):]
+	}
 	switch msg {
 	case "Permission required", "Input required":
 		return terminal.StatusInput, true

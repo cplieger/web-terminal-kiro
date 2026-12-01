@@ -736,15 +736,15 @@ func TestChildEnvComposesBothOverlays(t *testing.T) {
 			sessionEnv: func() []string { return []string{"PATH=/pinned"} },
 			engineEnv:  func() []string { return []string{kasNodePathKey + "=" + kasNodeLauncher} },
 		}
-		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, noAutoUpdateVar + "=1"}
+		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, noAutoUpdateVar + "=1", noSoundVar + "=1"}
 		if got := d.childEnv(); !slices.Equal(got, want) {
 			t.Errorf("childEnv = %v, want %v", got, want)
 		}
 	})
 	t.Run("nil engine env is harmless", func(t *testing.T) {
 		d := &routeDeps{sessionEnv: func() []string { return []string{"PATH=/pinned"} }}
-		if got := d.childEnv(); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1"}) {
-			t.Errorf("childEnv = %v, want the PATH overlay and the self-update switch alone", got)
+		if got := d.childEnv(); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1", noSoundVar + "=1"}) {
+			t.Errorf("childEnv = %v, want the PATH overlay and the kiroSpawnEnv switches alone", got)
 		}
 	})
 	t.Run("one session's overlay cannot alias another's", func(t *testing.T) {
@@ -771,9 +771,23 @@ func TestChildEnvComposesBothOverlays(t *testing.T) {
 	})
 }
 
-// TestClassifyNotification pins kiro-cli's two OSC 9 ask wordings, exact and
-// case-sensitive, as the only text that classifies. "Response complete" must stay unclassified: it also follows a
-// turn OSC 7501 reports as error, and a done latch would mask that error.
+// TestChildEnvLeavesKiroResumeReportable pins that no tab is given a kiro-cli home, sessions dir or
+// KAS endpoint: with any of them set kiro-cli reports OSC 7577 `clear` for every chat (tui.js 3.8.0
+// `QPr`), so no tab would come back after a restart.
+func TestChildEnvLeavesKiroResumeReportable(t *testing.T) {
+	d := newTestDeps(true)
+	for _, kv := range d.childEnv() {
+		key, _, _ := strings.Cut(kv, "=")
+		switch key {
+		case "KIRO_HOME", "KIRO_TEST_SESSIONS_ROOT", "KIRO_KAS_ENDPOINT", "KIRO_KAS_CONTROL_PLANE_ENDPOINT", "KIRO_KAS_REGION":
+			t.Errorf("childEnv sets %s, which turns every kiro-cli OSC 7577 report into clear", key)
+		}
+	}
+}
+
+// TestClassifyNotification pins kiro-cli's two OSC 9 ask wordings, exact and case-sensitive, bare or
+// after a member name, as the only text that classifies. "Response complete" must stay unclassified: it
+// also follows a turn OSC 7501 reports as error, and a done latch would mask that error.
 func TestClassifyNotification(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -787,6 +801,12 @@ func TestClassifyNotification(t *testing.T) {
 		{name: "unknown message is ignored", msg: "Working on it", want: "", wantLatch: false},
 		{name: "empty message is ignored", msg: "", want: "", wantLatch: false},
 		{name: "case mismatch is ignored", msg: "permission required", want: "", wantLatch: false},
+		{name: "member permission ask latches input", msg: "m1: Permission required", want: terminal.StatusInput, wantLatch: true},
+		{name: "member input ask latches input", msg: "m1: Input required", want: terminal.StatusInput, wantLatch: true},
+		{name: "member name holding the separator", msg: "review: pass 2: Input required", want: terminal.StatusInput, wantLatch: true},
+		{name: "member response complete is ignored", msg: "m1: Response complete", want: "", wantLatch: false},
+		{name: "ask before the separator is ignored", msg: "Permission required: m1", want: "", wantLatch: false},
+		{name: "separator without a space is ignored", msg: "m1:Permission required", want: "", wantLatch: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
