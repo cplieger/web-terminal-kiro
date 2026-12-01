@@ -126,8 +126,12 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 	layout := terminal.SessionsSubtreePath + "layout"
 	expect503 := func(t *testing.T, rec *httptest.ResponseRecorder, what, reason, retry string) {
 		t.Helper()
-		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"message":"`+reason+`"`) {
-			t.Errorf("%s = %d %s, want 503 %q", what, rec.Code, rec.Body.String(), reason)
+		code := `"code":"not_ready"`
+		if reason == terminal.RestoringMessage {
+			code = `"code":"` + string(terminal.ErrorCodeRestoring) + `"`
+		}
+		if body := rec.Body.String(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(body, `"message":"`+reason+`"`) || !strings.Contains(body, code) {
+			t.Errorf("%s = %d %s, want 503 %s %q", what, rec.Code, body, code, reason)
 		}
 		if got := rec.Header().Get("Retry-After"); got != retry {
 			t.Errorf("%s Retry-After = %q, want %q", what, got, retry)
