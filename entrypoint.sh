@@ -8,6 +8,10 @@
 
 set -u
 
+# The token of a terminal this container was started from is not ours to pass on: no
+# helper below, and not the server, may inherit it. The engine mints each tab's own.
+unset OSC7577_TOKEN
+
 # Must NOT resolve this script's own commands through /config/tools/bin: it
 # leads PATH and lives on the persistent mount, so a planted binary there would
 # be the oracle every directory check below trusts.

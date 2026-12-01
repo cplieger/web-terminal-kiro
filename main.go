@@ -184,6 +184,8 @@ func parseTrustedInstallUIDs() []int {
 // exits non-zero. The device flow is the only sign-in that works here: kiro-cli's
 // default flow opens a browser on THIS host, a headless container.
 //
+// Only the final chat keeps the tab's OSC7577_TOKEN; whoami and login run without it.
+//
 // The script never interpolates cliPath or chatArgs — cliPath is $0 and chatArgs ride
 // the positional params — so shell metacharacters cannot inject into it. Called once per
 // SESSION, because cliPath is the manager's ACTIVE version directory.
@@ -192,9 +194,9 @@ func sessionCommand(cliPath string, chatArgs ...string) []string {
 printf '%s\n' 'kiro-cli is not installed or not on PATH. The first-boot install may have failed. Check the container logs and /healthz.'
 exit 1
 fi
-if ! "$0" whoami >/dev/null 2>&1; then
+if ! (unset OSC7577_TOKEN; exec "$0" whoami) >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not signed in. Starting the device-flow sign-in.' 'Tap or click the URL it prints. Confirm the code there. The chat starts here on its own.' ''
-"$0" login --use-device-flow || exit 1
+(unset OSC7577_TOKEN; exec "$0" login --use-device-flow) || exit 1
 fi
 exec "$0" chat "$@"`
 	return append([]string{"/bin/sh", "-c", script, cliPath}, chatArgs...)
@@ -337,6 +339,7 @@ func checkWorkDir(workDir string) error {
 // lifecycle. Keeping the body here rather than in main is what lets the deferred
 // teardown run on every failure path.
 func run() error {
+	stripInheritedResumeToken()
 	setupLogging()
 
 	// Every long-lived goroutine in run() exits on this context; the pre-drain hook
@@ -1624,4 +1627,14 @@ func startContainment() *terminal.Containment {
 		return nil
 	}
 	return c
+}
+
+// programResumeTokenEnv is the variable the engine sets in each tab for OSC 7577 reports.
+const programResumeTokenEnv = "OSC7577_TOKEN" // #nosec G101 -- a variable name, not a credential
+
+// stripInheritedResumeToken drops the token of the terminal this server was started in, so
+// no helper it starts (a probe, an install, a tool) inherits it. The engine mints each tab's
+// own.
+func stripInheritedResumeToken() {
+	_ = os.Unsetenv(programResumeTokenEnv) // fails only on an invalid name
 }

@@ -90,18 +90,29 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 	sessions := mgr.List()
 	live := make(map[terminal.SessionID]struct{}, len(sessions))
 	pairs := make(map[terminal.SessionID]string, len(sessions))
+	convs := make([]*kiroResume, len(sessions))
+	// Every stale alias is released before any is assigned: in a swap, each tab's new name
+	// is the one the other tab still holds.
+	for i := range sessions {
+		live[sessions[i].ID] = struct{}{}
+		holds := ""
+		if conv, ok := kiroConversation(sessions[i].ProgramResume); ok {
+			convs[i] = &conv
+			holds = conv.id
+		}
+		if s.releaseAlias(mgr, sessions[i].ID, sessions[i].Alias, holds) {
+			sessions[i].Alias = ""
+		}
+	}
 	for i := range sessions {
 		tabID := sessions[i].ID
-		live[tabID] = struct{}{}
-		conv, ok := kiroConversation(sessions[i].ProgramResume)
-		if !ok {
+		if convs[i] == nil {
 			s.clearTitle(mgr, tabID)
-			s.dropAlias(mgr, tabID, sessions[i].Alias)
 			continue
 		}
-		pairs[tabID] = conv.id
-		s.syncOne(ctx, mgr, tabID, conv)
-		s.syncAlias(mgr, tabID, sessions[i].Alias, conv.id)
+		pairs[tabID] = convs[i].id
+		s.syncOne(ctx, mgr, tabID, *convs[i])
+		s.syncAlias(mgr, tabID, sessions[i].Alias, convs[i].id)
 	}
 	s.mapped.Store(&pairs)
 	s.prune(live)
@@ -172,15 +183,18 @@ func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID,
 	}
 }
 
-// dropAlias gives tabID a fresh alias when alias, its current one, names a kiro conversation
-// the tab no longer holds, so the address matches what a restore would give it and another
-// tab can take that conversation's name. It tests the alias plan uses, so a minted alias is
-// left alone and a dropped one is reset once.
-func (s *sessionTitleSync) dropAlias(mgr sessionNamer, tabID terminal.SessionID, alias string) {
-	delete(s.aliasRefused, tabID)
-	if validKiroCloudID(alias) {
-		mgr.ResetSessionAlias(tabID)
+// releaseAlias gives tabID a fresh alias when alias, its current one, names a kiro
+// conversation other than holds, the one the tab holds now ("" for none), so another tab can
+// take that name. A minted alias is left alone, so a released one is reset once. It reports
+// whether it reset the alias.
+func (s *sessionTitleSync) releaseAlias(mgr sessionNamer, tabID terminal.SessionID, alias, holds string) bool {
+	if holds == "" {
+		delete(s.aliasRefused, tabID)
 	}
+	if alias == holds || !validKiroCloudID(alias) {
+		return false
+	}
+	return mgr.ResetSessionAlias(tabID)
 }
 
 // prune forgets every tab that is not live.
