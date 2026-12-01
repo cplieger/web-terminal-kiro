@@ -59,6 +59,7 @@ func localRecord(id string) *terminal.ProgramResume {
 
 func entrySet(entries ...terminal.SessionSetEntry) terminal.SessionSet {
 	return terminal.SessionSet{
+		UID:      new(os.Geteuid()),
 		Version:  terminal.SessionSetVersion,
 		Sessions: entries,
 		Layout:   terminal.SessionSetLayout{Left: new(0), Selected: terminal.PaneLeft, Handle: 0.5},

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/cplieger/go/filesafe"
@@ -81,7 +82,7 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 	if (err != nil || swept.Failed > 0) && ctx.Err() == nil {
 		slog.Warn("tabs.json: stale temp sweep incomplete", "dir", s.dir, "failed", swept.Failed, "error", err)
 	}
-	data, err := readSmallFile(ctx, s.path, terminal.MaxSessionSetBytes)
+	data, private, err := readPrivateFile(ctx, s.path, terminal.MaxSessionSetBytes)
 	if errors.Is(err, fs.ErrNotExist) || ctx.Err() != nil {
 		return terminal.SessionSet{}, false
 	}
@@ -93,10 +94,41 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 		s.moveAside(err)
 		return terminal.SessionSet{}, false
 	}
+	if !private {
+		dropRecords(&set, s.path)
+	}
 	if s.last, err = json.Marshal(set); err != nil {
 		s.last = nil
 	}
 	return set, true
+}
+
+// processUID is the user a tabs.json must belong to before its records are trusted.
+var processUID = os.Geteuid
+
+// readPrivateFile reads path as readSmallFile does and reports, from the opened descriptor,
+// whether this process's user owns it and no other account can write it.
+func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, private bool, err error) {
+	f, fi, err := filesafe.OpenRegularNoFollow(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }() // read-only
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	private = ok && int64(st.Uid) == int64(processUID()) && fi.Mode().Perm()&0o022 == 0
+	data, err = filesafe.ReadBoundedFile(ctx, f, int64(limit))
+	return data, private, err
+}
+
+// dropRecords keeps set's tabs and layout but none of its records: another account could
+// have written them, and a record is a command the restore runs without asking.
+func dropRecords(set *terminal.SessionSet, path string) {
+	for i := range set.Sessions {
+		set.Sessions[i].ProgramResume = nil
+	}
+	slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
+		"path", path, "uid", processUID(),
+		"hint", "the file must belong to the server's user and be writable by no one else; the next save rewrites it")
 }
 
 // moveAside renames an unreadable tabs.json (the link itself, for a symlink) so a save

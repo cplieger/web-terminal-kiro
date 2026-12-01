@@ -64,6 +64,8 @@ No setting turns this off.
 
 The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads from it only the session id and whether the conversation runs in the cloud, and builds its own command from them. It holds no terminal session id, so the file grants no access to a terminal.
 
+The file also names the user ID the server ran as when it saved the records. A record is resumed only by a server running as that same user, from a file that user owns and that no other account can write. Otherwise each tab comes back with its name and place in the layout and a fresh chat, and the log says `tabs.json is not private to this user` when the file is the cause. So after you change the `user:` line from [Running without root](#running-without-root), the next start opens fresh chats in the saved tabs.
+
 A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
 
 ## Running without root
