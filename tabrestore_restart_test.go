@@ -52,11 +52,13 @@ func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	deps := newTestDeps(true)
 	deps.restoring = f.pending.Load
 	deps.cmd = staticCmd("/bin/sh", "-c", argvRecorder(argvDir), "sh", "--tui")
+	deps.resumeChanged = f.store.kick
 	f.deps = deps
 	f.build = newSessionBuilder(deps)
 	mux := http.NewServeMux()
 	f.mgr = registerRoutes(mux, deps, f.build(nil))
 	t.Cleanup(func() { shutdownManager(t, f.mgr) })
+	go f.store.watch(f.ctx, f.mgr)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -145,7 +147,7 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	b1.mustCall(t, http.MethodPut, terminal.SessionsSubtreePath+"layout",
 		`{"open":true,"left":"`+string(tabs[1].ID)+`","right":"`+string(tabs[2].ID)+`","selected":"right","handle":0.3}`, http.StatusNoContent)
 	b1.pollers.pass(b1.ctx, b1.mgr)
-	newSessionShutdown(b1.cancel, b1.mgr)(context.Background())
+	newSessionShutdown(b1.cancel, b1.store, b1.mgr)(context.Background())
 
 	// Boot 2: a fresh store, routes and restorer over the same config dir and home.
 	argvDir := t.TempDir()

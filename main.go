@@ -468,6 +468,7 @@ func run() error {
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,
 		sessionActivity: pollers.workflows.sessionActivity,
+		resumeChanged:   store.kick,
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
@@ -484,7 +485,7 @@ func run() error {
 	}
 	build := newSessionBuilder(deps)
 	mgr := registerRoutes(mux, deps, build(nil))
-	shutdownSessions := newSessionShutdown(cancelBase, mgr)
+	shutdownSessions := newSessionShutdown(cancelBase, store, mgr)
 
 	ln, err := httpserver.Listen(context.Background(), httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})
 	if err != nil {
@@ -504,6 +505,7 @@ func run() error {
 
 	// Bound to baseCtx, which the pre-drain hook cancels.
 	go pollers.run(baseCtx, mgr)
+	go store.watch(baseCtx, mgr)
 	var restorer *tabRestorer
 	if restorePending.Load() {
 		restorer = newTabRestorer(pollers.titles, &set, build, &restorePending)

@@ -122,7 +122,7 @@ func TestTabResumeRecord(t *testing.T) {
 		id := reportingTab(t, b1, osc7577Report(kiroCloudArgv(resumeB)...))
 		waitRecord(t, b1.mgr, id, "the cloud report was never accepted", func(r *terminal.ProgramResume) bool { return r != nil })
 		b1.pollers.pass(b1.ctx, b1.mgr)
-		newSessionShutdown(b1.cancel, b1.mgr)(context.Background())
+		newSessionShutdown(b1.cancel, b1.store, b1.mgr)(context.Background())
 
 		argvDir := t.TempDir()
 		b2 := boot(t, configDir, home, argvDir)

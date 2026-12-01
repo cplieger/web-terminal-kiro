@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"testing"
+
+	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
 // orderedShutdowner records whether the base context was already cancelled when the
@@ -11,6 +13,10 @@ type orderedShutdowner struct {
 	base             context.Context
 	calls            int
 	cancelledAtStart bool
+}
+
+func (*orderedShutdowner) CaptureSessionSet(func(terminal.SessionInfo) string) terminal.SessionSet {
+	return terminal.SessionSet{Version: terminal.SessionSetVersion}
 }
 
 func (s *orderedShutdowner) Shutdown(context.Context) error {
@@ -24,7 +30,7 @@ func TestSessionShutdown_cancelsBeforeTeardown(t *testing.T) {
 	defer cancel()
 	mgr := &orderedShutdowner{base: base}
 
-	newSessionShutdown(cancel, mgr)(t.Context())
+	newSessionShutdown(cancel, nil, mgr)(t.Context())
 
 	if mgr.calls != 1 {
 		t.Fatalf("Shutdown calls = %d, want 1", mgr.calls)

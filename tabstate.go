@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -34,18 +35,25 @@ var _ sessionSetCapturer = (*terminal.SessionManager)(nil)
 // tabStore saves the tab set to tabs.json and reads it back once at boot. Every method is
 // safe on a nil store, which is the "no /config" verdict.
 type tabStore struct {
+	// wake carries kick to watch.
+	wake      chan struct{}
 	dir, path string
-	// last is the bytes last written or read, so a pass writes only on change. Touched by
-	// load before the pollers start, then by the poller goroutine only.
+	// last is the bytes last written or read, so a save writes only on change. Guarded by
+	// mu once the pollers start.
 	last []byte
-	// armed stays false until the restore finished: a pass before that would replace the
+	// mu orders the saves of the poller, watch and flush.
+	mu sync.Mutex
+	// armed stays false until the restore finished: a save before that would replace the
 	// stored set with a partial one.
 	armed atomic.Bool
 	// keepFile is set by load, before any arm, when the file could be neither read nor
 	// moved aside; overwriting it would lose it, so arm is then a no-op for this run.
 	keepFile bool
-	// failing is whether the last write failed. Poller goroutine only.
+	// failing is whether the last write failed. Guarded by mu.
 	failing bool
+	// flushed is set by flush: the manager is about to empty the set, so no later save
+	// may run. Guarded by mu.
+	flushed bool
 }
 
 // newTabStore returns the store for configDir, or nil when configDir is not a directory.
@@ -54,7 +62,10 @@ func newTabStore(configDir string) *tabStore {
 	if err != nil || !fi.IsDir() {
 		return nil
 	}
-	return &tabStore{dir: configDir, path: filepath.Join(configDir, tabsFileName)}
+	return &tabStore{
+		dir: configDir, path: filepath.Join(configDir, tabsFileName),
+		wake: make(chan struct{}, 1),
+	}
 }
 
 // load reads the saved set. ok is false when there is nothing to restore: no file, a
@@ -103,12 +114,43 @@ func (s *tabStore) moveAside(readErr error) {
 		"hint", "the file was moved to "+aside+" and the next save writes a fresh "+tabsFileName)
 }
 
-// arm lets persist write, unless load found a file it could not move aside.
+// arm lets persist write, unless load found a file it could not move aside, and has watch
+// save at once.
 func (s *tabStore) arm() {
 	if s == nil || s.keepFile {
 		return
 	}
 	s.armed.Store(true)
+	s.kick()
+}
+
+// kick has watch save the live set. It never blocks, so a tab's OSC 7577 change callback
+// can call it.
+func (s *tabStore) kick() {
+	if s == nil {
+		return
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// watch saves the live set after each kick until ctx is cancelled. A record change reaches
+// the file at once instead of on the next poll, so a crash between polls cannot leave a
+// cleared or replaced conversation in it.
+func (s *tabStore) watch(ctx context.Context, mgr sessionSetCapturer) {
+	if s == nil {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+			s.persist(ctx, mgr)
+		}
+	}
 }
 
 // persist saves the live set when it changed. Each entry carries its tab's OSC 7577 record,
@@ -117,12 +159,38 @@ func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer) {
 	if s == nil || !s.armed.Load() {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flushed {
+		return
+	}
 	set := mgr.CaptureSessionSet(nil)
-	// The shutdown guarantee: cancelBase runs before mgr.Shutdown empties the set, so a
-	// capture that saw the emptied set sees a cancelled ctx here and never saves it.
+	// On the error path no flush runs: cancelBase runs before mgr.Shutdown empties the set,
+	// so a capture that saw the emptied set sees a cancelled ctx here and never saves it.
 	if ctx.Err() != nil {
 		return
 	}
+	s.saveLocked(ctx, &set)
+}
+
+// flush saves the live set one last time and stops every later save. The shutdown calls it
+// after the pollers' context is cancelled and before the manager ends its sessions, so the
+// file holds the records as they stood at shutdown, not as the last poll saw them.
+func (s *tabStore) flush(ctx context.Context, mgr sessionSetCapturer) {
+	if s == nil || !s.armed.Load() {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flushed {
+		return
+	}
+	s.flushed = true
+	set := mgr.CaptureSessionSet(nil)
+	s.saveLocked(ctx, &set)
+}
+
+func (s *tabStore) saveLocked(ctx context.Context, set *terminal.SessionSet) {
 	data, err := json.Marshal(set)
 	if err == nil && bytes.Equal(data, s.last) {
 		return

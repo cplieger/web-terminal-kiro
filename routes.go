@@ -87,6 +87,9 @@ type routeDeps struct {
 	// in it is doing — which the engine carries beside Status and never merges into it.
 	// A nil function OMITS the option, so every tab's activity stays empty.
 	sessionActivity func(id terminal.SessionID) terminal.SessionActivity
+	// resumeChanged is called when a tab's OSC 7577 record may have changed
+	// (tabStore.kick); nil saves only on the poll.
+	resumeChanged func()
 	// scrollback is the operator's retained-history depth, or nil when unset (the
 	// option is then OMITTED and the engine's own default applies). A POINTER
 	// because 0 is a legal depth meaning "retain nothing" — an int sentinel would
@@ -335,6 +338,7 @@ func newSessionFactory(deps *routeDeps, restored *restoredConversation) func(ter
 			// kiro-cli reports the conversation a tab holds over OSC 7577; the app reads only
 			// which conversation it names (kiroConversation) and never runs the reported argv.
 			terminal.WithProgramResume(true),
+			terminal.WithProgramResumeChange(deps.resumeChanged),
 			// kiro-cli colours a markdown link with SGR 34 (palette slot 4); under the
 			// engine's earlier VGA palette that slot was #0000aa, 1.58:1 against black.
 			// 4.5 is the WCAG AA floor for body text; backgrounds and default foregrounds
