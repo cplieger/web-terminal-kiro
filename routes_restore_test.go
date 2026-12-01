@@ -13,13 +13,13 @@ import (
 )
 
 // awaitHandlerText polls h's screen until it holds want, failing t after 20 s.
-func awaitHandlerText(t *testing.T, h *terminal.Handler, want string) string {
+func awaitHandlerText(t *testing.T, h *terminal.Handler, want string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		snap, ok := h.Text(0)
 		if ok && strings.Contains(snap.Text, want) {
-			return snap.Text
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("session screen never showed %q; it shows %q", want, snap.Text)

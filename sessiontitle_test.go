@@ -66,7 +66,7 @@ func (f *fakeSetter) ResetSessionAlias(id terminal.SessionID) bool {
 func (f *fakeSetter) List() []terminal.SessionInfo {
 	out := make([]terminal.SessionInfo, 0, len(f.live))
 	for _, id := range f.live {
-		out = append(out, terminal.SessionInfo{ID: id, ProgramResume: f.records[id]})
+		out = append(out, terminal.SessionInfo{ID: id, Alias: f.aliases[id], ProgramResume: f.records[id]})
 	}
 	return out
 }
@@ -388,9 +388,6 @@ func TestSessionTitleForgetsATabThatClosedMidSweep(t *testing.T) {
 	if _, ok := f.sync.pushed["gonetab"]; ok {
 		t.Error("pushed still holds a tab the manager refused")
 	}
-	if _, ok := f.sync.aliased["gonetab"]; ok {
-		t.Error("aliased holds a tab the manager refused")
-	}
 }
 
 // A closed tab's title is frozen, so only the manager's list can say it is gone; a recycled
@@ -414,8 +411,8 @@ func TestSessionTitleForgetsAClosedTab(t *testing.T) {
 	if _, ok := f.sync.pushed["closedtab"]; ok {
 		t.Error("pushed still holds the closed tab")
 	}
-	if _, ok := f.sync.aliased["closedtab"]; ok {
-		t.Error("aliased still holds the closed tab")
+	if _, ok := f.sync.aliasRefused["closedtab"]; ok {
+		t.Error("aliasRefused still holds the closed tab")
 	}
 	if got := f.sync.mappedSessions(); len(got) != 0 {
 		t.Errorf("mappedSessions() = %v after the tab closed, want none", got)

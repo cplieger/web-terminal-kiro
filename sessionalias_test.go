@@ -77,16 +77,21 @@ func TestSessionAliasIsNeverSetForAClosedTab(t *testing.T) {
 	}
 }
 
-func TestSessionAliasForgetsAClosedTabsRecord(t *testing.T) {
+func TestSessionAliasForgetsAClosedTabsRefusal(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", aliasThreadA)
-	set := f.setter("tab1")
+	f.mapping("tab2", aliasThreadA)
+	set := f.setter("tab1", "tab2")
+	set.aliases = map[terminal.SessionID]string{"tab1": aliasThreadA}
 	f.sync.pass(t.Context(), set)
+	if _, ok := f.sync.aliasRefused["tab2"]; !ok {
+		t.Fatal("tab2's refusal was not recorded")
+	}
 
-	set.live = nil
+	set.live = []terminal.SessionID{"tab1"}
 	f.sync.pass(t.Context(), set)
-	if _, ok := f.sync.aliased["tab1"]; ok {
-		t.Error("aliased still holds a closed tab, want it pruned to the live set")
+	if _, ok := f.sync.aliasRefused["tab2"]; ok {
+		t.Error("aliasRefused still holds a closed tab, want it pruned to the live set")
 	}
 }
 
@@ -148,5 +153,26 @@ func TestSessionAliasOfANeverMappedTabIsLeftAlone(t *testing.T) {
 	f.sync.pass(t.Context(), set)
 	if len(set.aliasCalls) != 0 {
 		t.Errorf("alias calls = %v for a tab that never named a conversation, want none", set.aliasCalls)
+	}
+}
+
+// A restored tab starts with its conversation as its address, set by the restorer rather
+// than a pass. If its record ends before the first pass, the tab still loses that address.
+func TestSessionAliasOfARestoredTabIsDroppedWithItsRecord(t *testing.T) {
+	f := newTitleFixture(t)
+	set := f.setter("tab1")
+	set.aliases = map[terminal.SessionID]string{"tab1": aliasThreadA}
+
+	f.sync.pass(t.Context(), set)
+	f.sync.pass(t.Context(), set)
+	resets := 0
+	for _, c := range set.aliasCalls {
+		if c == "tab1=<reset>" {
+			resets++
+		}
+	}
+	if resets != 1 || set.aliases["tab1"] == aliasThreadA {
+		t.Errorf("tab1 alias %q after %d resets over two passes, want one reset; calls %v",
+			set.aliases["tab1"], resets, set.aliasCalls)
 	}
 }

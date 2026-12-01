@@ -57,11 +57,11 @@ type pushedTitle struct {
 // alias after it. A tab with no conversation keeps the automatic name.
 type sessionTitleSync struct {
 	// pushed is each tab's last push, so syncOne can clear a re-pointed tab's old title.
-	// pushed, aliased and aliasRefused are poller-goroutine only.
+	// pushed and aliasRefused are poller-goroutine only.
 	pushed map[terminal.SessionID]pushedTitle
-	// aliased is each tab's applied alias; aliasRefused the refusal last logged, so a
-	// refusal logs once and is retried while the tab stays live and mapped.
-	aliased      map[terminal.SessionID]string
+	// aliasRefused is each tab's refusal last logged, so a refusal logs once and is retried
+	// while the tab stays live and mapped. The alias itself is read from the manager's list:
+	// the restorer sets it too, so a private copy would miss a restored tab's alias.
 	aliasRefused map[terminal.SessionID]string
 	// mapped is the tab -> kiro-session pairing for readers on other goroutines: a tab
 	// with no usable title yet is in mapped and absent from pushed.
@@ -80,7 +80,6 @@ func newSessionTitleSync(home string) *sessionTitleSync {
 	return &sessionTitleSync{
 		sessionsRoot: filepath.Join(home, ".kiro", "sessions"),
 		pushed:       make(map[terminal.SessionID]pushedTitle),
-		aliased:      make(map[terminal.SessionID]string),
 		aliasRefused: make(map[terminal.SessionID]string),
 	}
 }
@@ -97,12 +96,12 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 		conv, ok := kiroConversation(sessions[i].ProgramResume)
 		if !ok {
 			s.clearTitle(mgr, tabID)
-			s.dropAlias(mgr, tabID)
+			s.dropAlias(mgr, tabID, sessions[i].Alias)
 			continue
 		}
 		pairs[tabID] = conv.id
 		s.syncOne(ctx, mgr, tabID, conv)
-		s.syncAlias(mgr, tabID, conv.id)
+		s.syncAlias(mgr, tabID, sessions[i].Alias, conv.id)
 	}
 	s.mapped.Store(&pairs)
 	s.prune(live)
@@ -154,15 +153,15 @@ func (s *sessionTitleSync) clearTitle(mgr sessionNamer, tabID terminal.SessionID
 	mgr.SetSessionTitle(tabID, "")
 }
 
-// syncAlias names a tab's URL after its kiro session. A refused alias is retried while the
-// tab stays live and mapped, so a second tab on one session takes the name once the holder
-// closes.
-func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID, kiroID string) {
-	if s.aliased[tabID] == kiroID {
+// syncAlias names a tab's URL after its kiro session when alias, the tab's current one, is
+// not already that. A refused alias is retried while the tab stays live and mapped, so a
+// second tab on one session takes the name once the holder closes.
+func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID, alias, kiroID string) {
+	if alias == kiroID {
+		delete(s.aliasRefused, tabID)
 		return
 	}
 	if mgr.SetSessionAlias(tabID, kiroID) {
-		s.aliased[tabID] = kiroID
 		delete(s.aliasRefused, tabID)
 		return
 	}
@@ -173,16 +172,15 @@ func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID,
 	}
 }
 
-// dropAlias gives tabID a fresh alias when its applied one names a conversation the tab no
-// longer holds, so the address matches what a restore would give it and another tab can take
-// that conversation's name.
-func (s *sessionTitleSync) dropAlias(mgr sessionNamer, tabID terminal.SessionID) {
+// dropAlias gives tabID a fresh alias when alias, its current one, names a kiro conversation
+// the tab no longer holds, so the address matches what a restore would give it and another
+// tab can take that conversation's name. It tests the alias plan uses, so a minted alias is
+// left alone and a dropped one is reset once.
+func (s *sessionTitleSync) dropAlias(mgr sessionNamer, tabID terminal.SessionID, alias string) {
 	delete(s.aliasRefused, tabID)
-	if _, ok := s.aliased[tabID]; !ok {
-		return
+	if validKiroCloudID(alias) {
+		mgr.ResetSessionAlias(tabID)
 	}
-	delete(s.aliased, tabID)
-	mgr.ResetSessionAlias(tabID)
 }
 
 // prune forgets every tab that is not live.
@@ -192,9 +190,7 @@ func (s *sessionTitleSync) prune(live map[terminal.SessionID]struct{}) {
 		return !ok
 	}
 	maps.DeleteFunc(s.pushed, func(id terminal.SessionID, _ pushedTitle) bool { return gone(id) })
-	for _, m := range []map[terminal.SessionID]string{s.aliased, s.aliasRefused} {
-		maps.DeleteFunc(m, func(id terminal.SessionID, _ string) bool { return gone(id) })
-	}
+	maps.DeleteFunc(s.aliasRefused, func(id terminal.SessionID, _ string) bool { return gone(id) })
 }
 
 // mappedSessions returns the tab -> kiro-session pairing the last sweep published, nil
