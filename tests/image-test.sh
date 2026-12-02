@@ -60,15 +60,13 @@ EOF
   # No entrypoint and no pins: the server resolves kiro-cli by bare name.
   # Docker names the container, so a concurrent run on the same daemon never
   # shares it, and the trap removes only the container this run created.
-  # A container docker created but could not start has printed its id, and
-  # stays on the daemon unless removed here.
-  cid=$(docker run -d --entrypoint /app/web-terminal-kiro -v "$dir:/opt/sound:ro" \
-    -e PATH="/opt/sound:$image_path" "$image") || {
-    [ -z "$cid" ] || docker rm -f "$cid" >/dev/null 2>&1 || true
-    sound_fail "" "docker run failed"
-  }
+  # Create and start are split because docker run -d can fail its start
+  # before printing the id, leaving the container behind.
+  cid=$(docker create --entrypoint /app/web-terminal-kiro -v "$dir:/opt/sound:ro" \
+    -e PATH="/opt/sound:$image_path" "$image") || sound_fail "" "docker create failed"
   # shellcheck disable=SC2064 # expanded now: the locals are gone when it fires
   trap "docker rm -f '$cid' >/dev/null 2>&1 || true; rm -rf '$dir'" EXIT
+  docker start "$cid" >/dev/null || sound_fail "$cid" "docker start failed"
   for i in $(seq 1 60); do
     docker exec "$cid" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz && break
     [ "$i" -lt 60 ] || sound_fail "$cid" "the server never answered /healthz"
