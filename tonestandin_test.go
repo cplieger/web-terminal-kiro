@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -262,18 +261,39 @@ func TestPaplayIgnoresHangupAndResizeBeforeItsWrite(t *testing.T) {
 }
 
 // A resize signals the foreground process group, and a caught signal pending during a
-// write to a full terminal ends write(2) with a short count.
+// write to a full terminal ends write(2) with a short count. The test fills the terminal,
+// waits for the child to block in its write, then drains while another writer competes for
+// the room and every resize changes the size.
 func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 	master, slave := openPTY(t)
-	var out bytes.Buffer
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		_, _ = io.Copy(&out, master) // ends with EIO once every slave fd is closed
-	}()
+	fillTerminal(t, slave.Name())
+
+	cmd, stderr := paplayCommand(t, "paplay", slave, nil, "/tmp/kiro-tone-ab12/chime.wav")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	awaitBlockedWrite(t, cmd.Process.Pid)
+	rows, cols := winsize(t, master)
+
 	stop := make(chan struct{})
-	var busy sync.WaitGroup
-	busy.Go(func() {
+	resized := make(chan error, 1)
+	go func() {
+		for i := uint16(0); ; i++ {
+			select {
+			case <-stop:
+				resized <- nil
+				return
+			default:
+			}
+			if err := setWinsize(master, rows+1+i%2, cols); err != nil {
+				resized <- err
+				return
+			}
+		}
+	}()
+	competing := make(chan struct{})
+	go func() {
+		defer close(competing)
 		for {
 			select {
 			case <-stop:
@@ -284,23 +304,20 @@ func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 				return
 			}
 		}
-	})
-	busy.Go(func() {
-		for i := 0; ; i++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			setWinsize(t, master, uint16(24+i%2), 80)
-		}
-	})
-
-	cmd, stderr := paplayCommand(t, "paplay", slave, nil, "/tmp/kiro-tone-ab12/chime.wav")
-	code := exitCode(t, cmd.Run())
+	}()
+	var out bytes.Buffer
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		_, _ = io.Copy(&out, master) // ends with EIO once every slave fd is closed
+	}()
+	code := exitCode(t, cmd.Wait())
 	close(stop)
-	busy.Wait()
+	if err := <-resized; err != nil {
+		t.Error(err)
+	}
 	_ = slave.Close()
+	<-competing
 	<-readDone
 
 	if code != 0 || stderr.Len() != 0 {
@@ -312,17 +329,86 @@ func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 	}
 }
 
-func setWinsize(t *testing.T, master *os.File, rows, cols uint16) {
+// fillTerminal writes to the terminal at path until its output queue is full. It opens its own non-blocking description, so the child's /dev/tty
+// stays blocking.
+func fillTerminal(t *testing.T, path string) {
 	t.Helper()
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer syscall.Close(fd)
+	chunk := bytes.Repeat([]byte("#"), 512)
+	for {
+		_, err := syscall.Write(fd, chunk)
+		if errors.Is(err, syscall.EAGAIN) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("fill %s: %v", path, err)
+		}
+	}
+}
+
+// awaitBlockedWrite waits until one of pid's threads is blocked in write(2) to a descriptor
+// other than stderr, as /proc/<pid>/task/<tid>/syscall reports it.
+func awaitBlockedWrite(t *testing.T, pid int) {
+	t.Helper()
+	want := strconv.Itoa(syscall.SYS_WRITE) + " "
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		tasks, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/syscall", pid))
+		for _, f := range tasks {
+			b, err := os.ReadFile(f) // #nosec G304 -- a /proc path built from the child's pid
+			if err == nil && strings.HasPrefix(string(b), want) && !strings.HasPrefix(string(b), want+"0x2 ") {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the paplay child never blocked writing to its terminal")
+}
+
+func winsize(t *testing.T, master *os.File) (rows, cols uint16) {
+	t.Helper()
+	var ws struct{ row, col, xpixel, ypixel uint16 }
+	if err := ioctlMaster(master, syscall.TIOCGWINSZ, unsafe.Pointer(&ws)); err != nil {
+		t.Fatal(err)
+	}
+	return ws.row, ws.col
+}
+
+// setWinsize resizes the terminal and reports an error unless the size reads back changed.
+func setWinsize(master *os.File, rows, cols uint16) error {
 	ws := struct{ row, col, xpixel, ypixel uint16 }{rows, cols, 0, 0}
+	if err := ioctlMaster(master, syscall.TIOCSWINSZ, unsafe.Pointer(&ws)); err != nil {
+		return err
+	}
+	var got struct{ row, col, xpixel, ypixel uint16 }
+	if err := ioctlMaster(master, syscall.TIOCGWINSZ, unsafe.Pointer(&got)); err != nil {
+		return err
+	}
+	if got.row != rows || got.col != cols {
+		return fmt.Errorf("the terminal is %dx%d after a resize to %dx%d", got.row, got.col, rows, cols)
+	}
+	return nil
+}
+
+func ioctlMaster(master *os.File, req uintptr, arg unsafe.Pointer) error {
 	conn, err := master.SyscallConn()
 	if err != nil {
-		t.Error(err)
-		return
+		return err
 	}
-	_ = conn.Control(func(fd uintptr) {
-		_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&ws)))
-	})
+	var errno syscall.Errno
+	if err := conn.Control(func(fd uintptr) {
+		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(arg))
+	}); err != nil {
+		return err
+	}
+	if errno != 0 {
+		return fmt.Errorf("ioctl %#x on the pty master: %w", req, errno)
+	}
+	return nil
 }
 
 // paplayChildMain is TestMain's paplay arm.
