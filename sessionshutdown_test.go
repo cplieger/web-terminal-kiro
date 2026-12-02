@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -38,23 +39,34 @@ func TestSessionShutdown_cancelsBeforeTeardown(t *testing.T) {
 	}
 }
 
-// A last save that did not finish is named as such, apart from a slow teardown.
+// A last save that did not finish is named as such, apart from a slow teardown, and each
+// part of a joined error is reported under its own message.
 func TestSessionShutdown_reportsAnUnfinishedSave(t *testing.T) {
 	const unfinished, slow = "tabs.json: the last save did not finish", "session teardown did not finish"
+	saveErr := fmt.Errorf("%w: %w", terminal.ErrSaveUnfinished, context.DeadlineExceeded)
+	teardownErr := fmt.Errorf("%w: 1 of 2 sessions: %w", terminal.ErrTeardownUnfinished, context.DeadlineExceeded)
 	for _, tt := range []struct {
-		err        error
-		name, want string
+		err              error
+		name             string
+		wantUnfinished   int
+		wantSlowTeardown int
 	}{
-		{name: "the last save", err: fmt.Errorf("%w: %w", terminal.ErrSaveUnfinished, context.DeadlineExceeded), want: unfinished},
-		{name: "a teardown", err: context.DeadlineExceeded, want: slow},
+		{name: "the last save", err: saveErr, wantUnfinished: 1},
+		{name: "a teardown", err: teardownErr, wantSlowTeardown: 1},
+		{name: "the last save and a teardown", err: errors.Join(saveErr, teardownErr), wantUnfinished: 1, wantSlowTeardown: 1},
+		{name: "a teardown joined alone", err: errors.Join(nil, teardownErr), wantSlowTeardown: 1},
+		{name: "nothing", err: nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := capturedLog(t)
 			base, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			newSessionShutdown(cancel, &orderedShutdowner{base: base, err: tt.err})(t.Context())
-			if n := logLines(logs, "WARN", tt.want); n != 1 {
-				t.Errorf("%q Warns = %d, want 1; log %s", tt.want, n, logs)
+			if n := logLines(logs, "WARN", unfinished); n != tt.wantUnfinished {
+				t.Errorf("%q Warns = %d, want %d; log %s", unfinished, n, tt.wantUnfinished, logs)
+			}
+			if n := logLines(logs, "WARN", slow); n != tt.wantSlowTeardown {
+				t.Errorf("%q Warns = %d, want %d; log %s", slow, n, tt.wantSlowTeardown, logs)
 			}
 		})
 	}

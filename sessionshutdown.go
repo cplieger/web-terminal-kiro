@@ -21,6 +21,7 @@ var _ sessionShutdowner = (*terminal.SessionManager)(nil)
 //
 // An expiry means a session's teardown did not finish inside the grace, which is otherwise
 // silent, and this is the one place a stranded session tree is reported at shutdown.
+// Shutdown's error can hold both parts, so each is checked and logged on its own.
 func newSessionShutdown(cancel context.CancelFunc, mgr sessionShutdowner) func(context.Context) {
 	return func(ctx context.Context) {
 		cancel()
@@ -28,9 +29,8 @@ func newSessionShutdown(cancel context.CancelFunc, mgr sessionShutdowner) func(c
 		if errors.Is(err, terminal.ErrSaveUnfinished) {
 			slog.Warn("tabs.json: the last save did not finish within the shutdown grace; the next start restores the tabs as last saved",
 				"grace", shutdownGrace, "error", err)
-			return
 		}
-		if err != nil {
+		if errors.Is(err, terminal.ErrTeardownUnfinished) {
 			slog.Warn("session teardown did not finish within the shutdown grace",
 				"grace", shutdownGrace, "error", err)
 		}
