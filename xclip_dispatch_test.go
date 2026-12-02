@@ -193,6 +193,13 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 // TestDockerfileLinksXclip: kiro-cli copies by running xclip, so the runtime
 // image links that name to the server binary.
 func TestDockerfileLinksXclip(t *testing.T) {
+	requireRuntimeLink(t, "/usr/bin/xclip")
+}
+
+// requireRuntimeLink fails t unless a RUN in the Dockerfile's runtime stage
+// links the server binary to path.
+func requireRuntimeLink(t *testing.T, path string) {
+	t.Helper()
 	raw, err := os.ReadFile("Dockerfile")
 	if err != nil {
 		t.Fatalf("read Dockerfile: %v", err)
@@ -200,9 +207,9 @@ func TestDockerfileLinksXclip(t *testing.T) {
 	logical := strings.ReplaceAll(string(raw), "\\\n", " ")
 	runtime := logical[strings.LastIndex(logical, "\nFROM "):]
 	for line := range strings.Lines(runtime) {
-		if strings.HasPrefix(line, "RUN ") && strings.Contains(line, "ln -s /app/web-terminal-kiro /usr/bin/xclip") {
+		if strings.HasPrefix(line, "RUN ") && strings.Contains(line, "ln -s /app/web-terminal-kiro "+path) {
 			return
 		}
 	}
-	t.Error("no RUN in the Dockerfile's runtime stage links /app/web-terminal-kiro to /usr/bin/xclip")
+	t.Errorf("no RUN in the Dockerfile's runtime stage links /app/web-terminal-kiro to %s", path)
 }

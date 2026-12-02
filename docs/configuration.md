@@ -12,7 +12,7 @@ Run `kiro-cli settings <key> <value>` in a tab to change one of these defaults, 
 
 The image also sets `KIRO_NO_AUTO_UPDATE=1`, so kiro-cli never updates itself, whichever `HOME` it runs under. A kiro-cli started from a tab or a `docker exec` shell cannot replace the installed version with a newer release. Image updates move kiro-cli to a new version.
 
-Each tab and the server's own kiro-cli checks also get `KIRO_DISABLE_SOUND=1`. kiro-cli would otherwise start a sound player on the server for each notification, where no one hears it. The browser tab still shows the notification.
+kiro-cli plays a tone when a turn finishes in a tab that is not focused, and when it asks you something in a tab that is not known to be focused. The image's `paplay` sends that tone to the terminal as notes, and a connected browser page plays them once you have pressed a key or clicked or tapped in it, whether or not the page is in front, while the browser lets it play audio. Turn the tones off with kiro-cli's `chat.notificationSound` setting, or mute the site in your browser.
 
 Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its home is `/config/home/.kiro`, so a `KIRO_HOME` that points anywhere else makes tabs come back after a restart as fresh chats.
 

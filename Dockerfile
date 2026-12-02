@@ -609,9 +609,13 @@ RUN mkdir -p /uploads /run/user /opt/web-terminal-kiro/engine && chmod 1777 /upl
     ln -s /app/web-terminal-kiro /opt/web-terminal-kiro/engine/kas-node
 
 # The xclip link makes the server binary the clipboard tool kiro-cli copies with,
-# which writes the copy to the terminal as OSC 52 (main.go clipboardCopy).
-# dpkg overwrites a path no package owns, so installing the real xclip (apt:xclip) replaces this link.
-RUN ln -s /app/web-terminal-kiro /usr/bin/xclip
+# which writes the copy to the terminal as OSC 52 (main.go clipboardCopy). The
+# paplay link makes it the tone player kiro-cli runs, which writes the tone to
+# the terminal as DECPS notes the browser plays (tonestandin.go toneMain).
+# dpkg overwrites a path no package owns, so installing the real xclip (apt:xclip)
+# or paplay (apt:pulseaudio-utils) replaces its link.
+RUN ln -s /app/web-terminal-kiro /usr/bin/xclip && \
+    ln -s /app/web-terminal-kiro /usr/bin/paplay
 
 WORKDIR /workspace
 EXPOSE 9848

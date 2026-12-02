@@ -390,3 +390,30 @@ func paplayLauncherMain() int {
 	}
 	return 0
 }
+
+// TestDockerfileLinksPaplay: kiro-cli plays a tone by running paplay, so the runtime image
+// links that name to the server binary.
+func TestDockerfileLinksPaplay(t *testing.T) {
+	requireRuntimeLink(t, "/usr/bin/paplay")
+}
+
+// TestSpawnEnvLeavesKiroSoundOn: kiro-cli skips every tone while KIRO_DISABLE_SOUND is set
+// (tui.js 3.8.0 `E3o`), so no kiro-cli process this server starts carries it. Every overlay
+// contributor main.go wires is real here. Serial: noPresetKasNode sets the environment.
+func TestSpawnEnvLeavesKiroSoundOn(t *testing.T) {
+	noPresetKasNode(t)
+	in := newKiroInstall(t)
+	in.unpack(t, validatedNode, true)
+	d := newTestDeps(true)
+	d.sessionEnv = sandboxRuntime{state: sandboxAvailable, bwrapDir: sandboxBinDir}.
+		sessionEnv(func() []string { return []string{"PATH=/config/tools/bin"} })
+	d.engineEnv = in.tuning().env
+
+	for name, env := range map[string][]string{"kiroSpawnEnv": kiroSpawnEnv(nil), "childEnv": d.childEnv()} {
+		for _, kv := range env {
+			if key, _, _ := strings.Cut(kv, "="); key == "KIRO_DISABLE_SOUND" {
+				t.Errorf("%s sets %s, which silences kiro-cli's tones", name, kv)
+			}
+		}
+	}
+}
