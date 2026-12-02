@@ -72,12 +72,12 @@ func freshArgv(cmd []string) []string {
 	return slices.Concat(cmd[:chatArgsAt], opts, rest)
 }
 
-// chatPick is what a kiro-cli chat option decides for a restored tab.
+// chatPick is what a kiro-cli chat option decides for a restored tab; the zero
+// value decides nothing.
 type chatPick uint8
 
 const (
-	pickNothing chatPick = iota
-	pickConversation
+	pickConversation chatPick = iota + 1
 	pickSource
 	pickEngine
 )
