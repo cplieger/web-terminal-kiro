@@ -197,8 +197,8 @@ func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer) {
 		return
 	}
 	set := mgr.CaptureSessionSet(nil)
-	// On the error path no flush runs: cancelBase runs before mgr.Shutdown empties the set,
-	// so a capture that saw the emptied set sees a cancelled ctx here and never saves it.
+	// A save after cancelBase that flush did not stop (the store armed after flush ran) must
+	// not write the set mgr.Shutdown is emptying.
 	if ctx.Err() != nil {
 		return
 	}
