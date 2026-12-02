@@ -106,7 +106,7 @@ func kiroCloudArgv(kiroID string) []string {
 
 // mapping is kiro-cli in tabID reporting the local conversation kiroID.
 func (f *titleFixture) mapping(tabID terminal.SessionID, kiroID string) {
-	f.records[tabID] = &terminal.ProgramResume{Argv: kiroLocalArgv(kiroID), Cwd: "/work", PID: 42}
+	f.records[tabID] = &terminal.ProgramResume{Argv: kiroLocalArgv(kiroID), Cwd: "/work"}
 }
 
 // session plants a kiro session record under a per-workspace hash directory, the level the
