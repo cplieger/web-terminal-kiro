@@ -57,9 +57,11 @@ func waitStatus(t *testing.T, mgr *terminal.SessionManager, id terminal.SessionI
 	}
 }
 
-// awaitFile is the child's half of a step the test releases by creating path.
-func awaitFile(path string) string {
-	return `while [ ! -e '` + path + `' ]; do sleep 0.02; done; `
+// awaitFile is the child's half of a step the test releases by creating a path. The
+// path reaches the script as positional parameter param, never as source text, so a
+// temporary directory holding a quote cannot change the script.
+func awaitFile(param string) string {
+	return `while [ ! -e "$` + param + `" ]; do sleep 0.02; done; `
 }
 
 // release creates the file a child's awaitFile waits on.
@@ -84,8 +86,8 @@ func TestProgramStatusErrorThenPermissionTextShowsInput(t *testing.T) {
 	asked, resumed := filepath.Join(dir, "asked"), filepath.Join(dir, "resumed")
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/sh", "-c", `printf '`+osc7501Error+`'; `+
-		awaitFile(asked)+`printf '`+osc9PermissionRequired+`'; `+
-		awaitFile(resumed)+`printf '`+osc7501Working+`'; exec cat`)
+		awaitFile("1")+`printf '`+osc9PermissionRequired+`'; `+
+		awaitFile("2")+`printf '`+osc7501Working+`'; exec cat`, "sh", asked, resumed)
 	_, mgr, _, id := mustStartSession(t, deps)
 
 	waitStatus(t, mgr, id, terminal.StatusFailed, "an OSC 7501 error report must show the turn failed")
@@ -128,9 +130,9 @@ func TestProgramStatusMemberAskAfterErrorShowsInput(t *testing.T) {
 	childSent := filepath.Join(dir, "child-sent")
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/sh", "-c", `printf '`+osc7501Error+`'; `+
-		awaitFile(asked)+`printf '`+osc9MemberPermissionAsked+`'; `+
-		awaitFile(child)+`printf '`+osc7501ChildWorking+`'; : > '`+childSent+`'; `+
-		awaitFile(resumed)+`printf '`+osc7501Working+`'; exec cat`)
+		awaitFile("1")+`printf '`+osc9MemberPermissionAsked+`'; `+
+		awaitFile("2")+`printf '`+osc7501ChildWorking+`'; : > "$3"; `+
+		awaitFile("4")+`printf '`+osc7501Working+`'; exec cat`, "sh", asked, child, childSent, resumed)
 	_, mgr, _, id := mustStartSession(t, deps)
 
 	waitStatus(t, mgr, id, terminal.StatusFailed, "an OSC 7501 error report must show the turn failed")
@@ -152,7 +154,7 @@ func TestProgramStatusBlockedMemberOverWorkingRoot(t *testing.T) {
 	cleared := filepath.Join(dir, "cleared")
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/sh", "-c", `printf '`+osc7501Working+osc7501ChildBlocked+`'; `+
-		awaitFile(cleared)+`printf '`+osc7501ChildClear+`'; exec cat`)
+		awaitFile("1")+`printf '`+osc7501ChildClear+`'; exec cat`, "sh", cleared)
 	_, mgr, _, id := mustStartSession(t, deps)
 
 	waitStatus(t, mgr, id, terminal.StatusInput, "a blocked member must show the tab waiting for the user over a working root")

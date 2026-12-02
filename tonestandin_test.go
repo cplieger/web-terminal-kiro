@@ -262,8 +262,8 @@ func TestPaplayIgnoresHangupAndResizeBeforeItsWrite(t *testing.T) {
 
 // A resize signals the foreground process group, and a caught signal pending during a
 // write to a full terminal ends write(2) with a short count. The test fills the terminal,
-// waits for the child to block in its write, then drains while another writer competes for
-// the room and every resize changes the size.
+// waits for the child to block in its write, resizes once while it is blocked, then drains
+// while another writer competes for the room and every further resize changes the size.
 func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 	master, slave := openPTY(t)
 	fillTerminal(t, slave.Name())
@@ -274,11 +274,14 @@ func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 	}
 	awaitBlockedWrite(t, cmd.Process.Pid)
 	rows, cols := winsize(t, master)
+	if err := setWinsize(master, rows+1, cols); err != nil {
+		t.Fatal(err)
+	}
 
 	stop := make(chan struct{})
 	resized := make(chan error, 1)
 	go func() {
-		for i := uint16(0); ; i++ {
+		for i := uint16(1); ; i++ {
 			select {
 			case <-stop:
 				resized <- nil
@@ -330,7 +333,9 @@ func TestPaplayWritesOneUnbrokenToneThroughAResize(t *testing.T) {
 }
 
 // fillTerminal writes to the terminal at path until its output queue is full. It opens its own non-blocking description, so the child's /dev/tty
-// stays blocking.
+// stays blocking. The kernel moves queued output to the master side after a write returns,
+// so a full queue can gain room a moment later: the fill ends only when three pauses in a
+// row free nothing.
 func fillTerminal(t *testing.T, path string) {
 	t.Helper()
 	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
@@ -339,13 +344,16 @@ func fillTerminal(t *testing.T, path string) {
 	}
 	defer syscall.Close(fd)
 	chunk := bytes.Repeat([]byte("#"), 512)
-	for {
+	for idle := 0; idle < 3; {
 		_, err := syscall.Write(fd, chunk)
-		if errors.Is(err, syscall.EAGAIN) {
-			return
-		}
-		if err != nil {
+		switch {
+		case errors.Is(err, syscall.EAGAIN):
+			idle++
+			time.Sleep(20 * time.Millisecond)
+		case err != nil:
 			t.Fatalf("fill %s: %v", path, err)
+		default:
+			idle = 0
 		}
 	}
 }

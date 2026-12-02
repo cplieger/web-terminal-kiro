@@ -394,12 +394,10 @@ func TestInstallRootIsOutsideTheToolbeltNamespace(t *testing.T) {
 	}
 }
 
-// nsShellQuote wraps s in single quotes for the fake dispatcher's script
-// body. The only inputs are t.TempDir paths, so a path holding a quote
-// would break the script loudly rather than silently misdirect the witness
-// write.
+// nsShellQuote quotes s as one shell word for the fake dispatcher's script
+// body, so a temporary directory holding a quote still names the witness.
 func nsShellQuote(s string) string {
-	return "'" + s + "'"
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // TestKiroInstallConfig_activatesTheSingleBinary: since 3.0.0 the archive
