@@ -45,7 +45,7 @@ func TestPaplayToneReachesStatusStream(t *testing.T) {
 	errLog := filepath.Join(dir, "paplay.err")
 
 	// A binary that does not dispatch paplay runs the server, which writes under the fixed
-	// /config; a missing WORK_DIR makes it exit before it reaches anything outside the test.
+	// /config; a missing WORK_DIR stops it at run()'s work-directory check (see main.go).
 	noWorkDir := filepath.Join(dir, "absent")
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/sh", "-c", awaitFile(barrier)+

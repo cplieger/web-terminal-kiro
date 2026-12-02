@@ -416,6 +416,8 @@ func run() error {
 			"addr", addr,
 			"hint", "any client that can reach this port gets a kiro-cli PTY with filesystem access to /workspace and the /config home (auth tokens, ssh keys, gitconfig)")
 	}
+	// First side effect outside the process: TestPaplayToneReachesStatusStream relies on a
+	// missing WORK_DIR exiting here before anything under /config is touched.
 	workDir := cmp.Or(envx.String("WORK_DIR"), "/workspace")
 	if err := checkWorkDir(workDir); err != nil {
 		return err

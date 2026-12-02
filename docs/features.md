@@ -11,7 +11,7 @@ The terminal comes from [web-terminal-engine](https://github.com/cplieger/web-te
 - Desktop notifications and progress indicators that programs send over `OSC 9` and `OSC 9;4`, program status over `OSC 7501`, and program resume reports over `OSC 7577`, which bring each tab's conversation back after a restart.
 - Full-screen programs such as `vim`, `htop`, `less` and `man` run on their own screen, and your history comes back when they exit.
 - Bracketed paste, a choice of cursor styles, the Kitty keyboard protocol, and clipboard writes from command-line programs over `OSC 52`.
-- Notification sounds: kiro-cli's tones play in the browser, sent as notes over DEC's Play Sound sequence (`DECPS`) rather than as audio. Sound starts after your first key press, click or tap on the page.
+- Notification sounds: kiro-cli's tones play in the browser, sent as notes over DEC's Play Sound sequence (`DECPS`) rather than as audio. Sound starts after a key press other than Esc, a click or a tap on the page, and again after each time the browser pauses the page's audio.
 
 ## Made for touch
 
