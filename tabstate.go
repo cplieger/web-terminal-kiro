@@ -52,8 +52,8 @@ type tabStore struct {
 	keepFile bool
 	// failing is whether the last write failed. Guarded by mu.
 	failing bool
-	// flushed is set by flush: the manager is about to empty the set, so no later save
-	// may run. Guarded by mu.
+	// flushed is set by flush: the shutdown ended the set, so no later save may run.
+	// Guarded by mu.
 	flushed bool
 }
 
@@ -198,17 +198,16 @@ func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer) {
 	}
 	set := mgr.CaptureSessionSet(nil)
 	// A save after cancelBase that flush did not stop (the store armed after flush ran) must
-	// not write the set mgr.Shutdown is emptying.
+	// not write the set mgr.ShutdownCapture is emptying.
 	if ctx.Err() != nil {
 		return
 	}
 	s.saveLocked(ctx, &set)
 }
 
-// flush saves the live set one last time and stops every later save. The shutdown calls it
-// after the pollers' context is cancelled and before the manager ends its sessions, so the
-// file holds the records as they stood at shutdown, not as the last poll saw them.
-func (s *tabStore) flush(ctx context.Context, mgr sessionSetCapturer) {
+// flush saves set, the one the shutdown ended, and stops every later save, so the file
+// holds the records as they stood at shutdown, not as the last poll saw them.
+func (s *tabStore) flush(ctx context.Context, set *terminal.SessionSet) {
 	if s == nil || !s.armed.Load() {
 		return
 	}
@@ -218,8 +217,7 @@ func (s *tabStore) flush(ctx context.Context, mgr sessionSetCapturer) {
 		return
 	}
 	s.flushed = true
-	set := mgr.CaptureSessionSet(nil)
-	s.saveLocked(ctx, &set)
+	s.saveLocked(ctx, set)
 }
 
 func (s *tabStore) saveLocked(ctx context.Context, set *terminal.SessionSet) {
