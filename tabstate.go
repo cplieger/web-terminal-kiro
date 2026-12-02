@@ -88,7 +88,12 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 	}
 	set := terminal.SessionSet{}
 	if err == nil {
-		set, err = terminal.ParseSessionSet(data)
+		parse := terminal.ParseSessionSet
+		if !private {
+			// Unread records cannot fail the parse, so the tabs and layout survive them.
+			parse = terminal.ParseUntrustedSessionSet
+		}
+		set, err = parse(data)
 	}
 	if err != nil {
 		s.moveAside(err)
@@ -97,7 +102,9 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 	if !private {
 		// last stays nil so the first save rewrites the file as 0600 without its records,
 		// even when the tabs come back unchanged: else a later chmod would trust them again.
-		dropRecords(&set, s.path)
+		slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
+			"path", s.path, "uid", processUID(),
+			"hint", "the file must belong to the server's user with mode 0600; the next save rewrites it so")
 		return set, true
 	}
 	if s.last, err = json.Marshal(set); err != nil {
@@ -122,17 +129,6 @@ func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, 
 	private = ok && int64(st.Uid) == int64(processUID()) && fi.Mode().Perm()&0o077 == 0
 	data, err = filesafe.ReadBoundedFile(ctx, f, int64(limit))
 	return data, private, err
-}
-
-// dropRecords keeps set's tabs and layout but none of its records: another account could
-// have written them, and a record is a command the restore runs without asking.
-func dropRecords(set *terminal.SessionSet, path string) {
-	for i := range set.Sessions {
-		set.Sessions[i].ProgramResume = nil
-	}
-	slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
-		"path", path, "uid", processUID(),
-		"hint", "the file must belong to the server's user with mode 0600; the next save rewrites it so")
 }
 
 // moveAside renames an unreadable tabs.json (the link itself, for a symlink) so a save

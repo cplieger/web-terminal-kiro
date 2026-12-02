@@ -68,7 +68,7 @@ The file also names the user ID the server ran as when it saved the records. A r
 
 Each tab's kiro-cli gets its own report token in `OSC7577_TOKEN`. The sign-in check and the device sign-in that run before the chat do not get it, and nothing the server starts outside a tab gets one. When the container or the server is started from a terminal that set `OSC7577_TOKEN`, that value is dropped at start.
 
-A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
+A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A record the server would not resume is never read, so a damaged one costs no tab. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
 
 ## Running without root
 

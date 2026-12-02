@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,5 +108,60 @@ func TestTabRestore_untrustedFileIsRewritten(t *testing.T) {
 	}
 	if got := restoredArgv(t, configDir, home); !slices.Equal(got, []string{"--tui"}) {
 		t.Errorf("boot 2 started %v, want a fresh chat", got)
+	}
+}
+
+// A record no one may resume is dropped unread, so a malformed one costs the set nothing:
+// both tabs, their pins and the split come back with fresh chats.
+func TestTabRestore_untrustedMalformedRecordKeepsTheTabs(t *testing.T) {
+	euid := os.Geteuid()
+	for _, tt := range []struct {
+		name string
+		uid  int
+		mode os.FileMode
+	}{
+		{name: "saved under another uid", uid: euid + 1, mode: 0o600},
+		{name: "a group-readable file", uid: euid, mode: 0o640},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			configDir, home := t.TempDir(), t.TempDir()
+			plantRecord(t, home, resumeA, resumeA, "a")
+			valid, err := json.Marshal(localRecord(resumeA))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := fmt.Sprintf(`{"version":1,"uid":%d,"sessions":[`+
+				`{"alias":"k3q7m2xa","pinnedTitle":"pin a","programResume":{"argv":["kiro-cli",null]}},`+
+				`{"alias":"p9w4t6zc","pinnedTitle":"pin b","programResume":%s}],`+
+				`"layout":{"left":1,"right":0,"selected":"right","handle":0.3,"open":true}}`, tt.uid, valid)
+			path := filepath.Join(configDir, tabsFileName)
+			if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, tt.mode); err != nil {
+				t.Fatal(err)
+			}
+
+			argvDir := t.TempDir()
+			b := boot(t, configDir, home, argvDir)
+			if !b.restore || len(b.set.Sessions) != 2 {
+				t.Fatalf("boot read %+v (restore %v), want both saved tabs", b.set, b.restore)
+			}
+			for i, pin := range []string{"pin a", "pin b"} {
+				if got := b.set.Sessions[i].PinnedTitle; got != pin {
+					t.Errorf("tab %d pinned title = %q, want %q", i, got, pin)
+				}
+			}
+			if l := b.set.Layout; l.Left == nil || *l.Left != 1 || l.Right == nil || *l.Right != 0 || !l.Open {
+				t.Errorf("layout = %+v, want the split kept", l)
+			}
+			newTabRestorer(b.pollers.titles, &b.set, b.build, b.pending).
+				run(b.ctx, b.mgr, func() bool { return true }, b.store)
+			for _, got := range awaitArgvs(t, argvDir, 2) {
+				if !slices.Equal(got, []string{"--tui"}) {
+					t.Errorf("restored tab started with %v, want a fresh chat", got)
+				}
+			}
+		})
 	}
 }
