@@ -100,16 +100,15 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 		return terminal.SessionSet{}, false
 	}
 	if !private {
-		// last stays nil so the first save rewrites the file as 0600 without its records,
-		// even when the tabs come back unchanged: else a later chmod would trust them again.
 		slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
 			"path", s.path, "uid", processUID(),
-			"hint", "the file must belong to the server's user with mode 0600; the next save rewrites it so")
+			"hint", "the file must belong to the server's user with mode 0600; it is rewritten so, without its records")
+		// Now, not at the first armed save: a restore that never finishes never arms, and a
+		// later chmod would then trust the records left on disk. The set keeps every tab.
+		s.saveLocked(ctx, &set)
 		return set, true
 	}
-	if s.last, err = json.Marshal(set); err != nil {
-		s.last = nil
-	}
+	s.last = data
 	return set, true
 }
 
