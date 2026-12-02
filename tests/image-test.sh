@@ -60,8 +60,13 @@ EOF
   # No entrypoint and no pins: the server resolves kiro-cli by bare name.
   # Docker names the container, so a concurrent run on the same daemon never
   # shares it, and the trap removes only the container this run created.
+  # A container docker created but could not start has printed its id, and
+  # stays on the daemon unless removed here.
   cid=$(docker run -d --entrypoint /app/web-terminal-kiro -v "$dir:/opt/sound:ro" \
-    -e PATH="/opt/sound:$image_path" "$image")
+    -e PATH="/opt/sound:$image_path" "$image") || {
+    [ -z "$cid" ] || docker rm -f "$cid" >/dev/null 2>&1 || true
+    sound_fail "" "docker run failed"
+  }
   # shellcheck disable=SC2064 # expanded now: the locals are gone when it fires
   trap "docker rm -f '$cid' >/dev/null 2>&1 || true; rm -rf '$dir'" EXIT
   for i in $(seq 1 60); do
@@ -91,7 +96,7 @@ EOF
     [ "$count" -ge 3 ] && break
   done
   # The UI plays a batch only when its soundSeq is a positive safe integer
-  # above the last one it played, so batches are judged in arrival order.
+  # above the last one it received, so batches are judged in arrival order.
   sound_batches "$id" <<<"$events" | jq -e --argjson want "$want" '
     map(select((.sound | length) > 0))
     | map(.soundSeq) as $seq
@@ -99,7 +104,12 @@ EOF
       and ([range(1; $seq | length) | $seq[.] > $seq[. - 1]] | all)
       and (map(.sound[]) == $want)' >/dev/null ||
     sound_fail "$cid" "the status stream carried sound batches $(sound_batches "$id" <<<"$events" | jq -c 'map(select((.sound | length) > 0) | {soundSeq, sound})') within 10s, want the chime's $want in rising soundSeq order"
-  status=$(docker exec "$cid" cat /tmp/sound-status) || sound_fail "$cid" "paplay never exited"
+  # The stand-in writes the status after paplay exits, which can trail the notes.
+  for i in $(seq 1 20); do
+    status=$(docker exec "$cid" cat /tmp/sound-status 2>/dev/null) && break
+    [ "$i" -lt 20 ] || sound_fail "$cid" "paplay never exited"
+    sleep 0.5
+  done
   [ "$status" = 0 ] || sound_fail "$cid" "paplay exited $status, want 0"
   docker rm -f "$cid" >/dev/null
   rm -rf "$dir"
