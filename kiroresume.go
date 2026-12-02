@@ -54,9 +54,9 @@ func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 
 // argv is cmd, a sessionCommand argv, resuming k. The saved record decides the
 // conversation, its source and its agent engine, so a configured chat option that picks
-// any of them is dropped. k's options go after the rest, ahead of any "--".
+// any of them, or runs an action instead of the chat, is dropped. k's options go after the rest, ahead of any "--".
 func (k kiroResume) argv(cmd []string) []string {
-	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation, pickSource, pickEngine)
+	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation, pickSource, pickEngine, pickAction)
 	opts = append(opts, kiroEngineFlag)
 	if k.cloud {
 		opts = append(opts, kiroCloudFlag)
@@ -68,7 +68,7 @@ func (k kiroResume) argv(cmd []string) []string {
 // freshArgv is cmd, a sessionCommand argv, for a restored tab that opens a fresh chat: the
 // restore found no conversation to resume, so a configured option that picks one is dropped.
 func freshArgv(cmd []string) []string {
-	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation)
+	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation, pickAction)
 	return slices.Concat(cmd[:chatArgsAt], opts, rest)
 }
 
@@ -80,6 +80,8 @@ const (
 	pickConversation chatPick = iota + 1
 	pickSource
 	pickEngine
+	// pickAction runs a standalone action, such as a listing or a deletion, instead of a chat.
+	pickAction
 )
 
 type chatOption struct {
@@ -87,14 +89,16 @@ type chatOption struct {
 	value bool // takes a value, inline after "=" or as the next argument
 }
 
-// chatLongOptions and chatShortOptions are, from kiro-cli 3.8.0's `chat --help`, every
-// option that picks a conversation, source or engine, and every one that takes a value,
-// so a value is never read as an option. An option missing here is kept as value-less.
+// chatLongOptions and chatShortOptions are, from kiro-cli 3.8.0's `chat --help` and its
+// TUI option table (tui.js Pyn, where --list is --resume-picker), every option that picks
+// a conversation, source or engine or runs an action, and every one that takes a value, so
+// a value is never read as an option. An option missing here is kept as value-less.
 var (
 	chatLongOptions = map[string]chatOption{
 		"--resume":         {pick: pickConversation},
 		kiroResumeFlag:     {pick: pickConversation, value: true},
 		"--resume-picker":  {pick: pickConversation},
+		"--list":           {pick: pickConversation},
 		"--sessions":       {pick: pickConversation},
 		kiroCloudFlag:      {pick: pickSource},
 		"--repo":           {pick: pickSource, value: true},
@@ -107,17 +111,21 @@ var (
 		"--model":          {value: true},
 		"--effort":         {value: true},
 		"--trust-tools":    {value: true},
-		"--format":         {value: true},
+		"--list-sessions":  {pick: pickAction},
+		"--all-cwds":       {pick: pickAction},
+		"--list-models":    {pick: pickAction},
+		"--format":         {pick: pickAction, value: true},
+		"--delete-session": {pick: pickAction, value: true},
+		"--session-source": {pick: pickAction, value: true},
 		"--output-format":  {value: true},
-		"--delete-session": {value: true},
-		"--session-source": {value: true},
 		"--wrap":           {value: true},
 		"--mode":           {value: true},
 	}
 	chatShortOptions = map[byte]chatOption{
 		'r': {pick: pickConversation},
-		'f': {value: true},
-		'd': {value: true},
+		'l': {pick: pickAction},
+		'f': {pick: pickAction, value: true},
+		'd': {pick: pickAction, value: true},
 		'w': {value: true},
 	}
 )

@@ -201,17 +201,32 @@ func TestTabRestorer_plan(t *testing.T) {
 		plantRecord(t, home, resumeA, resumeA, "t")
 		r, built := newRestorer(t, home, entrySet(
 			terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
-			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: localRecord(resumeA)},
 		))
-		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
-			t.Errorf("plan(0) = %+v ok=%v, want the earliest resumed", spec, ok)
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA || spec.Alias != resumeA {
+			t.Errorf("plan(0) = %+v ok=%v, want the earliest resumed under the id", spec, ok)
 		}
 		if spec, ok := planOne(t, r, 1); ok {
-			t.Errorf("plan(1) = %+v, want the later duplicate skipped whatever its shape", spec)
+			t.Errorf("plan(1) = %+v, want the later duplicate skipped", spec)
 		}
 	})
 
-	t.Run("an unreadable store resumes with one Warn", func(t *testing.T) {
+	t.Run("a local and a cloud conversation with one id both resume", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		r, built := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+		))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA || spec.Alias != resumeA {
+			t.Errorf("plan(0) = %+v ok=%v, want the local resume under the id", spec, ok)
+		}
+		if spec, ok := planOne(t, r, 1); !ok || built(spec) != "cloud:"+resumeA || spec.Alias != "q2w3e4r5" {
+			t.Errorf("plan(1) = %+v ok=%v, want the cloud resume under its own address", spec, ok)
+		}
+	})
+
+	t.Run("an unreadable store defers with one Warn", func(t *testing.T) {
 		logs := capturedLog(t)
 		home := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(home, ".kiro"), 0o700); err != nil {
@@ -220,16 +235,16 @@ func TestTabRestorer_plan(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(home, ".kiro", "sessions"), []byte("not a dir"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r, built := newRestorer(t, home, entrySet(
+		r, _ := newRestorer(t, home, entrySet(
 			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)},
 			terminal.SessionSetEntry{Alias: resumeB, ProgramResume: localRecord(resumeB)},
 		))
-		for i, want := range []string{resumeA, resumeB} {
-			if spec, ok := planOne(t, r, i); !ok || built(spec) != want {
-				t.Errorf("plan(%d) = %+v ok=%v, want a resume of %s", i, spec, ok, want)
+		for i := range 2 {
+			if spec, ok := planOne(t, r, i); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
 			}
 		}
-		if n := strings.Count(logs.String(), "kiro session store unreadable; resuming without the record check"); n != 1 {
+		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
 			t.Errorf("store-unreadable Warns = %d, want 1 for two entries", n)
 		}
 	})

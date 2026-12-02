@@ -195,12 +195,29 @@ if ! (unset OSC7577_TOKEN; exec "$0" whoami) >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not signed in. Starting the device-flow sign-in.' 'Tap or click the URL it prints. Confirm the code there. The chat starts here on its own.' ''
 (unset OSC7577_TOKEN; exec "$0" login --use-device-flow) || exit 1
 fi
+if [ -n "${WT_RESUME_RECORD-}" ] && [ ! -e "$WT_RESUME_RECORD" ]; then
+printf '%s\n' 'The saved conversation is gone. Starting a new chat.'
+skip='' opts=1
+for a do
+shift
+if [ -n "$skip" ]; then skip=''; continue; fi
+if [ "$a" = -- ]; then opts=''; fi
+if [ -n "$opts" ] && [ "$a" = --resume-id ]; then skip=1; continue; fi
+set -- "$@" "$a"
+done
+fi
+unset WT_RESUME_RECORD
 exec "$0" chat "$@"`
 	return append([]string{"/bin/sh", "-c", script, cliPath}, chatArgs...)
 }
 
 // chatArgsAt is the index of the first chat arg in a sessionCommand argv.
 const chatArgsAt = 4
+
+// resumeRecordKey names the local record a restored tab resumes. sessionCommand drops the
+// tab's --resume-id when the record is gone at launch: kiro-cli 3.8.0 resumes a remote
+// session under an id it cannot find locally (tui.js Lgn), and no option forbids that.
+const resumeRecordKey = "WT_RESUME_RECORD"
 
 // loopbackHint renders the address an in-container caller uses to reach this
 // server, for the loopback surfaces' refusal messages. Derived from LISTEN_ADDR so a

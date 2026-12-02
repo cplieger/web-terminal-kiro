@@ -1,0 +1,311 @@
+package main
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/web-terminal-engine/v6/terminal"
+)
+
+// fakeKiroCLI is a kiro-cli whose chat resolves --resume-id as 3.8.0 does (tui.js Lgn): the
+// local record first, then the session list, switching to cloud mode when the id is a
+// remote session there. It prints what it opened, then waits.
+func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	list := filepath.Join(dir, "remote")
+	if err := os.WriteFile(list, []byte(joinLines(remote)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(dir, "kiro-cli")
+	script := `#!/bin/sh
+case "$1" in whoami) exit 0 ;; esac
+shift
+id= cloud=0
+while [ $# -gt 0 ]; do
+	case $1 in --resume-id) id=$2; shift ;; --cloud) cloud=1 ;; --) break ;; esac
+	shift
+done
+if [ -z "$id" ]; then echo '[fresh]'; exec cat; fi
+if [ $cloud = 0 ] && ls '` + home + `'/.kiro/sessions/*/"$id"/session.json >/dev/null 2>&1; then echo "[local:$id]"; exec cat; fi
+if grep -qx "$id" '` + list + `'; then echo "[cloud:$id]"; exec cat; fi
+echo '[not found]'
+exec cat
+`
+	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
+		t.Fatal(err)
+	}
+	return cli
+}
+
+func joinLines(lines []string) string {
+	s := ""
+	for _, l := range lines {
+		s += l + "\n"
+	}
+	return s
+}
+
+// TestTabRestorer_localRecordGoneBeforeLaunch: a local conversation whose record vanishes
+// between the election and kiro-cli's start opens a fresh chat, never the remote session
+// kiro-cli would find under the same id.
+func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
+	home := t.TempDir()
+	dir := plantRecord(t, home, resumeA, resumeA, "t")
+	deps := newTestDeps(true)
+	cli := fakeKiroCLI(t, home, resumeA)
+	deps.cmd = func() []string { return sessionCommand(cli) }
+	set := entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})
+	var pending atomic.Bool
+	r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
+
+	t.Run("the record is still there", func(t *testing.T) {
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[local:"+resumeA+"]")
+	})
+
+	t.Run("the record is gone", func(t *testing.T) {
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[fresh]")
+	})
+}
+
+// TestTabRestorer_localAndCloudShareAnID: a local and a cloud conversation with one id are
+// two conversations, so both tabs come back, each with its own command, pin and pane; one
+// takes the id as its address and the other keeps a distinct one.
+func TestTabRestorer_localAndCloudShareAnID(t *testing.T) {
+	home := t.TempDir()
+	plantRecord(t, home, resumeA, resumeA, "t")
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh")
+	set := entrySet(
+		terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin-local", ProgramResume: localRecord(resumeA)},
+		terminal.SessionSetEntry{Alias: "q2w3e4r5", PinnedTitle: "pin-cloud", ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+	)
+	set.Layout = terminal.SessionSetLayout{Left: new(1), Right: new(0), Selected: terminal.PaneLeft, Handle: 0.5, Open: true}
+	build := newSessionBuilder(deps)
+
+	t.Run("commands", func(t *testing.T) {
+		var pending atomic.Bool
+		r := newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending)
+		for i, want := range []string{
+			"[<--agent-engine=v3><--resume-id><" + resumeA + ">|",
+			"[<--agent-engine=v3><--cloud><--resume-id><" + resumeA + ">|",
+		} {
+			spec, ok := r.plan(t.Context(), i, set.Sessions[i])
+			if !ok || spec.Defer {
+				t.Fatalf("plan(%d) = %+v, %v; want a resume", i, spec, ok)
+			}
+			h := spec.Build("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatal(err)
+			}
+			awaitHandlerText(t, h, want)
+		}
+	})
+
+	t.Run("pins, panes and addresses", func(t *testing.T) {
+		mgr := terminal.NewSessionManager(build(nil))
+		t.Cleanup(func() { shutdownManager(t, mgr) })
+		var pending atomic.Bool
+		r := newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending)
+		r.run(t.Context(), mgr, func() bool { return true })
+		got := mgr.CaptureSessionSet(nil)
+		if len(got.Sessions) != 2 {
+			t.Fatalf("restored %d tabs, want 2: %+v", len(got.Sessions), got.Sessions)
+		}
+		byPin := map[string]int{}
+		for i, e := range got.Sessions {
+			byPin[e.PinnedTitle] = i
+		}
+		li, lok := byPin["pin-local"]
+		ci, cok := byPin["pin-cloud"]
+		if !lok || !cok {
+			t.Fatalf("pins %v, want pin-local and pin-cloud", byPin)
+		}
+		if rec := got.Sessions[li].ProgramResume; rec == nil || !slices.Equal(rec.Argv, kiroLocalArgv(resumeA)) {
+			t.Errorf("local tab holds %+v, want the local record", rec)
+		}
+		if rec := got.Sessions[ci].ProgramResume; rec == nil || !slices.Equal(rec.Argv, kiroCloudArgv(resumeA)) {
+			t.Errorf("cloud tab holds %+v, want the cloud record", rec)
+		}
+		if got.Layout.Left == nil || *got.Layout.Left != ci || got.Layout.Right == nil || *got.Layout.Right != li {
+			t.Errorf("layout %+v, want the cloud tab left (%d) and the local tab right (%d)", got.Layout, ci, li)
+		}
+		la, ca := got.Sessions[li].Alias, got.Sessions[ci].Alias
+		if la == ca || (la != resumeA && ca != resumeA) || la == "" || ca == "" {
+			t.Errorf("aliases local %q cloud %q, want one %s and the other distinct", la, ca, resumeA)
+		}
+	})
+}
+
+// TestTabRestorer_unreadableStoreDefers: a local conversation whose store cannot be read is
+// neither resumed unchecked nor opened fresh: the tab is deferred and tabs.json keeps it,
+// record included, for the next start.
+func TestTabRestorer_unreadableStoreDefers(t *testing.T) {
+	logs := capturedLog(t)
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".kiro"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".kiro", "sessions"), []byte("not a dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := newTabStore(t.TempDir())
+	saved := encodeSet(t, entrySet(
+		terminal.SessionSetEntry{Alias: resumeA, PinnedTitle: "pin", ProgramResume: localRecord(resumeA)},
+		terminal.SessionSetEntry{Alias: "q2w3e4r5"},
+	))
+	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, ok := store.load(t.Context())
+	if !ok {
+		t.Fatal("load = not ok")
+	}
+	deps := newTestDeps(true)
+	deps.cmd = argvIgnoringCmd()
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	var pending atomic.Bool
+	pending.Store(true)
+	newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending).
+		run(t.Context(), mgr, func() bool { return true })
+
+	if n := len(mgr.List()); n != 1 {
+		t.Errorf("%d tabs live, want only the one with no conversation", n)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := readSavedSetIfAny(t, store.path).Sessions
+		if len(got) == 2 && got[0].Alias == resumeA && got[0].PinnedTitle == "pin" && got[0].ProgramResume != nil &&
+			slices.Equal(got[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tabs.json = %+v, want the deferred tab kept with its record", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := strings.Count(logs.String(), "tab restore: kiro session store unreadable"); n != 1 {
+		t.Errorf("store-unreadable Warns = %d, want 1", n)
+	}
+}
+
+// TestTabRestorer_cwdResolvesToWorkDir: a record's directory counts as the work directory
+// only when both exist as directories and are the same one; a path that only cleans to it
+// does not.
+func TestTabRestorer_cwdResolvesToWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	other := filepath.Join(t.TempDir(), "sub")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(workDir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	at := func(alias, cwd string) terminal.SessionSetEntry {
+		return terminal.SessionSetEntry{Alias: alias, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA), Cwd: cwd}}
+	}
+	cases := []struct {
+		name    string
+		entries []terminal.SessionSetEntry
+		want    []string
+	}{
+		{"a missing directory's parent", []terminal.SessionSetEntry{at(resumeA, workDir+"/missing/.."), at("k3q7m2xa", workDir)}, []string{"", "cloud:" + resumeA}},
+		{"a link's parent elsewhere", []terminal.SessionSetEntry{at(resumeA, workDir+"/link/.."), at("k3q7m2xa", workDir)}, []string{"", "cloud:" + resumeA}},
+		{"a file, not a directory", []terminal.SessionSetEntry{at(resumeA, "/dev/null")}, []string{""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			build, built := recordingBuilder()
+			var pending atomic.Bool
+			set := entrySet(tc.entries...)
+			r := newTabRestorer(newSessionTitleSync(t.TempDir()), workDir, &set, build, &pending)
+			for i, want := range tc.want {
+				spec, ok := r.plan(t.Context(), i, r.set.Sessions[i])
+				got := "skip"
+				if ok {
+					got = built(spec)
+				}
+				if got != want {
+					t.Errorf("plan(%d) built %q, want %q", i, got, want)
+				}
+			}
+		})
+	}
+	t.Run("a missing work directory", func(t *testing.T) {
+		build, built := recordingBuilder()
+		var pending atomic.Bool
+		gone := filepath.Join(t.TempDir(), "gone")
+		set := entrySet(at(resumeA, gone))
+		r := newTabRestorer(newSessionTitleSync(t.TempDir()), gone, &set, build, &pending)
+		if spec, ok := r.plan(t.Context(), 0, r.set.Sessions[0]); !ok || built(spec) != "" {
+			t.Errorf("plan = %+v, %v; want a fresh chat", spec, ok)
+		}
+	})
+}
+
+// TestTabRestorer_managementOptions: kiro-cli 3.8.0 reads --list as --resume-picker
+// (tui.js Pyn), and -l, --list-sessions, --list-models, -d and --delete-session are
+// standalone actions; a restored tab drops them with their operands, a new tab keeps them.
+func TestTabRestorer_managementOptions(t *testing.T) {
+	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	chat := []string{
+		"--list", "-l", "--list-sessions", "--all-cwds", "--list-models", "-f", "json", "--format=json",
+		"--delete-session", "sess_x", "-d", "sess_y", "--session-source", "v1", "-ad", "sess_z", "--effort", "high",
+	}
+	deps := newTestDeps(true)
+	deps.cmd = func() []string { return slices.Concat(fixed, chat) }
+	build := newSessionBuilder(deps)
+	conv := kiroResume{id: resumeA, cloud: true}
+	for _, tc := range []struct {
+		name string
+		tab  *restoredTab
+		want string
+	}{
+		{"a restored fresh chat", &restoredTab{}, "[<-a><--effort><high>|"},
+		{
+			"a restored resume", &restoredTab{conv: &conv, rec: terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+			"[<-a><--effort><high><--agent-engine=v3><--cloud><--resume-id><" + resumeA + ">|",
+		},
+		{"a new tab", nil, "[<" + strings.Join(chat, "><") + ">|"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := build(tc.tab)("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatal(err)
+			}
+			awaitHandlerText(t, h, tc.want)
+		})
+	}
+}

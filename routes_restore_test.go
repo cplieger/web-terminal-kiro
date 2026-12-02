@@ -219,9 +219,10 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 func TestTabRestorer_launchCommand(t *testing.T) {
 	const id = "sess_47400f57-1c2d-4e5f-8a9b-00000000000c"
 	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	workDir := t.TempDir()
 	local := func(t *testing.T, home string) *terminal.ProgramResume {
 		plantRecord(t, home, id, id, "t")
-		return &terminal.ProgramResume{Argv: kiroLocalArgv(id), Cwd: "/work"}
+		return &terminal.ProgramResume{Argv: kiroLocalArgv(id), Cwd: workDir}
 	}
 	cloud := func(*testing.T, string) *terminal.ProgramResume {
 		return &terminal.ProgramResume{Argv: kiroCloudArgv(id)}
@@ -256,7 +257,7 @@ func TestTabRestorer_launchCommand(t *testing.T) {
 		{
 			cloud, "short options are read by arity",
 			[]string{"-ra", "-vrv", "-fr", "-w", "never", "-r", "-d", "-r", "--", "-r", "--cloud"},
-			"[<-a><-vv><-fr><-w><never><-d><--agent-engine=v3><--cloud><--resume-id><" + id + "><--><-r><--cloud>|",
+			"[<-a><-vv><-w><never><--agent-engine=v3><--cloud><--resume-id><" + id + "><--><-r><--cloud>|",
 		},
 	}
 	for _, tc := range cases {
@@ -266,7 +267,7 @@ func TestTabRestorer_launchCommand(t *testing.T) {
 			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
 			set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: tc.rec(t, home)})
 			var pending atomic.Bool
-			r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
+			r := newTabRestorer(newSessionTitleSync(home), workDir, &set, newSessionBuilder(deps), &pending)
 			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
 			if !ok {
 				t.Fatal("plan restored no tab")

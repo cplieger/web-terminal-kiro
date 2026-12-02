@@ -292,9 +292,19 @@ func (d *routeDeps) childEnv() []string {
 
 // restoredTab is what the restorer decided for one tab: the kiro-cli conversation it
 // resumes, with the saved OSC 7577 record it was decided from, or with conv nil a fresh chat.
+// record is a local conversation's session.json, which sessionCommand requires at launch.
 type restoredTab struct {
-	conv *kiroResume
-	rec  terminal.ProgramResume
+	conv   *kiroResume
+	record string
+	rec    terminal.ProgramResume
+}
+
+// env is env plus, for a local resume, the record sessionCommand requires.
+func (r *restoredTab) env(env []string) []string {
+	if r == nil || r.conv == nil || r.conv.cloud || r.record == "" {
+		return env
+	}
+	return append(env, resumeRecordKey+"="+r.record)
 }
 
 // newSessionBuilder returns the per-session handler factory for one restored tab (nil
@@ -335,7 +345,7 @@ func newSessionFactory(deps *routeDeps, restored *restoredTab) func(terminal.Ses
 			//
 			// The engine's input-stream title deriver is deliberately NOT requested: every
 			// discard key it does not model fuses abandoned text onto the next prompt.
-			terminal.WithEnv(deps.childEnv()),
+			terminal.WithEnv(restored.env(deps.childEnv())),
 			// kiro-cli reports the conversation a tab holds over OSC 7577; the app reads only
 			// which conversation it names (kiroConversation) and never runs the reported argv.
 			terminal.WithProgramResume(true),

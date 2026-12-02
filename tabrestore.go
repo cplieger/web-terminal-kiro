@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
@@ -29,12 +30,15 @@ type tabRestorer struct {
 	workDir string // the directory every tab starts in
 	build   func(*restoredTab) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool // the create gate's verdict; cleared once the restore finished
-	// owner maps a kiro session id to the one index allowed to resume it, elected at the
-	// first plan that sees a record; resumable says which indexes can.
-	owner     map[string]int
-	resumable map[int]bool
-	set       terminal.SessionSet
-	warned    bool // the store-unreadable Warn was emitted; restorer goroutine only
+	// owner maps a conversation to the one index allowed to resume it, and aliasOwner an id
+	// to the one index named after it, elected at the first plan that sees a record.
+	owner      map[kiroResume]int
+	aliasOwner map[string]int
+	// verdict is each index's record check; record is a local resume's session.json.
+	verdict map[int]resumeVerdict
+	record  map[int]string
+	set     terminal.SessionSet
+	warned  bool // the store-unreadable Warn was emitted; restorer goroutine only
 }
 
 func newTabRestorer(titles *sessionTitleSync, workDir string, set *terminal.SessionSet,
@@ -44,10 +48,25 @@ func newTabRestorer(titles *sessionTitleSync, workDir string, set *terminal.Sess
 	return &tabRestorer{titles: titles, workDir: workDir, build: build, set: *set, pending: pending}
 }
 
-// elect sets which entries can resume, then their conversations' owners.
+// resumeVerdict is what the record check decided for one entry.
+type resumeVerdict uint8
+
+const (
+	verdictFresh resumeVerdict = iota
+	verdictResume
+	// verdictDefer: the local store could not be read, so the entry is kept for a next start.
+	verdictDefer
+)
+
+// elect decides each entry's verdict, then the conversations' and the ids' owners.
 func (r *tabRestorer) elect(ctx context.Context) {
-	r.resumable = make(map[int]bool)
-	local := make(map[string]bool)
+	r.verdict = make(map[int]resumeVerdict)
+	r.record = make(map[int]string)
+	type check struct {
+		rec string
+		v   resumeVerdict
+	}
+	local := make(map[string]check)
 	for i, e := range r.set.Sessions {
 		conv, ok := kiroConversation(e.ProgramResume)
 		if !ok {
@@ -57,44 +76,69 @@ func (r *tabRestorer) elect(ctx context.Context) {
 			slog.Info("tab restore: stored record ran outside the work directory; restored with a fresh chat", "index", i)
 			continue
 		}
-		if _, seen := local[conv.id]; !conv.cloud && !seen {
-			local[conv.id] = r.recordMayExist(ctx, conv.id)
+		if conv.cloud {
+			r.verdict[i] = verdictResume
+			continue
 		}
-		r.resumable[i] = conv.cloud || local[conv.id]
+		c, seen := local[conv.id]
+		if !seen {
+			c.v, c.rec = r.checkRecord(ctx, conv.id)
+			local[conv.id] = c
+		}
+		r.verdict[i], r.record[i] = c.v, c.rec
 	}
-	r.owner = resumeOwners(r.set.Sessions, r.resumable)
+	r.owner, r.aliasOwner = resumeOwners(r.set.Sessions, r.verdict)
 }
 
 // inWorkDir reports whether cwd, a record's directory, is workDir, where every tab starts:
-// the record named none, or it resolves there. A conversation resumed anywhere else would
-// run its tools against another tree than the one it worked on.
+// the record named none, or both are directories and the same one. A path is never
+// compared by its text: "missing/.." or "link/.." cleans to a directory it may not reach.
+// A conversation resumed anywhere else would run its tools against another tree.
 func inWorkDir(cwd, workDir string) bool {
-	if cwd == "" || filepath.Clean(cwd) == filepath.Clean(workDir) {
+	if cwd == "" {
 		return true
 	}
-	got, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
+	got, err := os.Stat(cwd)
+	if err != nil || !got.IsDir() {
 		return false
 	}
-	want, err := filepath.EvalSymlinks(workDir)
-	return err == nil && got == want
+	want, err := os.Stat(workDir)
+	return err == nil && want.IsDir() && os.SameFile(got, want)
 }
 
-// resumeOwners maps each kiro conversation to the one resumable entry allowed to resume it:
-// the entry whose address already names it, then the earliest. An old bookmark expects that
-// tab, order alone would let a duplicate take it, and an entry whose local record is gone
-// would hold the id while it opens fresh.
-func resumeOwners(entries []terminal.SessionSetEntry, resumable map[int]bool) map[string]int {
-	owner := make(map[string]int)
+// resumeOwners maps each conversation, its source included, to the one entry allowed to
+// resume it, and each id to the one of those entries the tab address names: the entry whose
+// address already names it, then the earliest. An old bookmark expects that tab, order
+// alone would let a duplicate take it, and an entry that cannot resume would hold the id
+// while it opens fresh. A local and a cloud conversation sharing an id are two.
+func resumeOwners(entries []terminal.SessionSetEntry, verdict map[int]resumeVerdict) (owner map[kiroResume]int, aliasOwner map[string]int) {
+	conv := func(i int) kiroResume {
+		c, _ := kiroConversation(entries[i].ProgramResume)
+		return c
+	}
+	owner = firstByAlias(entries, func(i int) (kiroResume, string, bool) {
+		return conv(i), conv(i).id, verdict[i] == verdictResume
+	})
+	aliasOwner = firstByAlias(entries, func(i int) (string, string, bool) {
+		o, ok := owner[conv(i)]
+		return conv(i).id, conv(i).id, ok && o == i
+	})
+	return owner, aliasOwner
+}
+
+// firstByAlias maps each key to the entry key admits whose alias is the key's id, else to
+// the earliest such entry.
+func firstByAlias[K comparable](entries []terminal.SessionSetEntry, key func(int) (k K, id string, ok bool)) map[K]int {
+	won := make(map[K]int)
 	for _, byAlias := range []bool{true, false} {
 		for i, e := range entries {
-			conv, _ := kiroConversation(e.ProgramResume)
-			if _, held := owner[conv.id]; resumable[i] && !held && (!byAlias || e.Alias == conv.id) {
-				owner[conv.id] = i
+			k, id, ok := key(i)
+			if _, held := won[k]; ok && !held && (!byAlias || e.Alias == id) {
+				won[k] = i
 			}
 		}
 	}
-	return owner
+	return won
 }
 
 // run waits until ready, restores the set, then clears pending. A ctx cancelled or a
@@ -153,41 +197,52 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	if r.owner == nil {
 		r.elect(ctx)
 	}
-	if !r.resumable[i] {
+	switch r.verdict[i] {
+	case verdictFresh:
 		return fresh, true
+	case verdictDefer:
+		return terminal.CreateSpec{Defer: true}, true
+	case verdictResume:
 	}
-	if r.owner[conv.id] != i {
+	if r.owner[conv] != i {
 		// kiro-cli 3.6.0+ exits a second TUI on a conversation open in another tab, so a
 		// duplicate would come back crashed.
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
 	}
-	restored := &restoredTab{rec: *e.ProgramResume, conv: &conv}
-	return terminal.CreateSpec{Build: r.build(restored), Alias: conv.id, PinnedTitle: e.PinnedTitle}, true
+	restored := &restoredTab{rec: *e.ProgramResume, conv: &conv, record: r.record[i]}
+	spec := terminal.CreateSpec{Build: r.build(restored), Alias: fresh.Alias, PinnedTitle: e.PinnedTitle}
+	if r.aliasOwner[conv.id] == i {
+		spec.Alias = conv.id
+	}
+	return spec, true
 }
 
-// recordMayExist reports whether kiroID's local record exists or could not be ruled out.
-// A remote conversation has no local record to check.
-func (r *tabRestorer) recordMayExist(ctx context.Context, kiroID string) bool {
+// checkRecord decides a local conversation's verdict from its record, and returns the
+// record's session.json when it exists.
+func (r *tabRestorer) checkRecord(ctx context.Context, kiroID string) (v resumeVerdict, record string) {
 	dir, state := r.titles.sessionRecord(ctx, kiroID)
 	switch state {
 	case recordMissing:
 		// kiro-cli refuses an id it cannot find ("Failed to find session with id ...") and
 		// exits 1: the check saves a tab that would only show that error.
 		slog.Info("tab restore: kiro session record missing; restored with a fresh chat", "kiro_session", kiroID)
-		return false
+		return verdictFresh, ""
 	case recordUnknown:
-		// A transient EACCES must not turn every conversation into a fresh chat and then
-		// save that over tabs.json.
-		if dir != "" {
-			slog.Info("tab restore: kiro session record unreadable; resuming without the record check",
-				"kiro_session", kiroID)
-		} else if !r.warned {
-			r.warned = true
-			slog.Warn("tab restore: kiro session store unreadable; resuming without the record check",
-				"dir", r.titles.sessionsRoot)
+		if dir == "" {
+			// kiro-cli 3.8.0 resumes a remote session under an id it cannot find locally
+			// (tui.js Lgn), so an unchecked local resume could open another conversation,
+			// and a fresh chat saved over tabs.json would lose this one.
+			if !r.warned {
+				r.warned = true
+				slog.Warn("tab restore: kiro session store unreadable; its tabs are kept for the next start",
+					"dir", r.titles.sessionsRoot)
+			}
+			return verdictDefer, ""
 		}
+		slog.Info("tab restore: kiro session record unreadable; resuming without the record check",
+			"kiro_session", kiroID)
 	case recordPresent:
 	}
-	return true
+	return verdictResume, filepath.Join(dir, "session.json")
 }
