@@ -93,7 +93,7 @@ func TestTabStore_recordChangeIsSavedBeforeARestart(t *testing.T) {
 			return r != nil && slices.Contains(r.Argv, resumeB)
 		})
 		newSessionShutdown(b1.cancel, b1.store, b1.mgr)(context.Background())
-		if got, want := restoredArgv(t, configDir, home), []string{"--tui", "--resume-id", resumeB}; !slices.Equal(got, want) {
+		if got, want := restoredArgv(t, configDir, home), []string{"--tui", "--agent-engine=v3", "--resume-id", resumeB}; !slices.Equal(got, want) {
 			t.Errorf("restored tab started with %v, want %v", got, want)
 		}
 	})

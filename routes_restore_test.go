@@ -57,13 +57,13 @@ func TestValidKiroResumeID(t *testing.T) {
 }
 
 // restoredFrom is the restorer's decision for rec, which must name a conversation.
-func restoredFrom(t *testing.T, rec terminal.ProgramResume) *restoredConversation {
+func restoredFrom(t *testing.T, rec terminal.ProgramResume) *restoredTab {
 	t.Helper()
 	conv, ok := kiroConversation(&rec)
 	if !ok {
 		t.Fatalf("record %q names no kiro-cli conversation", rec.Argv)
 	}
-	return &restoredConversation{rec: rec, conv: conv}
+	return &restoredTab{rec: rec, conv: &conv}
 }
 
 // TestSessionBuilder_savedSourceDecides pins that the saved record picks the conversation
@@ -77,15 +77,15 @@ func TestSessionBuilder_savedSourceDecides(t *testing.T) {
 		rec  []string
 		want string
 	}{
-		{"local record, configured cloud", []string{"--cloud", "--effort", "high"}, kiroLocalArgv(id), "[<--effort><high><--resume-id><" + id + ">|"},
-		{"cloud record, configured cloud", []string{"--tui", "--cloud"}, kiroCloudArgv(id), "[<--tui><--cloud><--resume-id><" + id + ">|"},
+		{"local record, configured cloud", []string{"--cloud", "--effort", "high"}, kiroLocalArgv(id), "[<--effort><high><--agent-engine=v3><--resume-id><" + id + ">|"},
+		{"cloud record, configured cloud", []string{"--tui", "--cloud"}, kiroCloudArgv(id), "[<--tui><--agent-engine=v3><--cloud><--resume-id><" + id + ">|"},
 		{
 			"configured conversation pickers",
 			[]string{"--resume", "-r", "--resume-picker", "--sessions", "--resume-id", "sess_other", "--resume-id=sess_other", "--tui"},
 			kiroLocalArgv(id),
-			"[<--tui><--resume-id><" + id + ">|",
+			"[<--tui><--agent-engine=v3><--resume-id><" + id + ">|",
 		},
-		{"input after the end of options", []string{"--tui", "--", "--cloud"}, kiroLocalArgv(id), "[<--tui><--resume-id><" + id + "><--><--cloud>|"},
+		{"input after the end of options", []string{"--tui", "--", "--cloud"}, kiroLocalArgv(id), "[<--tui><--agent-engine=v3><--resume-id><" + id + "><--><--cloud>|"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,8 +122,8 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 			t.Fatalf("StartEager: %v", err)
 		}
 	}
-	awaitHandlerText(t, hA, "<--tui><--resume-id><"+idA+">|")
-	awaitHandlerText(t, hB, "<--tui><--cloud><--resume-id><"+idB+">|")
+	awaitHandlerText(t, hA, "<--tui><--agent-engine=v3><--resume-id><"+idA+">|")
+	awaitHandlerText(t, hB, "<--tui><--agent-engine=v3><--cloud><--resume-id><"+idB+">|")
 	if rec, ok := hA.ProgramResume(); !ok || !slices.Equal(rec.Argv, kiroLocalArgv(idA)) {
 		t.Errorf("restored handler holds %+v ok=%v, want the record it was built from", rec, ok)
 	}
@@ -210,4 +210,73 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 			t.Errorf("POST after the restore = %d %s, want 201", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+// TestTabRestorer_launchCommand pins that the restore, not the configured chat flags,
+// decides what a restored tab's kiro-cli opens: a fresh chat drops every configured
+// conversation, and a resume also takes the saved source and agent engine. Options are
+// read by arity, so a short group loses only its -r and a value is never read as a flag.
+func TestTabRestorer_launchCommand(t *testing.T) {
+	const id = "sess_47400f57-1c2d-4e5f-8a9b-00000000000c"
+	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	local := func(t *testing.T, home string) *terminal.ProgramResume {
+		plantRecord(t, home, id, id, "t")
+		return &terminal.ProgramResume{Argv: kiroLocalArgv(id), Cwd: "/work"}
+	}
+	cloud := func(*testing.T, string) *terminal.ProgramResume {
+		return &terminal.ProgramResume{Argv: kiroCloudArgv(id)}
+	}
+	cleared := func(*testing.T, string) *terminal.ProgramResume { return nil }
+	cases := []struct {
+		rec  func(*testing.T, string) *terminal.ProgramResume
+		name string
+		chat []string
+		want string
+	}{
+		{
+			cleared, "a cleared tab drops a configured conversation",
+			[]string{"--resume-id", "sess_other", "--resume-id=sess_other", "--effort", "high"},
+			"[<--effort><high>|",
+		},
+		{
+			cleared, "a cleared tab keeps a configured source and engine",
+			[]string{"-ra", "--resume", "--resume-picker", "--sessions", "--cloud", "--repo", "r", "--v2"},
+			"[<-a><--cloud><--repo><r><--v2>|",
+		},
+		{
+			cloud, "a resume keeps the saved engine",
+			[]string{"--v2", "--v3", "--legacy-ui", "--classic", "--agent-engine", "v2", "--agent-engine=v2", "--effort", "high"},
+			"[<--effort><high><--agent-engine=v3><--cloud><--resume-id><" + id + ">|",
+		},
+		{
+			local, "a local resume drops a configured cloud repository",
+			[]string{"--cloud", "--repo", "r", "--repo=r", "--tui"},
+			"[<--tui><--agent-engine=v3><--resume-id><" + id + ">|",
+		},
+		{
+			cloud, "short options are read by arity",
+			[]string{"-ra", "-vrv", "-fr", "-w", "never", "-r", "-d", "-r", "--", "-r", "--cloud"},
+			"[<-a><-vv><-fr><-w><never><-d><--agent-engine=v3><--cloud><--resume-id><" + id + "><--><-r><--cloud>|",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			deps := newTestDeps(true)
+			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
+			set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: tc.rec(t, home)})
+			var pending atomic.Bool
+			r := newTabRestorer(newSessionTitleSync(home), &set, newSessionBuilder(deps), &pending)
+			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+			if !ok {
+				t.Fatal("plan restored no tab")
+			}
+			h := spec.Build("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatalf("StartEager: %v", err)
+			}
+			awaitHandlerText(t, h, tc.want)
+		})
+	}
 }

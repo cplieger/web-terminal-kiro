@@ -19,7 +19,7 @@ import (
 // terminal status counts, since a non-zero exit reads crashed and a teardown exited.
 // Serial: capture.Default swaps the process-global logger the factory binds at create.
 func TestSessionFastDeathWarn(t *testing.T) {
-	runFastDeathSession := func(t *testing.T, ready bool, kiroReady func() (bool, string), restored *restoredConversation) *capture.Recorder {
+	runFastDeathSession := func(t *testing.T, ready bool, kiroReady func() (bool, string), restored *restoredTab) *capture.Recorder {
 		t.Helper()
 		records := capture.Default(t) // before registerRoutes: the factory derives its logger from slog.Default()
 		deps := newTestDeps(ready)

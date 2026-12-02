@@ -18,6 +18,7 @@ const (
 	// local record, then lists sessions to find the id.
 	kiroCloudFlag  = "--cloud"
 	kiroResumeFlag = "--resume-id"
+	kiroEngineFlag = "--agent-engine=v3"
 )
 
 // kiroConversation reads the conversation r names. Only the two argv shapes kiro-cli
@@ -29,7 +30,7 @@ func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 		return kiroResume{}, false
 	}
 	argv := r.Argv
-	head := []string{"kiro-cli", "chat", "--agent-engine=v3"}
+	head := []string{"kiro-cli", "chat", kiroEngineFlag}
 	if len(argv) < len(head) || !slices.Equal(argv[:len(head)], head) {
 		return kiroResume{}, false
 	}
@@ -51,36 +52,147 @@ func kiroConversation(r *terminal.ProgramResume) (kiroResume, bool) {
 	return kiroResume{id: rest[1], cloud: cloud}, true
 }
 
-// argv is cmd, a sessionCommand argv, resuming k. The saved record decides the source and
-// the conversation, so a configured chat flag that picks either is dropped. k's flags go
-// after the rest, ahead of any "--" that ends kiro-cli's options.
+// argv is cmd, a sessionCommand argv, resuming k. The saved record decides the
+// conversation, its source and its agent engine, so a configured chat option that picks
+// any of them is dropped. k's options go after the rest, ahead of any "--".
 func (k kiroResume) argv(cmd []string) []string {
-	out := slices.Clone(cmd[:chatArgsAt])
-	chat := cmd[chatArgsAt:]
-	end := len(chat)
-	for i := 0; i < len(chat); i++ {
-		switch a := chat[i]; {
-		case a == "--":
-			end = i
-			i = len(chat)
-		case a == kiroResumeFlag:
-			i++
-		case strings.HasPrefix(a, kiroResumeFlag+"="), slices.Contains(conversationFlags, a):
-		default:
-			out = append(out, a)
-		}
-	}
+	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation, pickSource, pickEngine)
+	opts = append(opts, kiroEngineFlag)
 	if k.cloud {
-		out = append(out, kiroCloudFlag)
+		opts = append(opts, kiroCloudFlag)
 	}
-	out = append(out, kiroResumeFlag, k.id)
-	return append(out, chat[end:]...)
+	opts = append(opts, kiroResumeFlag, k.id)
+	return slices.Concat(cmd[:chatArgsAt], opts, rest)
 }
 
-// conversationFlags are kiro-cli chat's value-less flags that pick a source or a
-// conversation; each conflicts with --resume-id or overrides the record's source. A short
-// option cluster holding -r is not split: which letters take a value is kiro-cli's table.
-var conversationFlags = []string{kiroCloudFlag, "--resume", "-r", "--resume-picker", "--sessions"}
+// freshArgv is cmd, a sessionCommand argv, for a restored tab that opens a fresh chat: the
+// restore found no conversation to resume, so a configured option that picks one is dropped.
+func freshArgv(cmd []string) []string {
+	opts, rest := chatOptionsWithout(cmd[chatArgsAt:], pickConversation)
+	return slices.Concat(cmd[:chatArgsAt], opts, rest)
+}
+
+// chatPick is what a kiro-cli chat option decides for a restored tab.
+type chatPick uint8
+
+const (
+	pickNothing chatPick = iota
+	pickConversation
+	pickSource
+	pickEngine
+)
+
+type chatOption struct {
+	pick  chatPick
+	value bool // takes a value, inline after "=" or as the next argument
+}
+
+// chatLongOptions and chatShortOptions are, from kiro-cli 3.8.0's `chat --help`, every
+// option that picks a conversation, source or engine, and every one that takes a value,
+// so a value is never read as an option. An option missing here is kept as value-less.
+var (
+	chatLongOptions = map[string]chatOption{
+		"--resume":         {pick: pickConversation},
+		kiroResumeFlag:     {pick: pickConversation, value: true},
+		"--resume-picker":  {pick: pickConversation},
+		"--sessions":       {pick: pickConversation},
+		kiroCloudFlag:      {pick: pickSource},
+		"--repo":           {pick: pickSource, value: true},
+		"--agent-engine":   {pick: pickEngine, value: true},
+		"--v2":             {pick: pickEngine},
+		"--v3":             {pick: pickEngine},
+		"--legacy-ui":      {pick: pickEngine},
+		"--classic":        {pick: pickEngine},
+		"--agent":          {value: true},
+		"--model":          {value: true},
+		"--effort":         {value: true},
+		"--trust-tools":    {value: true},
+		"--format":         {value: true},
+		"--output-format":  {value: true},
+		"--delete-session": {value: true},
+		"--session-source": {value: true},
+		"--wrap":           {value: true},
+		"--mode":           {value: true},
+	}
+	chatShortOptions = map[byte]chatOption{
+		'r': {pick: pickConversation},
+		'f': {value: true},
+		'd': {value: true},
+		'w': {value: true},
+	}
+)
+
+// chatOptionsWithout splits chat, kiro-cli chat arguments, at the "--" that ends its options
+// (rest starts with it) and drops from opts every option, with its value, that makes one of
+// drop's picks. A short option is dropped from its group, so "-ra" keeps "-a". As clap
+// does, a value-taking option takes the next argument only when that is "-" or does not
+// start with "-".
+func chatOptionsWithout(chat []string, drop ...chatPick) (opts, rest []string) {
+	dropped := func(o chatOption) bool { return slices.Contains(drop, o.pick) }
+	takesNext := func(i int) bool {
+		return i+1 < len(chat) && (chat[i+1] == "-" || !strings.HasPrefix(chat[i+1], "-"))
+	}
+	for i := 0; i < len(chat); i++ {
+		if chat[i] == "--" {
+			return opts, chat[i:]
+		}
+		kept, o := chatArgWithout(chat[i], dropped)
+		if kept != "" {
+			opts = append(opts, kept)
+		}
+		if o.value && takesNext(i) {
+			i++
+			if !dropped(o) {
+				opts = append(opts, chat[i])
+			}
+		}
+	}
+	return opts, nil
+}
+
+// chatArgWithout is a, one chat argument before "--", without the options dropped reports,
+// "" when none is left. o is the option a following value belongs to; an argument that is
+// not an option is kept, with the zero o.
+func chatArgWithout(a string, dropped func(chatOption) bool) (kept string, o chatOption) {
+	switch {
+	case strings.HasPrefix(a, "--"):
+		name, _, inline := strings.Cut(a, "=")
+		o = chatLongOptions[name]
+		o.value = o.value && !inline
+		if dropped(o) {
+			return "", o
+		}
+		return a, o
+	case len(a) > 1 && a[0] == '-':
+		return shortGroupWithout(a, dropped)
+	default:
+		return a, o
+	}
+}
+
+// shortGroupWithout is group, a short option group such as "-ra" or "-fjson", without the
+// options dropped reports, "" when none is left. o is the group's last option, the one a
+// following value belongs to: the letters after a value-taking option are its value.
+func shortGroupWithout(group string, dropped func(chatOption) bool) (kept string, o chatOption) {
+	var b strings.Builder
+	for j := 1; j < len(group); j++ {
+		o = chatShortOptions[group[j]]
+		if o.value {
+			if !dropped(o) {
+				b.WriteString(group[j:])
+			}
+			o.value = j == len(group)-1
+			break
+		}
+		if !dropped(o) {
+			b.WriteByte(group[j])
+		}
+	}
+	if b.Len() == 0 {
+		return "", o
+	}
+	return "-" + b.String(), o
+}
 
 // validKiroResumeID is the shape kiro-cli gives a local conversation: "sess_" plus a
 // canonical UUID, 41 bytes, within the engine's 64-byte alias bound.

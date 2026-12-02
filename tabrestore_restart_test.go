@@ -25,7 +25,7 @@ type bootFixture struct {
 	mgr     *terminal.SessionManager
 	store   *tabStore
 	srv     *httptest.Server
-	build   func(*restoredConversation) func(terminal.SessionID) *terminal.Handler
+	build   func(*restoredTab) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool
 	set     terminal.SessionSet
 	cancel  context.CancelFunc
@@ -191,7 +191,7 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	var resumed, freshChats int
 	for _, argv := range awaitArgvs(t, argvDir, 3) {
 		switch {
-		case slices.Equal(argv, []string{"--tui", "--resume-id", resumeA}):
+		case slices.Equal(argv, []string{"--tui", "--agent-engine=v3", "--resume-id", resumeA}):
 			resumed++
 		case slices.Equal(argv, []string{"--tui"}):
 			freshChats++

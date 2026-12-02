@@ -25,7 +25,7 @@ var _ sessionRestorer = (*terminal.SessionManager)(nil)
 // its saved OSC 7577 record names when that conversation still exists.
 type tabRestorer struct {
 	titles  *sessionTitleSync
-	build   func(*restoredConversation) func(terminal.SessionID) *terminal.Handler
+	build   func(*restoredTab) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool // the create gate's verdict; cleared once the restore finished
 	// owner maps a kiro session id to the one index allowed to resume it, elected at the
 	// first plan that sees a record; resumable says which indexes can.
@@ -36,7 +36,7 @@ type tabRestorer struct {
 }
 
 func newTabRestorer(titles *sessionTitleSync, set *terminal.SessionSet,
-	build func(*restoredConversation) func(terminal.SessionID) *terminal.Handler,
+	build func(*restoredTab) func(terminal.SessionID) *terminal.Handler,
 	pending *atomic.Bool,
 ) *tabRestorer {
 	return &tabRestorer{titles: titles, build: build, set: *set, pending: pending}
@@ -122,7 +122,7 @@ func waitReady(ctx context.Context, ready func() bool) bool {
 // plan is the terminal.RestorePlan: what each stored tab comes back as.
 func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
 	// A fresh chat keeps its address unless that named a conversation it no longer holds.
-	fresh := terminal.CreateSpec{Build: r.build(nil), PinnedTitle: e.PinnedTitle}
+	fresh := terminal.CreateSpec{Build: r.build(&restoredTab{}), PinnedTitle: e.PinnedTitle}
 	if !validKiroCloudID(e.Alias) {
 		fresh.Alias = e.Alias
 	}
@@ -145,7 +145,7 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
 	}
-	restored := &restoredConversation{rec: *e.ProgramResume, conv: conv}
+	restored := &restoredTab{rec: *e.ProgramResume, conv: &conv}
 	return terminal.CreateSpec{Build: r.build(restored), Alias: conv.id, PinnedTitle: e.PinnedTitle}, true
 }
 

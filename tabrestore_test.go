@@ -29,13 +29,18 @@ func plantRecord(t *testing.T, home, id, recordID, title string) string {
 }
 
 // recordingBuilder stands in for newSessionBuilder: invoking a spec's Build reports the
-// conversation it was built to resume, "" for a fresh chat.
-func recordingBuilder() (build func(*restoredConversation) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
+// conversation it was built to resume, "" for a fresh chat, "<new tab>" for a build that
+// is not a restored tab's.
+func recordingBuilder() (build func(*restoredTab) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
 	var last string
-	build = func(r *restoredConversation) func(terminal.SessionID) *terminal.Handler {
+	build = func(r *restoredTab) func(terminal.SessionID) *terminal.Handler {
 		return func(terminal.SessionID) *terminal.Handler {
-			last = ""
-			if r != nil {
+			switch {
+			case r == nil:
+				last = "<new tab>"
+			case r.conv == nil:
+				last = ""
+			default:
 				last = r.conv.id
 				if r.conv.cloud {
 					last = "cloud:" + r.conv.id
@@ -268,7 +273,8 @@ func TestTabRestorer_restoresTheRecord(t *testing.T) {
 
 func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
 	deps := newTestDeps(true)
-	deps.cmd = staticCmd("/nonexistent/kiro-cli")
+	// sessionCommand-shaped, as every factory command is, with a program that does not exist.
+	deps.cmd = staticCmd("/nonexistent/kiro-cli", "-c", "", "sh")
 	build := newSessionBuilder(deps)
 	mgr := terminal.NewSessionManager(build(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })

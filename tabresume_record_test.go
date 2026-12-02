@@ -133,7 +133,7 @@ func TestTabResumeRecord(t *testing.T) {
 			run(b2.ctx, b2.mgr, func() bool { return true }, b2.store)
 
 		argvs := awaitArgvs(t, argvDir, 1)
-		if want := []string{"--tui", "--cloud", "--resume-id", resumeB}; !slices.Equal(argvs[0], want) {
+		if want := []string{"--tui", "--agent-engine=v3", "--cloud", "--resume-id", resumeB}; !slices.Equal(argvs[0], want) {
 			t.Errorf("restored tab started with %v, want %v", argvs[0], want)
 		}
 		// The restored tab's command never reports: its saved record maps it.

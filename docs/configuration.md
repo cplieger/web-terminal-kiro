@@ -55,7 +55,9 @@ The image's healthcheck asks `/healthz` at the host and port this value names, o
 
 ## KIRO_CLI_CHAT_ARGS
 
-Use it for any flag `kiro-cli chat` accepts, for example `--effort high`, or `--v2` to keep the agent engine kiro-cli used before 3.0. The flags go only to `kiro-cli chat`, not to the sign-in commands. Their values never reach the log. The startup line records only how many flags there are. The flags also apply to every conversation restored after a restart, so a `--model` or `--agent` given here replaces the model or agent that conversation was using. A restored tab drops the flags here that pick a conversation or where it runs, `--cloud`, `--resume`, `-r`, `--resume-id`, `--resume-picker` and `--sessions`, because the saved conversation decides both. Write `-r` on its own: inside a group of short flags such as `-ra` it is kept, and kiro-cli then refuses to start the restored tab.
+Use it for any flag `kiro-cli chat` accepts, for example `--effort high`, or `--v2` to keep the agent engine kiro-cli used before 3.0. The flags go only to `kiro-cli chat`, not to the sign-in commands. Their values never reach the log. The startup line records only how many flags there are.
+
+The flags also apply to every tab restored after a restart, so a `--model` or `--agent` given here replaces the model or agent that conversation was using. A restored tab drops the flags that pick a conversation, `--resume`, `-r`, `--resume-id`, `--resume-picker` and `--sessions`, because the restart already decided whether it resumes one. A tab that resumes its conversation also drops the flags that pick where it runs, `--cloud` and `--repo`, and the agent engine, `--agent-engine`, `--v2`, `--v3`, `--legacy-ui` and `--classic`, because the saved conversation decides both. A `-r` inside a group of short flags is dropped from the group, so `-ra` keeps `-a`. Anything after `--` is kept as given.
 
 ## KIRO_CLI_HIGH_THROUGHPUT
 

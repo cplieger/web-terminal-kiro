@@ -15,7 +15,7 @@ import (
 // A saved record runs only as the user who accepted it, from a file no other account
 // could have written: otherwise the tab comes back with a fresh chat and keeps its name.
 func TestTabRestore_recordOfAnotherUser(t *testing.T) {
-	resumed := []string{"--tui", "--resume-id", resumeA}
+	resumed := []string{"--tui", "--agent-engine=v3", "--resume-id", resumeA}
 	fresh := []string{"--tui"}
 	euid := os.Geteuid()
 	for _, tt := range []struct {
