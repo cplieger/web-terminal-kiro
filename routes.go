@@ -87,8 +87,9 @@ type routeDeps struct {
 	// in it is doing — which the engine carries beside Status and never merges into it.
 	// A nil function OMITS the option, so every tab's activity stays empty.
 	sessionActivity func(id terminal.SessionID) terminal.SessionActivity
-	// resumeChanged is called when a tab's OSC 7577 record may have changed
-	// (tabStore.kick); nil saves only on the poll.
+	// resumeChanged is called on the tab's PTY reader when its OSC 7577 record may have
+	// changed (tabStore.persist), so the change is saved before kiro-cli's next output is
+	// read; nil saves only on the poll.
 	resumeChanged func()
 	// scrollback is the operator's retained-history depth, or nil when unset (the
 	// option is then OMITTED and the engine's own default applies). A POINTER

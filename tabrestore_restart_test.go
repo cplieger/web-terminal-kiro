@@ -52,7 +52,7 @@ func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	deps := newTestDeps(true)
 	deps.restoring = f.pending.Load
 	deps.cmd = staticCmd("/bin/sh", "-c", argvRecorder(argvDir), "sh", "--tui")
-	deps.resumeChanged = f.store.kick
+	deps.resumeChanged = func() { f.store.persist(f.ctx, f.mgr) }
 	f.deps = deps
 	f.build = newSessionBuilder(deps)
 	mux := http.NewServeMux()

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,6 +70,46 @@ func TestTabStore_recordChangeIsSavedBeforeARestart(t *testing.T) {
 		awaitSavedRecord(t, b1.store, "the clear never reached tabs.json", func(r *terminal.ProgramResume) bool { return r == nil })
 		b1.cancel()
 		if got := restoredArgv(t, configDir, home); !slices.Equal(got, fresh) {
+			t.Errorf("restored tab started with %v, want a fresh chat %v", got, fresh)
+		}
+	})
+
+	t.Run("a clear, then the server is killed as the change callback returns", func(t *testing.T) {
+		configDir, home := t.TempDir(), t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "a")
+		b1 := boot(t, configDir, home, t.TempDir())
+		b1.store.arm()
+		var cleared atomic.Bool
+		cut := make(chan []byte, 1)
+		saved := b1.deps.resumeChanged
+		b1.deps.resumeChanged = func() {
+			saved()
+			if cleared.CompareAndSwap(true, false) {
+				raw, _ := os.ReadFile(b1.store.path)
+				cut <- raw
+			}
+		}
+		step := filepath.Join(t.TempDir(), "step")
+		id := reportingTab(t, b1, osc7577Report(kiroLocalArgv(resumeA)...)+
+			`while [ ! -e "`+step+`" ]; do sleep 0.02; done; `+osc7577Clear())
+		waitRecord(t, b1.mgr, id, "the report was never accepted", func(r *terminal.ProgramResume) bool { return r != nil })
+		awaitSavedRecord(t, b1.store, "the report never reached tabs.json", func(r *terminal.ProgramResume) bool { return r != nil })
+		cleared.Store(true)
+		if err := os.WriteFile(step, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var raw []byte
+		select {
+		case raw = <-cut:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the clear made no change call")
+		}
+		b1.cancel()
+		killed := t.TempDir()
+		if err := os.WriteFile(filepath.Join(killed, tabsFileName), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := restoredArgv(t, killed, home); !slices.Equal(got, fresh) {
 			t.Errorf("restored tab started with %v, want a fresh chat %v", got, fresh)
 		}
 	})

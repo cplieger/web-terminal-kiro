@@ -464,6 +464,8 @@ func run() error {
 			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
 	}
 
+	// Set below; persist reads it only once the store is armed, after it is.
+	var mgr *terminal.SessionManager
 	deps := &routeDeps{
 		static:          staticSrv,
 		listenHint:      loopbackHint(addr),
@@ -471,7 +473,7 @@ func run() error {
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,
 		sessionActivity: pollers.workflows.sessionActivity,
-		resumeChanged:   store.kick,
+		resumeChanged:   func() { store.persist(baseCtx, mgr) },
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
@@ -487,7 +489,7 @@ func run() error {
 		sandbox:         sandbox.state,
 	}
 	build := newSessionBuilder(deps)
-	mgr := registerRoutes(mux, deps, build(nil))
+	mgr = registerRoutes(mux, deps, build(nil))
 	shutdownSessions := newSessionShutdown(cancelBase, store, mgr)
 
 	ln, err := httpserver.Listen(context.Background(), httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})

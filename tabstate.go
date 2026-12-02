@@ -156,8 +156,7 @@ func (s *tabStore) arm() {
 	s.kick()
 }
 
-// kick has watch save the live set. It never blocks, so a tab's OSC 7577 change callback
-// can call it.
+// kick has watch save the live set without waiting for the save.
 func (s *tabStore) kick() {
 	if s == nil {
 		return
@@ -168,9 +167,7 @@ func (s *tabStore) kick() {
 	}
 }
 
-// watch saves the live set after each kick until ctx is cancelled. A record change reaches
-// the file at once instead of on the next poll, so a crash between polls cannot leave a
-// cleared or replaced conversation in it.
+// watch saves the live set after each kick until ctx is cancelled.
 func (s *tabStore) watch(ctx context.Context, mgr sessionSetCapturer) {
 	if s == nil {
 		return
