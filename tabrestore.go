@@ -54,7 +54,8 @@ type resumeVerdict uint8
 const (
 	verdictFresh resumeVerdict = iota
 	verdictResume
-	// verdictDefer: the local store could not be read, so the entry is kept for a next start.
+	// verdictDefer: the local store or record could not be read, so the entry is kept for a
+	// next start.
 	verdictDefer
 )
 
@@ -228,19 +229,22 @@ func (r *tabRestorer) checkRecord(ctx context.Context, kiroID string) (v resumeV
 		// exits 1: the check saves a tab that would only show that error.
 		slog.Info("tab restore: kiro session record missing; restored with a fresh chat", "kiro_session", kiroID)
 		return verdictFresh, ""
+	// kiro-cli 3.8.0 resumes a remote session under an id it cannot read locally (tui.js
+	// Lgn), so resuming either deferred case could open another conversation, and a fresh
+	// chat saved over tabs.json would lose this one.
 	case recordUnknown:
-		if dir == "" {
-			// kiro-cli 3.8.0 resumes a remote session under an id it cannot find locally
-			// (tui.js Lgn), so an unchecked local resume could open another conversation,
-			// and a fresh chat saved over tabs.json would lose this one.
-			if !r.warned {
-				r.warned = true
-				slog.Warn("tab restore: kiro session store unreadable; its tabs are kept for the next start",
-					"dir", r.titles.sessionsRoot)
-			}
-			return verdictDefer, ""
+		if !r.warned {
+			r.warned = true
+			slog.Warn("tab restore: kiro session store unreadable; its tabs are kept for the next start",
+				"dir", r.titles.sessionsRoot)
 		}
-		slog.Info("tab restore: kiro session record unreadable; resuming without the record check",
+		return verdictDefer, ""
+	case recordUnreadable:
+		slog.Warn("tab restore: kiro session record unreadable; its tab is kept for the next start",
+			"kiro_session", kiroID, "dir", dir)
+		return verdictDefer, ""
+	case recordUnchecked:
+		slog.Info("tab restore: kiro session record not checked; resuming without the record check",
 			"kiro_session", kiroID)
 	case recordPresent:
 	}

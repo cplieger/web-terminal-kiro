@@ -33,7 +33,11 @@ while [ $# -gt 0 ]; do
 	shift
 done
 if [ -z "$id" ]; then echo '[fresh]'; exec cat; fi
-if [ $cloud = 0 ] && ls '` + home + `'/.kiro/sessions/*/"$id"/session.json >/dev/null 2>&1; then echo "[local:$id]"; exec cat; fi
+if [ $cloud = 0 ]; then
+	for f in '` + home + `'/.kiro/sessions/*/"$id"/session.json; do
+		if [ -f "$f" ] && [ -r "$f" ]; then echo "[local:$id]"; exec cat; fi
+	done
+fi
 if grep -qx "$id" '` + list + `'; then echo "[cloud:$id]"; exec cat; fi
 echo '[not found]'
 exec cat
@@ -84,6 +88,27 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}
 		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[fresh]")
+	})
+
+	t.Run("the record is no longer a readable file", func(t *testing.T) {
+		dir := plantRecord(t, home, resumeA, resumeA, "t")
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		record := filepath.Join(dir, "session.json")
+		if err := os.Remove(record); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(record, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		h := spec.Build("tab")

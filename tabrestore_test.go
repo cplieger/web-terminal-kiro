@@ -161,6 +161,73 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
+	t.Run("a symlinked record kiro-cli reads resumes", func(t *testing.T) {
+		home := t.TempDir()
+		dir := plantRecord(t, home, resumeA, resumeA, "t")
+		target := filepath.Join(t.TempDir(), "session.json")
+		if err := os.Rename(filepath.Join(dir, "session.json"), target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "session.json")); err != nil {
+			t.Fatal(err)
+		}
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
+			t.Errorf("plan = %+v ok=%v, want a resume of %s", spec, ok, resumeA)
+		}
+	})
+
+	// kiro-cli 3.8.0 reads a record it cannot open as missing and resumes a remote session
+	// with the same id (tui.js Lgn), so such a record keeps its tab for a next start.
+	unreadable := []struct {
+		name  string
+		root  bool // the case holds for root too
+		spoil func(t *testing.T, record string)
+	}{
+		{name: "a record that is not a regular file", root: true, spoil: func(t *testing.T, record string) {
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(record, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a dangling symlinked record", root: true, spoil: func(t *testing.T, record string) {
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), record); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a record this user cannot read", spoil: func(t *testing.T, record string) {
+			if err := os.Chmod(record, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range unreadable {
+		t.Run(tt.name+" defers its tab", func(t *testing.T) {
+			if !tt.root && os.Geteuid() == 0 {
+				t.Skip("root reads a file of any mode, as kiro-cli running as root does")
+			}
+			logs := capturedLog(t)
+			home := t.TempDir()
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			tt.spoil(t, filepath.Join(dir, "session.json"))
+			r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
+			}
+			if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+				t.Errorf("record-unreadable Warns = %d, want 1", n)
+			}
+			if strings.Contains(logs.String(), "kiro session store unreadable") {
+				t.Error("one unreadable record was reported as an unreadable store")
+			}
+		})
+	}
+
 	t.Run("no record keeps the stored alias", func(t *testing.T) {
 		r, built := newRestorer(t, t.TempDir(), entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin"}))
 		spec, ok := planOne(t, r, 0)

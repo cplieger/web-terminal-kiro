@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/cplieger/go/filesafe"
@@ -230,14 +231,19 @@ const (
 	recordMissing recordState = iota
 	// recordPresent: a session.json was read.
 	recordPresent
-	// recordUnknown: a read failed other than ENOENT, so the record may exist.
+	// recordUnknown: the store could not be listed, so the record may exist.
 	recordUnknown
+	// recordUnchecked: a session.json kiro-cli can read but this server does not (oversize,
+	// a symlink), so its content is unchecked.
+	recordUnchecked
+	// recordUnreadable: a session.json kiro-cli's own read fails on too: not a regular file
+	// once links are followed, or one this user cannot open.
+	recordUnreadable
 )
 
 // findSessionRecord scans the per-workspace hash level for kiroID's session.json and
-// returns the record's directory and bytes when it read one. With recordUnknown, dir is
-// the candidate whose session.json exists but could not be read (oversize, not a regular
-// file), or "" when no such candidate was seen.
+// returns the record's directory and bytes when it read one. With recordUnchecked or
+// recordUnreadable, dir is that candidate.
 func (s *sessionTitleSync) findSessionRecord(ctx context.Context, kiroID string) (dir string, raw []byte, state recordState) {
 	hashDirs, err := os.ReadDir(s.sessionsRoot)
 	if err != nil {
@@ -260,20 +266,35 @@ func (s *sessionTitleSync) findSessionRecord(ctx context.Context, kiroID string)
 			return candidate, raw, recordPresent
 		}
 		// ENOENT is the normal miss: the session lives under one hash dir.
-		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("session title: session.json unreadable",
-				"kiro_session", kiroID, "error", err)
-			state = recordUnknown
-			if _, lerr := os.Lstat(filepath.Join(candidate, "session.json")); lerr == nil && dir == "" {
-				dir = candidate
-			}
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		slog.Debug("session title: session.json unreadable",
+			"kiro_session", kiroID, "error", err)
+		switch readable := kiroCanRead(filepath.Join(candidate, "session.json")); {
+		case readable && state != recordUnchecked:
+			state, dir = recordUnchecked, candidate
+		case !readable && state == recordMissing:
+			state, dir = recordUnreadable, candidate
 		}
 	}
 	return dir, nil, state
 }
 
-// sessionRecord reports whether kiroID's record exists, and its directory when it does or
-// when findSessionRecord found it unreadable. A record whose own "id" is not kiroID is not
+// kiroCanRead reports whether kiro-cli, running as this user, can read path: it follows
+// links and needs a regular file it may open. O_NONBLOCK keeps a FIFO from blocking the open.
+func kiroCanRead(path string) bool {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- a session.json under the kiro session store
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }() // read-only
+	fi, err := f.Stat()
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// sessionRecord reports what findSessionRecord learned about kiroID's record, and the
+// record's directory when it found one. A record whose own "id" is not kiroID is not
 // this conversation and counts as missing.
 func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (string, recordState) {
 	dir, raw, state := s.findSessionRecord(ctx, kiroID)
