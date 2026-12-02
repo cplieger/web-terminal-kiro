@@ -285,6 +285,11 @@ func main() {
 	if slices.Contains(osc52copy.Names(), filepath.Base(os.Args[0])) {
 		os.Exit(clipboardCopy())
 	}
+	// Started through the image's paplay link, this binary is the player kiro-cli
+	// plays its notification tones with.
+	if slices.Contains(toneStandinNames, filepath.Base(os.Args[0])) {
+		os.Exit(toneMain(os.Args[1:], openControllingTTY, os.Stderr))
+	}
 	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
 		os.Exit(resumeCheckMain())
 	}

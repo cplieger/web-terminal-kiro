@@ -17,9 +17,9 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/osc52copy"
 )
 
-// TestMain lets a test run this package's test binary as the launcher or the clipboard
-// stand-in, the way the image's kas-node and xclip links run the server binary, as the
-// launch's record check, or as the fake kiro-cli.
+// TestMain lets a test run this package's test binary as the launcher, the clipboard stand-in
+// or the tone stand-in, the way the image's kas-node, xclip and paplay links run the server
+// binary, as the launch's record check, or as the fake kiro-cli.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == kasNodeLauncherName {
 		err := execKasNode(os.Getenv(kasRealNodeKey), os.Args[1:])
@@ -28,6 +28,12 @@ func TestMain(m *testing.M) {
 	}
 	if slices.Contains(osc52copy.Names(), filepath.Base(os.Args[0])) {
 		os.Exit(clipboardCopy())
+	}
+	if filepath.Base(os.Args[0]) == paplayLauncherName {
+		os.Exit(paplayLauncherMain())
+	}
+	if slices.Contains(toneStandinNames, filepath.Base(os.Args[0])) {
+		os.Exit(paplayChildMain())
 	}
 	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
 		os.Exit(resumeCheckMain())
