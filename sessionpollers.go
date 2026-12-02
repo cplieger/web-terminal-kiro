@@ -12,24 +12,20 @@ const sessionPollInterval = 2 * time.Second
 type pollerSessions interface {
 	sessionNamer
 	workflowSessions
-	sessionSetCapturer
 }
 
-// sessionPollers runs the title and workflow sweeps in that order on one ticker, then saves
-// the tab set. The workflow sweep reads the mapping the title sweep published in the same
-// tick. tabs is nil when there is no /config to save to.
+// sessionPollers runs the title and workflow sweeps in that order on one ticker. The
+// workflow sweep reads the mapping the title sweep published in the same tick.
 type sessionPollers struct {
 	titles    *sessionTitleSync
 	workflows *workflowWatch
-	tabs      *tabStore
 }
 
-func newSessionPollers(home string, tabs *tabStore) *sessionPollers {
+func newSessionPollers(home string) *sessionPollers {
 	titles := newSessionTitleSync(home)
 	return &sessionPollers{
 		titles:    titles,
 		workflows: newWorkflowWatch(home, titles.mappedSessions),
-		tabs:      tabs,
 	}
 }
 
@@ -50,5 +46,4 @@ func (p *sessionPollers) run(ctx context.Context, mgr pollerSessions) {
 func (p *sessionPollers) pass(ctx context.Context, mgr pollerSessions) {
 	p.titles.pass(ctx, mgr)
 	p.workflows.pass(ctx, mgr)
-	p.tabs.persist(ctx, mgr)
 }

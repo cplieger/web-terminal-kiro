@@ -432,7 +432,7 @@ func run() error {
 	}
 	set, restoreOK := store.load(baseCtx)
 
-	pollers := newSessionPollers(envx.String("HOME"), store)
+	pollers := newSessionPollers(envx.String("HOME"))
 
 	// True from boot until the restorer finished; holds session creation and the layout
 	// read meanwhile so no page adds a tab beside what the restore brings back.
@@ -464,8 +464,10 @@ func run() error {
 			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
 	}
 
-	// Set below; persist reads it only once the store is armed, after it is.
-	var mgr *terminal.SessionManager
+	var pendingSet *terminal.SessionSet
+	if restorePending.Load() {
+		pendingSet = &set
+	}
 	deps := &routeDeps{
 		static:          staticSrv,
 		listenHint:      loopbackHint(addr),
@@ -473,7 +475,7 @@ func run() error {
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,
 		sessionActivity: pollers.workflows.sessionActivity,
-		resumeChanged:   func() { store.persist(baseCtx, mgr) },
+		managerOptions:  store.managerOptions(pendingSet),
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
@@ -489,8 +491,8 @@ func run() error {
 		sandbox:         sandbox.state,
 	}
 	build := newSessionBuilder(deps)
-	mgr = registerRoutes(mux, deps, build(nil))
-	shutdownSessions := newSessionShutdown(cancelBase, store, mgr)
+	mgr := registerRoutes(mux, deps, build(nil))
+	shutdownSessions := newSessionShutdown(cancelBase, mgr)
 
 	ln, err := httpserver.Listen(context.Background(), httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})
 	if err != nil {
@@ -510,12 +512,9 @@ func run() error {
 
 	// Bound to baseCtx, which the pre-drain hook cancels.
 	go pollers.run(baseCtx, mgr)
-	go store.watch(baseCtx, mgr)
 	var restorer *tabRestorer
 	if restorePending.Load() {
 		restorer = newTabRestorer(pollers.titles, workDir, &set, build, &restorePending)
-	} else {
-		store.arm()
 	}
 	// The sweep goes first: a restored tab resuming onto a stale lock would refuse to open.
 	go func() {
@@ -524,7 +523,7 @@ func run() error {
 			restorer.run(baseCtx, mgr, func() bool {
 				kiroOK, _ := kiro.ready()
 				return kiroOK && !tools.syncing()
-			}, store)
+			})
 		}
 	}()
 

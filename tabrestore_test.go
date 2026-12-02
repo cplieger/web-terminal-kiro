@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -243,7 +245,7 @@ func argvIgnoringCmd() func() []string {
 func TestTabRestorer_restoresTheRecord(t *testing.T) {
 	home := t.TempDir()
 	plantRecord(t, home, resumeA, resumeA, "fix the build")
-	pollers := newSessionPollers(home, nil)
+	pollers := newSessionPollers(home)
 	deps := newTestDeps(true)
 	deps.cmd = argvIgnoringCmd()
 	build := newSessionBuilder(deps)
@@ -253,7 +255,7 @@ func TestTabRestorer_restoresTheRecord(t *testing.T) {
 	pending.Store(true)
 	r := newTabRestorer(pollers.titles, "/work", new(entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), build, &pending)
 
-	r.run(t.Context(), mgr, func() bool { return true }, nil)
+	r.run(t.Context(), mgr, func() bool { return true })
 	pollers.pass(t.Context(), mgr)
 
 	list := mgr.List()
@@ -273,16 +275,6 @@ func TestTabRestorer_restoresTheRecord(t *testing.T) {
 }
 
 func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
-	deps := newTestDeps(true)
-	// sessionCommand-shaped, as every factory command is, with a program that does not exist.
-	deps.cmd = staticCmd("/nonexistent/kiro-cli", "-c", "", "sh")
-	build := newSessionBuilder(deps)
-	mgr := terminal.NewSessionManager(build(nil))
-	t.Cleanup(func() { shutdownManager(t, mgr) })
-	if _, err := mgr.CreateWith(terminal.CreateSpec{}); err == nil {
-		t.Fatal("fixture: a create with a missing command started, want it to fail")
-	}
-
 	store := newTabStore(t.TempDir())
 	saved := encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa"}, terminal.SessionSetEntry{Alias: "q2w3e4r5"}))
 	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
@@ -292,16 +284,33 @@ func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
 	if !ok {
 		t.Fatal("load = not ok")
 	}
+	deps := newTestDeps(true)
+	// sessionCommand-shaped, as every factory command is, with a program that does not exist.
+	deps.cmd = staticCmd("/nonexistent/kiro-cli", "-c", "", "sh")
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
 	var pending atomic.Bool
 	pending.Store(true)
 	newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending).
-		run(t.Context(), mgr, func() bool { return true }, store)
+		run(t.Context(), mgr, func() bool { return true })
 
 	if pending.Load() {
 		t.Error("pending still set after the restore, want it cleared")
 	}
-	store.persist(t.Context(), liveSet)
-	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
-		t.Errorf("tabs.json = %s after a save, want the stored set kept", got)
+	if _, err := mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(newTestDeps(true))(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := readSavedSet(t, store.path).Sessions
+		if len(got) == 3 && got[0].Alias == "k3q7m2xa" && got[1].Alias == "q2w3e4r5" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tabs.json = %+v after a later tab, want both stored tabs kept before it", got)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

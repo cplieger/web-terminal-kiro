@@ -97,10 +97,10 @@ func resumeOwners(entries []terminal.SessionSetEntry, resumable map[int]bool) ma
 	return owner
 }
 
-// run waits until ready, restores the set, then arms store and clears pending. A ctx
-// cancelled or a manager shut down first leaves both alone: shutdown is under way and the
-// file must keep the pre-shutdown set.
-func (r *tabRestorer) run(ctx context.Context, mgr sessionRestorer, ready func() bool, store *tabStore) {
+// run waits until ready, restores the set, then clears pending. A ctx cancelled or a
+// manager shut down first leaves pending set: shutdown is under way. The manager keeps every
+// entry not yet restored in tabs.json meanwhile (terminal.WithPendingRestore).
+func (r *tabRestorer) run(ctx context.Context, mgr sessionRestorer, ready func() bool) {
 	if !waitReady(ctx, ready) {
 		return
 	}
@@ -112,11 +112,7 @@ func (r *tabRestorer) run(ctx context.Context, mgr sessionRestorer, ready func()
 		slog.Error("tab restore: restore did not run", "error", err)
 	}
 	if len(res.Restored) == 0 && res.Failed > 0 {
-		// Arming would overwrite the saved set with this run's empty one, losing every tab
-		// to a failure that may be gone at the next boot.
-		slog.Error("tab restore: no tab could be started; tabs.json kept for the next boot", "failed", res.Failed)
-	} else {
-		store.arm()
+		slog.Error("tab restore: no tab could be started; tabs.json keeps them for the next boot", "failed", res.Failed)
 	}
 	r.pending.Store(false)
 }

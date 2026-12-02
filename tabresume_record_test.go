@@ -118,11 +118,10 @@ func TestTabResumeRecord(t *testing.T) {
 	t.Run("a cloud conversation comes back after a restart", func(t *testing.T) {
 		configDir, home := t.TempDir(), t.TempDir()
 		b1 := boot(t, configDir, home, t.TempDir())
-		b1.store.arm()
 		id := reportingTab(t, b1, osc7577Report(kiroCloudArgv(resumeB)...))
 		waitRecord(t, b1.mgr, id, "the cloud report was never accepted", func(r *terminal.ProgramResume) bool { return r != nil })
 		b1.pollers.pass(b1.ctx, b1.mgr)
-		newSessionShutdown(b1.cancel, b1.store, b1.mgr)(context.Background())
+		newSessionShutdown(b1.cancel, b1.mgr)(context.Background())
 
 		argvDir := t.TempDir()
 		b2 := boot(t, configDir, home, argvDir)
@@ -130,7 +129,7 @@ func TestTabResumeRecord(t *testing.T) {
 			t.Fatal("boot 2 found no saved set")
 		}
 		newTabRestorer(b2.pollers.titles, b2.deps.workDir, &b2.set, b2.build, b2.pending).
-			run(b2.ctx, b2.mgr, func() bool { return true }, b2.store)
+			run(b2.ctx, b2.mgr, func() bool { return true })
 
 		argvs := awaitArgvs(t, argvDir, 1)
 		if want := []string{"--tui", "--agent-engine=v3", "--cloud", "--resume-id", resumeB}; !slices.Equal(argvs[0], want) {

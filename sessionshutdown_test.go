@@ -1,28 +1,26 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"os"
+	"fmt"
 	"testing"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
 // orderedShutdowner records whether the base context was already cancelled when the
-// teardown began, and returns ended as the set it ended.
+// teardown began, and returns err.
 type orderedShutdowner struct {
 	base             context.Context
-	ended            terminal.SessionSet
+	err              error
 	calls            int
 	cancelledAtStart bool
 }
 
-func (s *orderedShutdowner) ShutdownCapture(context.Context, func(terminal.SessionInfo) string) (terminal.SessionSet, error) {
+func (s *orderedShutdowner) Shutdown(context.Context) error {
 	s.calls++
 	s.cancelledAtStart = s.base.Err() != nil
-	return s.ended, nil
+	return s.err
 }
 
 func TestSessionShutdown_cancelsBeforeTeardown(t *testing.T) {
@@ -30,61 +28,34 @@ func TestSessionShutdown_cancelsBeforeTeardown(t *testing.T) {
 	defer cancel()
 	mgr := &orderedShutdowner{base: base}
 
-	newSessionShutdown(cancel, nil, mgr)(t.Context())
+	newSessionShutdown(cancel, mgr)(t.Context())
 
 	if mgr.calls != 1 {
-		t.Fatalf("ShutdownCapture calls = %d, want 1", mgr.calls)
+		t.Fatalf("Shutdown calls = %d, want 1", mgr.calls)
 	}
 	if !mgr.cancelledAtStart {
-		t.Error("the manager's teardown began with the base context live, want it cancelled first so no save captures the emptied set")
+		t.Error("the manager's teardown began with the base context live, want it cancelled first")
 	}
 }
 
-// A PTY read that took a clear before the close applies it during the shutdown, so only
-// the set the shutdown ended lacks the cleared record.
-func TestSessionShutdown_savesTheSetTheShutdownEnded(t *testing.T) {
-	base, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ended := terminal.SessionSet{
-		Version:  terminal.SessionSetVersion,
-		Sessions: []terminal.SessionSetEntry{{Alias: "a"}},
-	}
-	mgr := &orderedShutdowner{base: base, ended: ended}
-	store := newTabStore(t.TempDir())
-	store.arm()
-
-	newSessionShutdown(cancel, store, mgr)(t.Context())
-
-	got, err := os.ReadFile(store.path)
-	if err != nil {
-		t.Fatalf("tabs.json after the shutdown: %v", err)
-	}
-	want, err := json.Marshal(ended)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("tabs.json = %s, want the set the shutdown ended %s", got, want)
-	}
-}
-
-// A teardown that overran the budget still returns its set, and the save must land.
-func TestSessionShutdown_savesAfterAnOverrun(t *testing.T) {
-	base, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ended := terminal.SessionSet{
-		Version:  terminal.SessionSetVersion,
-		Sessions: []terminal.SessionSetEntry{{Alias: "a"}},
-	}
-	mgr := &orderedShutdowner{base: base, ended: ended}
-	store := newTabStore(t.TempDir())
-	store.arm()
-	expired, stop := context.WithCancel(t.Context())
-	stop()
-
-	newSessionShutdown(cancel, store, mgr)(expired)
-
-	if _, err := os.Stat(store.path); err != nil {
-		t.Errorf("tabs.json after a shutdown whose budget expired: %v, want the ended set saved", err)
+// A last save that did not finish is named as such, apart from a slow teardown.
+func TestSessionShutdown_reportsAnUnfinishedSave(t *testing.T) {
+	const unfinished, slow = "tabs.json: the last save did not finish", "session teardown did not finish"
+	for _, tt := range []struct {
+		err        error
+		name, want string
+	}{
+		{name: "the last save", err: fmt.Errorf("%w: %w", terminal.ErrSaveUnfinished, context.DeadlineExceeded), want: unfinished},
+		{name: "a teardown", err: context.DeadlineExceeded, want: slow},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := capturedLog(t)
+			base, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			newSessionShutdown(cancel, &orderedShutdowner{base: base, err: tt.err})(t.Context())
+			if n := logLines(logs, "WARN", tt.want); n != 1 {
+				t.Errorf("%q Warns = %d, want 1; log %s", tt.want, n, logs)
+			}
+		})
 	}
 }

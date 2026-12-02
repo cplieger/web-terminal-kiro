@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -84,8 +83,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	}
 	dir := t.TempDir()
 	store := newTabStore(dir)
-	store.arm()
-	store.persist(t.Context(), mgr)
+	mustPersist(t, store, mgr)
 
 	fi, err := os.Stat(store.path)
 	if err != nil {
@@ -110,7 +108,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	}
 
 	ino := fi.Sys().(*syscall.Stat_t).Ino
-	store.persist(t.Context(), mgr)
+	mustPersist(t, store, mgr)
 	again, err := os.Stat(store.path)
 	if err != nil {
 		t.Fatalf("stat tabs.json: %v", err)
@@ -205,8 +203,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 			}
 			moved, _ := os.Lstat(aside)
 
-			store.arm()
-			store.persist(t.Context(), liveSet)
+			mustPersist(t, store, liveSet)
 			// Lstat first: reading a FIFO left in place would block the test.
 			if fi, err := os.Lstat(store.path); err != nil || !fi.Mode().IsRegular() {
 				t.Fatalf("tabs.json after a save is not a regular file (%v)", err)
@@ -237,10 +234,8 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if n := strings.Count(logs.String(), tabsKeptMsg); n != 1 {
 			t.Errorf("could-not-move Errors = %d, want 1", n)
 		}
-		store.arm()
-		store.persist(t.Context(), liveSet)
-		if got := mustReadFile(t, store.path); !bytes.Equal(got, corrupt) {
-			t.Errorf("tabs.json = %q after a save, want the unmovable file kept byte-identical", got)
+		if opts := store.managerOptions(nil); opts != nil {
+			t.Errorf("managerOptions = %d options, want none so the unmovable file is never saved over", len(opts))
 		}
 	})
 }
@@ -266,39 +261,6 @@ func TestTabStore_sweepsStaleTemps(t *testing.T) {
 	}
 }
 
-func TestTabStore_disarmedNeverWrites(t *testing.T) {
-	store := newTabStore(t.TempDir())
-	saved := []byte(`{"version":1,"sessions":[{"alias":"before"}],"layout":{"left":0,"selected":"left","handle":0.5}}`)
-	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
-		t.Fatalf("plant tabs.json: %v", err)
-	}
-	store.persist(t.Context(), liveSet)
-	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
-		t.Errorf("a disarmed store wrote %q, want the file untouched", got)
-	}
-}
-
-func TestTabStore_cancelledContextAfterShutdownDoesNotWipe(t *testing.T) {
-	mgr := catManager(t)
-	createTab(t, mgr)
-	createTab(t, mgr)
-	store := newTabStore(t.TempDir())
-	store.arm()
-	ctx, cancel := context.WithCancel(t.Context())
-	store.persist(ctx, mgr)
-	saved := mustReadFile(t, store.path)
-	if got := readSavedSet(t, store.path); len(got.Sessions) != 2 {
-		t.Fatalf("saved %d tabs, want 2", len(got.Sessions))
-	}
-
-	cancel()
-	shutdownManager(t, mgr)
-	store.persist(ctx, mgr)
-	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
-		t.Errorf("a save after shutdown wrote %s, want the pre-shutdown set kept", got)
-	}
-}
-
 // logLines counts the captured records at level whose message contains msg.
 func logLines(logs *strings.Builder, level, msg string) int {
 	n := 0
@@ -310,41 +272,21 @@ func logLines(logs *strings.Builder, level, msg string) int {
 	return n
 }
 
-func TestTabStore_retriesAFailedWrite(t *testing.T) {
-	const failedMsg, recoveredMsg = "tabs.json write failed", "tabs.json written again"
-	logs := capturedLog(t)
+func TestTabStore_aFailedWriteIsReturned(t *testing.T) {
 	store := newTabStore(t.TempDir())
 	// A non-empty directory where tabs.json belongs makes the rename fail, as root too.
 	if err := os.MkdirAll(filepath.Join(store.path, "keep"), 0o700); err != nil {
 		t.Fatalf("plant the blocking directory: %v", err)
 	}
-	store.arm()
-
-	store.persist(t.Context(), liveSet)
-	if n := logLines(logs, "WARN", failedMsg); n != 1 {
-		t.Fatalf("write-failed Warns after one failing pass = %d, want 1", n)
+	if err := store.save(t.Context(), new(terminal.SessionSet(liveSet))); err == nil {
+		t.Fatal("save over a blocking directory = nil, want its error so the engine keeps the change unpublished")
 	}
-	store.persist(t.Context(), liveSet)
-	if n := logLines(logs, "WARN", failedMsg); n != 1 {
-		t.Errorf("write-failed Warns after two failing passes = %d, want still 1", n)
-	}
-	if n := logLines(logs, "DEBUG", failedMsg); n != 1 {
-		t.Errorf("write-failed Debugs after two failing passes = %d, want 1", n)
-	}
-
 	if err := os.RemoveAll(store.path); err != nil {
 		t.Fatalf("remove the blocking directory: %v", err)
 	}
-	store.persist(t.Context(), liveSet)
+	mustPersist(t, store, liveSet)
 	if got := readSavedSet(t, store.path); len(got.Sessions) != 1 || got.Sessions[0].Alias != "k3q7m2xa" {
-		t.Errorf("tabs.json after the condition cleared = %+v, want the unchanged live set retried and saved", got)
-	}
-	if n := logLines(logs, "INFO", recoveredMsg); n != 1 {
-		t.Errorf("recovery Infos = %d, want 1", n)
-	}
-	store.persist(t.Context(), liveSet)
-	if n := logLines(logs, "INFO", recoveredMsg); n != 1 {
-		t.Errorf("recovery Infos after a further pass = %d, want still 1", n)
+		t.Errorf("tabs.json after the condition cleared = %+v, want the unchanged set written on the retry", got)
 	}
 }
 
@@ -353,12 +295,11 @@ func TestTabStore_userCloseRemovesTheEntry(t *testing.T) {
 	a := createTab(t, mgr)
 	b := createTab(t, mgr)
 	store := newTabStore(t.TempDir())
-	store.arm()
-	store.persist(t.Context(), mgr)
+	mustPersist(t, store, mgr)
 	if !mgr.Close(a) {
 		t.Fatal("Close = false")
 	}
-	store.persist(t.Context(), mgr)
+	mustPersist(t, store, mgr)
 	got := readSavedSet(t, store.path)
 	if len(got.Sessions) != 1 || got.Sessions[0].Alias != listedAlias(t, mgr, b) {
 		t.Errorf("saved %+v after a close, want only the remaining tab", got.Sessions)
@@ -385,8 +326,7 @@ func TestTabStore_persistSavesTheRecord(t *testing.T) {
 	}
 
 	store := newTabStore(t.TempDir())
-	store.arm()
-	store.persist(t.Context(), mgr)
+	mustPersist(t, store, mgr)
 
 	got := readSavedSet(t, store.path).Sessions
 	if len(got) != 2 {
@@ -400,7 +340,20 @@ func TestTabStore_persistSavesTheRecord(t *testing.T) {
 	}
 }
 
-// encodeSet is the bytes persist writes for set.
+// sessionSetCapturer is a source of the set the manager's worker would save.
+type sessionSetCapturer interface {
+	CaptureSessionSet(func(terminal.SessionInfo) string) terminal.SessionSet
+}
+
+// mustPersist is one save of c's set, as the manager's worker makes it.
+func mustPersist(t *testing.T, store *tabStore, c sessionSetCapturer) {
+	t.Helper()
+	if err := store.save(t.Context(), new(c.CaptureSessionSet(nil))); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+}
+
+// encodeSet is the bytes a save writes for set.
 func encodeSet(t *testing.T, set terminal.SessionSet) []byte {
 	t.Helper()
 	raw, err := json.Marshal(set)

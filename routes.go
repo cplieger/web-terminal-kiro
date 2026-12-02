@@ -87,10 +87,6 @@ type routeDeps struct {
 	// in it is doing — which the engine carries beside Status and never merges into it.
 	// A nil function OMITS the option, so every tab's activity stays empty.
 	sessionActivity func(id terminal.SessionID) terminal.SessionActivity
-	// resumeChanged is called on the tab's PTY reader when its OSC 7577 record may have
-	// changed (tabStore.persist), so the change is saved before kiro-cli's next output is
-	// read; nil saves only on the poll.
-	resumeChanged func()
 	// scrollback is the operator's retained-history depth, or nil when unset (the
 	// option is then OMITTED and the engine's own default applies). A POINTER
 	// because 0 is a legal depth meaning "retain nothing" — an int sentinel would
@@ -101,6 +97,8 @@ type routeDeps struct {
 	uploadDir string
 	// sandbox is the startup check's /healthz state; "" omits the field.
 	sandbox string
+	// managerOptions are added to the session manager's, tabStore.managerOptions among them.
+	managerOptions []terminal.ManagerOption
 }
 
 // buildStaticSurface assembles the embedded-static serving surface: the static handler
@@ -152,6 +150,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))
 	}
+	mgrOpts = append(mgrOpts, deps.managerOptions...)
 	mgr := terminal.NewSessionManager(factory, mgrOpts...)
 
 	// The engine owns its route topology: MountAPI wires exactly its documented set,
@@ -340,7 +339,6 @@ func newSessionFactory(deps *routeDeps, restored *restoredTab) func(terminal.Ses
 			// kiro-cli reports the conversation a tab holds over OSC 7577; the app reads only
 			// which conversation it names (kiroConversation) and never runs the reported argv.
 			terminal.WithProgramResume(true),
-			terminal.WithProgramResumeChange(deps.resumeChanged),
 			// kiro-cli colours a markdown link with SGR 34 (palette slot 4); under the
 			// engine's earlier VGA palette that slot was #0000aa, 1.58:1 against black.
 			// 4.5 is the WCAG AA floor for body text; backgrounds and default foregrounds

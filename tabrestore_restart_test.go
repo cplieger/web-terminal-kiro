@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,7 +31,19 @@ type bootFixture struct {
 	set     terminal.SessionSet
 	cancel  context.CancelFunc
 	ctx     context.Context
+	// wmu and dead let kill stop every later write to tabs.json.
+	wmu     sync.Mutex
+	dead    bool
 	restore bool
+}
+
+// kill is the server dying where it stands: no write to tabs.json lands after it, and the
+// pollers stop.
+func (f *bootFixture) kill() {
+	f.wmu.Lock()
+	f.dead = true
+	f.wmu.Unlock()
+	f.cancel()
 }
 
 // argvRecorder is a tab command body: record the positional args into argvDir under the
@@ -47,18 +60,30 @@ func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	t.Cleanup(f.cancel)
 	f.store = newTabStore(configDir)
 	f.set, f.restore = f.store.load(f.ctx)
-	f.pollers = newSessionPollers(home, f.store)
+	write := f.store.write
+	f.store.write = func(ctx context.Context, path string, data []byte) error {
+		f.wmu.Lock()
+		defer f.wmu.Unlock()
+		if f.dead {
+			return nil
+		}
+		return write(ctx, path, data)
+	}
+	f.pollers = newSessionPollers(home)
 	f.pending.Store(f.restore && len(f.set.Sessions) > 0)
 	deps := newTestDeps(true)
 	deps.restoring = f.pending.Load
 	deps.cmd = staticCmd("/bin/sh", "-c", argvRecorder(argvDir), "sh", "--tui")
-	deps.resumeChanged = func() { f.store.persist(f.ctx, f.mgr) }
+	var pendingSet *terminal.SessionSet
+	if f.pending.Load() {
+		pendingSet = &f.set
+	}
+	deps.managerOptions = f.store.managerOptions(pendingSet)
 	f.deps = deps
 	f.build = newSessionBuilder(deps)
 	mux := http.NewServeMux()
 	f.mgr = registerRoutes(mux, deps, f.build(nil))
 	t.Cleanup(func() { shutdownManager(t, f.mgr) })
-	go f.store.watch(f.ctx, f.mgr)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -122,7 +147,6 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	if b1.restore {
 		t.Fatal("boot 1 found a saved set in an empty config dir")
 	}
-	b1.store.arm()
 	recordDir := plantRecord(t, home, resumeA, resumeA, "restored title")
 	lock := plantStaleLock(t, recordDir)
 	reporting := *b1.deps
@@ -147,7 +171,7 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	b1.mustCall(t, http.MethodPut, terminal.SessionsSubtreePath+"layout",
 		`{"open":true,"left":"`+string(tabs[1].ID)+`","right":"`+string(tabs[2].ID)+`","selected":"right","handle":0.3}`, http.StatusNoContent)
 	b1.pollers.pass(b1.ctx, b1.mgr)
-	newSessionShutdown(b1.cancel, b1.store, b1.mgr)(context.Background())
+	newSessionShutdown(b1.cancel, b1.mgr)(context.Background())
 
 	// Boot 2: a fresh store, routes and restorer over the same config dir and home.
 	argvDir := t.TempDir()
@@ -160,7 +184,7 @@ func TestTabRestore_survivesARestart(t *testing.T) {
 	}
 	sweepStaleKiroLocks(b2.ctx, b2.pollers.titles.sessionsRoot)
 	newTabRestorer(b2.pollers.titles, b2.deps.workDir, &b2.set, b2.build, b2.pending).
-		run(b2.ctx, b2.mgr, func() bool { return true }, b2.store)
+		run(b2.ctx, b2.mgr, func() bool { return true })
 	if b2.pending.Load() {
 		t.Fatal("pending still set after the restore")
 	}
