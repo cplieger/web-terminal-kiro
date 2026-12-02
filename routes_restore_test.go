@@ -114,7 +114,7 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 
 	const idA = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 	const idB = "sess_47400F57-1C2D-4E5F-8A9B-00000000000B"
-	hA := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/elsewhere"}))("tab-a")
+	hA := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/work"}))("tab-a")
 	hB := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroCloudArgv(idB)}))("tab-b")
 	for _, h := range []*terminal.Handler{hA, hB} {
 		t.Cleanup(func() { shutdownHandler(t, h) })
@@ -266,7 +266,7 @@ func TestTabRestorer_launchCommand(t *testing.T) {
 			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
 			set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: tc.rec(t, home)})
 			var pending atomic.Bool
-			r := newTabRestorer(newSessionTitleSync(home), &set, newSessionBuilder(deps), &pending)
+			r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
 			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
 			if !ok {
 				t.Fatal("plan restored no tab")

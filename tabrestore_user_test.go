@@ -85,7 +85,7 @@ func TestTabRestore_untrustedFileIsRewritten(t *testing.T) {
 
 	argvDir := t.TempDir()
 	b1 := boot(t, configDir, home, argvDir)
-	newTabRestorer(b1.pollers.titles, &b1.set, b1.build, b1.pending).
+	newTabRestorer(b1.pollers.titles, b1.deps.workDir, &b1.set, b1.build, b1.pending).
 		run(b1.ctx, b1.mgr, func() bool { return true }, b1.store)
 	if got := awaitArgvs(t, argvDir, 1)[0]; !slices.Equal(got, []string{"--tui"}) {
 		t.Fatalf("boot 1 started %v, want a fresh chat", got)
@@ -155,7 +155,7 @@ func TestTabRestore_untrustedMalformedRecordKeepsTheTabs(t *testing.T) {
 			if l := b.set.Layout; l.Left == nil || *l.Left != 1 || l.Right == nil || *l.Right != 0 || !l.Open {
 				t.Errorf("layout = %+v, want the split kept", l)
 			}
-			newTabRestorer(b.pollers.titles, &b.set, b.build, b.pending).
+			newTabRestorer(b.pollers.titles, b.deps.workDir, &b.set, b.build, b.pending).
 				run(b.ctx, b.mgr, func() bool { return true }, b.store)
 			for _, got := range awaitArgvs(t, argvDir, 2) {
 				if !slices.Equal(got, []string{"--tui"}) {

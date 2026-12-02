@@ -129,7 +129,7 @@ func TestTabResumeRecord(t *testing.T) {
 		if !b2.restore {
 			t.Fatal("boot 2 found no saved set")
 		}
-		newTabRestorer(b2.pollers.titles, &b2.set, b2.build, b2.pending).
+		newTabRestorer(b2.pollers.titles, b2.deps.workDir, &b2.set, b2.build, b2.pending).
 			run(b2.ctx, b2.mgr, func() bool { return true }, b2.store)
 
 		argvs := awaitArgvs(t, argvDir, 1)

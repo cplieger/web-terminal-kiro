@@ -42,7 +42,7 @@ func restoredArgv(t *testing.T, configDir, home string) []string {
 	if !b2.restore {
 		t.Fatal("boot 2 found no saved set")
 	}
-	newTabRestorer(b2.pollers.titles, &b2.set, b2.build, b2.pending).
+	newTabRestorer(b2.pollers.titles, b2.deps.workDir, &b2.set, b2.build, b2.pending).
 		run(b2.ctx, b2.mgr, func() bool { return true }, b2.store)
 	return awaitArgvs(t, argvDir, 1)[0]
 }

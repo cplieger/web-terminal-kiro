@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +26,7 @@ var _ sessionRestorer = (*terminal.SessionManager)(nil)
 // its saved OSC 7577 record names when that conversation still exists.
 type tabRestorer struct {
 	titles  *sessionTitleSync
+	workDir string // the directory every tab starts in
 	build   func(*restoredTab) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool // the create gate's verdict; cleared once the restore finished
 	// owner maps a kiro session id to the one index allowed to resume it, elected at the
@@ -35,11 +37,11 @@ type tabRestorer struct {
 	warned    bool // the store-unreadable Warn was emitted; restorer goroutine only
 }
 
-func newTabRestorer(titles *sessionTitleSync, set *terminal.SessionSet,
+func newTabRestorer(titles *sessionTitleSync, workDir string, set *terminal.SessionSet,
 	build func(*restoredTab) func(terminal.SessionID) *terminal.Handler,
 	pending *atomic.Bool,
 ) *tabRestorer {
-	return &tabRestorer{titles: titles, build: build, set: *set, pending: pending}
+	return &tabRestorer{titles: titles, workDir: workDir, build: build, set: *set, pending: pending}
 }
 
 // elect sets which entries can resume, then their conversations' owners.
@@ -51,12 +53,31 @@ func (r *tabRestorer) elect(ctx context.Context) {
 		if !ok {
 			continue
 		}
+		if !inWorkDir(e.ProgramResume.Cwd, r.workDir) {
+			slog.Info("tab restore: stored record ran outside the work directory; restored with a fresh chat", "index", i)
+			continue
+		}
 		if _, seen := local[conv.id]; !conv.cloud && !seen {
 			local[conv.id] = r.recordMayExist(ctx, conv.id)
 		}
 		r.resumable[i] = conv.cloud || local[conv.id]
 	}
 	r.owner = resumeOwners(r.set.Sessions, r.resumable)
+}
+
+// inWorkDir reports whether cwd, a record's directory, is workDir, where every tab starts:
+// the record named none, or it resolves there. A conversation resumed anywhere else would
+// run its tools against another tree than the one it worked on.
+func inWorkDir(cwd, workDir string) bool {
+	if cwd == "" || filepath.Clean(cwd) == filepath.Clean(workDir) {
+		return true
+	}
+	got, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return false
+	}
+	want, err := filepath.EvalSymlinks(workDir)
+	return err == nil && got == want
 }
 
 // resumeOwners maps each kiro conversation to the one resumable entry allowed to resume it:

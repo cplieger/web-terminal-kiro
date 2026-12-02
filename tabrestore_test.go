@@ -57,9 +57,10 @@ func recordingBuilder() (build func(*restoredTab) func(terminal.SessionID) *term
 	return build, built
 }
 
-// localRecord is the saved record of a tab kiro-cli reported the local conversation id in.
+// localRecord is the saved record of a tab kiro-cli reported the local conversation id in,
+// naming no directory, so it resumes in any work directory.
 func localRecord(id string) *terminal.ProgramResume {
-	return &terminal.ProgramResume{Argv: kiroLocalArgv(id), Cwd: "/work"}
+	return &terminal.ProgramResume{Argv: kiroLocalArgv(id)}
 }
 
 func entrySet(entries ...terminal.SessionSetEntry) terminal.SessionSet {
@@ -76,7 +77,7 @@ func TestTabRestorer_plan(t *testing.T) {
 		t.Helper()
 		build, built := recordingBuilder()
 		var pending atomic.Bool
-		return newTabRestorer(newSessionTitleSync(home), &set, build, &pending), built
+		return newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending), built
 	}
 	planOne := func(t *testing.T, r *tabRestorer, i int) (terminal.CreateSpec, bool) {
 		t.Helper()
@@ -250,7 +251,7 @@ func TestTabRestorer_restoresTheRecord(t *testing.T) {
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 	var pending atomic.Bool
 	pending.Store(true)
-	r := newTabRestorer(pollers.titles, new(entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), build, &pending)
+	r := newTabRestorer(pollers.titles, "/work", new(entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), build, &pending)
 
 	r.run(t.Context(), mgr, func() bool { return true }, nil)
 	pollers.pass(t.Context(), mgr)
@@ -293,7 +294,7 @@ func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
 	}
 	var pending atomic.Bool
 	pending.Store(true)
-	newTabRestorer(newSessionTitleSync(t.TempDir()), &set, build, &pending).
+	newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending).
 		run(t.Context(), mgr, func() bool { return true }, store)
 
 	if pending.Load() {

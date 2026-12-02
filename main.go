@@ -511,7 +511,7 @@ func run() error {
 	go store.watch(baseCtx, mgr)
 	var restorer *tabRestorer
 	if restorePending.Load() {
-		restorer = newTabRestorer(pollers.titles, &set, build, &restorePending)
+		restorer = newTabRestorer(pollers.titles, workDir, &set, build, &restorePending)
 	} else {
 		store.arm()
 	}
