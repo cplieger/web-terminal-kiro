@@ -95,7 +95,10 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 		return terminal.SessionSet{}, false
 	}
 	if !private {
+		// last stays nil so the first save rewrites the file as 0600 without its records,
+		// even when the tabs come back unchanged: else a later chmod would trust them again.
 		dropRecords(&set, s.path)
+		return set, true
 	}
 	if s.last, err = json.Marshal(set); err != nil {
 		s.last = nil
@@ -107,7 +110,8 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 var processUID = os.Geteuid
 
 // readPrivateFile reads path as readSmallFile does and reports, from the opened descriptor,
-// whether this process's user owns it and no other account can write it.
+// whether this process's user owns it and no other account can read or write it: a record
+// holds the argv kiro-cli reported.
 func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, private bool, err error) {
 	f, fi, err := filesafe.OpenRegularNoFollow(path)
 	if err != nil {
@@ -115,7 +119,7 @@ func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, 
 	}
 	defer func() { _ = f.Close() }() // read-only
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	private = ok && int64(st.Uid) == int64(processUID()) && fi.Mode().Perm()&0o022 == 0
+	private = ok && int64(st.Uid) == int64(processUID()) && fi.Mode().Perm()&0o077 == 0
 	data, err = filesafe.ReadBoundedFile(ctx, f, int64(limit))
 	return data, private, err
 }
@@ -128,7 +132,7 @@ func dropRecords(set *terminal.SessionSet, path string) {
 	}
 	slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
 		"path", path, "uid", processUID(),
-		"hint", "the file must belong to the server's user and be writable by no one else; the next save rewrites it")
+		"hint", "the file must belong to the server's user with mode 0600; the next save rewrites it so")
 }
 
 // moveAside renames an unreadable tabs.json (the link itself, for a symlink) so a save
