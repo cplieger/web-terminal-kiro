@@ -227,9 +227,9 @@ func TestSessionTitleMapsOnlyAKiroConversation(t *testing.T) {
 	}
 }
 
-// A remote conversation has no local record: the tab is mapped and aliased, and keeps the
-// automatic name.
-func TestSessionTitleMapsACloudConversationWithoutATitle(t *testing.T) {
+// A remote conversation has no local record or workflow run: the tab is aliased, joins no
+// local session and keeps the automatic name.
+func TestSessionTitleAliasesACloudConversationWithoutATitle(t *testing.T) {
 	f := newTitleFixture(t)
 	f.records["tab1"] = &terminal.ProgramResume{Argv: kiroCloudArgv(titleThreadA)}
 
@@ -238,8 +238,8 @@ func TestSessionTitleMapsACloudConversationWithoutATitle(t *testing.T) {
 	if len(set.calls) != 0 {
 		t.Errorf("pushed %v, want no title", set.calls)
 	}
-	if got := f.sync.mappedSessions()["tab1"]; got != titleThreadA {
-		t.Errorf("mapped %q, want %q", got, titleThreadA)
+	if got, ok := f.sync.mappedSessions()["tab1"]; ok {
+		t.Errorf("mapped %q, want no local session", got)
 	}
 	if got := set.aliases["tab1"]; got != titleThreadA {
 		t.Errorf("alias = %q, want %q", got, titleThreadA)
@@ -371,6 +371,61 @@ func TestSessionTitleUnmappedTabLosesItsTitle(t *testing.T) {
 				t.Errorf("pushed %v, want the title again once the tab reports it", set.calls)
 			}
 		})
+	}
+}
+
+// A local and a cloud conversation can share an id: the local record's title and workflow
+// runs are not the cloud conversation's.
+func TestSessionTitleSameIDSourceSwitch(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON("the local conversation"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "workflow-state", "running.json"))
+	if err != nil {
+		t.Fatalf("read the running fixture: %v", err)
+	}
+	run := filepath.Join(f.home, ".kiro", "sessions", "hash0", workflowsDirName, "wf_1111")
+	if err := os.MkdirAll(run, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.ReplaceAll(string(raw), workflowFixtureParent, titleThreadA)
+	if err := os.WriteFile(filepath.Join(run, workflowStateFileName), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	watch := newWorkflowWatch(f.home, f.sync.mappedSessions)
+	set := f.setter("tab1")
+	working := workflowMark{State: workflowMarkWorking, Tally: workflowTally{Total: 1, Working: 1}}
+
+	f.sync.pass(t.Context(), set)
+	watch.pass(t.Context(), set)
+	if got := watch.mark("tab1"); got != working {
+		t.Fatalf("local tab mark = %+v, want %+v", got, working)
+	}
+
+	f.records["tab1"] = &terminal.ProgramResume{Argv: kiroCloudArgv(titleThreadA)}
+	f.sync.pass(t.Context(), set)
+	watch.pass(t.Context(), set)
+	if want := []string{"tab1=the local conversation", "tab1="}; !slices.Equal(set.calls, want) {
+		t.Errorf("pushed %v, want %v: the cloud conversation has no local title", set.calls, want)
+	}
+	if got, ok := f.sync.mappedSessions()["tab1"]; ok {
+		t.Errorf("cloud tab joined to local session %q", got)
+	}
+	if got := watch.mark("tab1"); got != (workflowMark{}) {
+		t.Errorf("cloud tab mark = %+v, want none from a local run", got)
+	}
+	if got := set.aliases["tab1"]; got != titleThreadA {
+		t.Errorf("alias = %q, want %q", got, titleThreadA)
+	}
+
+	f.mapping("tab1", titleThreadA)
+	f.sync.pass(t.Context(), set)
+	watch.pass(t.Context(), set)
+	if len(set.calls) != 3 || set.calls[2] != "tab1=the local conversation" {
+		t.Errorf("pushed %v, want the local title again", set.calls)
+	}
+	if got := watch.mark("tab1"); got != working {
+		t.Errorf("local tab mark = %+v after switching back, want %+v", got, working)
 	}
 }
 
@@ -513,10 +568,10 @@ func TestNewSessionTitleSyncWarnsOnlyOnAnEmptyHome(t *testing.T) {
 	})
 }
 
-// The workflow watcher and the saved set join through mappedSessions, which is written at
-// mapping time: a mapped tab whose record has no usable title is still published.
+// The workflow watcher joins through mappedSessions, which is written at mapping time: a
+// mapped tab whose record has no usable title is still published.
 func TestSessionTitlePublishesTheMappingItResolved(t *testing.T) {
-	t.Run("one entry per live mapped tab", func(t *testing.T) {
+	t.Run("one entry per live tab holding a local conversation", func(t *testing.T) {
 		f := newTitleFixture(t)
 		f.mapping("tab1", titleThreadA)
 		f.mapping("tab2", titleThreadB)
@@ -525,7 +580,7 @@ func TestSessionTitlePublishesTheMappingItResolved(t *testing.T) {
 
 		f.sync.pass(t.Context(), f.setter("tab1", "tab2", "tab3", "tab4"))
 
-		want := map[terminal.SessionID]string{"tab1": titleThreadA, "tab2": titleThreadB, "tab3": titleThreadC}
+		want := map[terminal.SessionID]string{"tab1": titleThreadA, "tab2": titleThreadB}
 		if got := f.sync.mappedSessions(); !maps.Equal(got, want) {
 			t.Errorf("mappedSessions() = %v, want %v", got, want)
 		}

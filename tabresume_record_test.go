@@ -136,14 +136,14 @@ func TestTabResumeRecord(t *testing.T) {
 		if want := []string{"--tui", "--agent-engine=v3", "--cloud", "--resume-id", resumeB}; !slices.Equal(argvs[0], want) {
 			t.Errorf("restored tab started with %v, want %v", argvs[0], want)
 		}
-		// The restored tab's command never reports: its saved record maps it.
+		// The restored tab's command never reports: its saved record names its alias.
 		b2.pollers.pass(b2.ctx, b2.mgr)
 		list := b2.mgr.List()
 		if len(list) != 1 {
 			t.Fatalf("%d tabs after the restore, want 1", len(list))
 		}
-		if got := b2.pollers.titles.mappedSessions()[list[0].ID]; got != resumeB {
-			t.Errorf("restored tab mapped to %q, want %q", got, resumeB)
+		if got, ok := b2.pollers.titles.mappedSessions()[list[0].ID]; ok {
+			t.Errorf("restored cloud tab joined to local session %q", got)
 		}
 		if list[0].Alias != resumeB {
 			t.Errorf("restored tab alias = %q, want %q", list[0].Alias, resumeB)

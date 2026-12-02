@@ -46,10 +46,11 @@ type sessionNamer interface {
 	List() []terminal.SessionInfo
 }
 
-// pushedTitle is one tab's last push and the kiro session it came from.
+// pushedTitle is one tab's last push and the conversation it came from. A local and a cloud
+// conversation can share an id, so the source is part of the key.
 type pushedTitle struct {
-	kiroID string
-	title  string
+	title string
+	conv  kiroResume
 }
 
 // sessionTitleSync reads which kiro-cli conversation each tab holds from its OSC 7577 record,
@@ -63,8 +64,9 @@ type sessionTitleSync struct {
 	// while the tab stays live and mapped. The alias itself is read from the manager's list:
 	// the restorer sets it too, so a private copy would miss a restored tab's alias.
 	aliasRefused map[terminal.SessionID]string
-	// mapped is the tab -> kiro-session pairing for readers on other goroutines: a tab
-	// with no usable title yet is in mapped and absent from pushed.
+	// mapped is the tab -> local kiro-session pairing for readers on other goroutines: a tab
+	// with no usable title yet is in mapped and absent from pushed. A cloud conversation is
+	// left out: its workflow runs are not in the local store, and a local one may share its id.
 	mapped atomic.Pointer[map[terminal.SessionID]string]
 	// sessionsRoot is $HOME/.kiro/sessions; findSessionRecord scans its hash level.
 	sessionsRoot string
@@ -104,19 +106,23 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 			sessions[i].Alias = ""
 		}
 	}
+	named := 0
 	for i := range sessions {
 		tabID := sessions[i].ID
 		if convs[i] == nil {
 			s.clearTitle(mgr, tabID)
 			continue
 		}
-		pairs[tabID] = convs[i].id
+		named++
+		if !convs[i].cloud {
+			pairs[tabID] = convs[i].id
+		}
 		s.syncOne(ctx, mgr, tabID, *convs[i])
 		s.syncAlias(mgr, tabID, sessions[i].Alias, convs[i].id)
 	}
 	s.mapped.Store(&pairs)
 	s.prune(live)
-	if len(pairs) == 0 && len(live) > 0 {
+	if named == 0 && len(live) > 0 {
 		// Debug, not Warn: a tab at the device sign-in has no conversation yet.
 		slog.Debug("session title: no live tab names a kiro-cli conversation; every tab keeps the automatic name ladder",
 			"live_tabs", len(live),
@@ -127,7 +133,7 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 // syncOne pushes the title of the conversation tabID holds when it changed.
 func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID terminal.SessionID, conv kiroResume) {
 	previous, pushed := s.pushed[tabID]
-	repointed := pushed && previous.kiroID != conv.id
+	repointed := pushed && previous.conv != conv
 	title := ""
 	if !conv.cloud { // a remote conversation has no local record
 		if _, raw, state := s.findSessionRecord(ctx, conv.id); state == recordPresent {
@@ -148,7 +154,7 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		delete(s.pushed, tabID)
 		return
 	}
-	s.pushed[tabID] = pushedTitle{kiroID: conv.id, title: title}
+	s.pushed[tabID] = pushedTitle{conv: conv, title: title}
 	// The title is the user's first message, so only its length is logged; the tab id is
 	// the /ws capability and is never logged, in any form.
 	slog.Debug("session title: adopted kiro session title",
@@ -207,7 +213,7 @@ func (s *sessionTitleSync) prune(live map[terminal.SessionID]struct{}) {
 	maps.DeleteFunc(s.aliasRefused, func(id terminal.SessionID, _ string) bool { return gone(id) })
 }
 
-// mappedSessions returns the tab -> kiro-session pairing the last sweep published, nil
+// mappedSessions returns the tab -> local kiro-session pairing the last sweep published, nil
 // before the first. The map is shared and read-only.
 func (s *sessionTitleSync) mappedSessions() map[terminal.SessionID]string {
 	if pairs := s.mapped.Load(); pairs != nil {
