@@ -43,13 +43,16 @@ func TestPaplayToneReachesStatusStream(t *testing.T) {
 	}
 	barrier := filepath.Join(dir, "barrier")
 	errLog := filepath.Join(dir, "paplay.err")
+	exitFile := filepath.Join(dir, "paplay.exit")
 
-	// A binary that does not dispatch paplay runs the server, which writes under the fixed
-	// /config; a missing WORK_DIR stops it at run()'s work-directory check (see main.go).
+	// A missing WORK_DIR stops a binary without the paplay dispatch at run()'s work-dir
+	// check, before it writes under /config (see main.go). Stdio is /dev/null, as kiro-cli's
+	// "ignore" leaves it, except stderr, kept for the failure message.
 	noWorkDir := filepath.Join(dir, "absent")
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/sh", "-c", awaitFile(barrier)+
-		`WORK_DIR='`+noWorkDir+`' PATH='`+links+`':"$PATH" paplay /tmp/kiro-tone-ab12/chime.wav 2>'`+errLog+`'; exec sleep 30`)
+		`WORK_DIR='`+noWorkDir+`' PATH='`+links+`':"$PATH" paplay /tmp/kiro-tone-ab12/chime.wav `+
+		`</dev/null >/dev/null 2>'`+errLog+`'; echo $? >'`+exitFile+`.tmp' && mv '`+exitFile+`.tmp' '`+exitFile+`'; exec sleep 30`)
 	mux, _, _, id := mustStartSession(t, deps)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -108,5 +111,25 @@ func TestPaplayToneReachesStatusStream(t *testing.T) {
 		stderr, _ := os.ReadFile(errLog) // #nosec G304 -- test-owned temp path
 		t.Fatalf("the status stream carried notes %v, want the chime's %v (released %v; paplay stderr %q)",
 			notes, want, released, stderr)
+	}
+	if code := awaitExitCode(ctx, t, exitFile); code != "0" {
+		stderr, _ := os.ReadFile(errLog) // #nosec G304 -- test-owned temp path
+		t.Fatalf("paplay exited %s, want 0 (stderr %q)", code, stderr)
+	}
+}
+
+// awaitExitCode returns the exit status the child's shell wrote to path, renamed into place
+// whole, or fails the test once ctx ends.
+func awaitExitCode(ctx context.Context, t *testing.T, path string) string {
+	t.Helper()
+	for {
+		if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- test-owned temp path
+			return strings.TrimSpace(string(b))
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("paplay's exit status never reached %s: %v", path, ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }

@@ -22,11 +22,13 @@ shim=/opt/web-terminal-kiro/sandbox/bin/bwrap
 refuser=/opt/web-terminal-kiro/sandbox/unavailable/bwrap
 
 # sound_check runs a tab whose stand-in kiro-cli plays a tone the way kiro-cli
-# does, by running paplay by bare name, so the image's /usr/bin/paplay link and
-# the server's own dispatch both run. It comes before the sandbox prerequisites,
-# which skip on a host without AppArmor.
+# does: paplay by bare name, so the image's /usr/bin/paplay link and the
+# server's own dispatch both run, with stdin, stdout and stderr on /dev/null
+# (kiro-cli's stdio "ignore"), so only the controlling terminal reaches the
+# tab. It comes before the sandbox prerequisites, which skip on a host
+# without AppArmor.
 sound_check() {
-  local missing="" dir name image_path i id="" events want notes=""
+  local missing="" dir cid="" image_path i id="" events want count=0 status
   docker info >/dev/null 2>&1 || missing="a Docker daemon"
   if [ -z "$missing" ] && ! command -v jq >/dev/null 2>&1; then
     missing=jq
@@ -40,62 +42,82 @@ sound_check() {
     return 0
   fi
   dir=$(mktemp -d)
-  name=smoke-web-terminal-kiro-sound-$$
   # shellcheck disable=SC2064 # expanded now: the locals are gone when it fires
-  trap "docker rm -f '$name' >/dev/null 2>&1 || true; rm -rf '$dir'" EXIT
+  trap "rm -rf '$dir'" EXIT
   cat >"$dir/kiro-cli" <<'EOF'
 #!/bin/sh
 if [ "$1" = chat ]; then
   while [ ! -e /tmp/sound-barrier ]; do sleep 0.05; done
-  paplay /tmp/kiro-tone-ab12/chime.wav
+  paplay /tmp/kiro-tone-ab12/chime.wav </dev/null >/dev/null 2>&1
+  echo $? >/tmp/sound-status.tmp && mv /tmp/sound-status.tmp /tmp/sound-status
   exec sleep 60
 fi
 exit 0
 EOF
   chmod 755 "$dir" "$dir/kiro-cli"
   image_path=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^PATH=//p')
-  [ -n "$image_path" ] || sound_fail "$name" "could not read the image's PATH"
+  [ -n "$image_path" ] || sound_fail "" "could not read the image's PATH"
   # No entrypoint and no pins: the server resolves kiro-cli by bare name.
-  docker run -d --name "$name" --entrypoint /app/web-terminal-kiro -v "$dir:/opt/sound:ro" \
-    -e PATH="/opt/sound:$image_path" "$image" >/dev/null
+  # Docker names the container, so a concurrent run on the same daemon never
+  # shares it, and the trap removes only the container this run created.
+  cid=$(docker run -d --entrypoint /app/web-terminal-kiro -v "$dir:/opt/sound:ro" \
+    -e PATH="/opt/sound:$image_path" "$image")
+  # shellcheck disable=SC2064 # expanded now: the locals are gone when it fires
+  trap "docker rm -f '$cid' >/dev/null 2>&1 || true; rm -rf '$dir'" EXIT
   for i in $(seq 1 60); do
-    docker exec "$name" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz && break
-    [ "$i" -lt 60 ] || sound_fail "$name" "the server never answered /healthz"
+    docker exec "$cid" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz && break
+    [ "$i" -lt 60 ] || sound_fail "$cid" "the server never answered /healthz"
     sleep 1
   done
-  docker exec -d "$name" sh -c 'curl -sN http://127.0.0.1:9848/api/sessions/events >/tmp/sound-events'
+  docker exec -d "$cid" sh -c 'curl -sN http://127.0.0.1:9848/api/sessions/events >/tmp/sound-events'
   for i in $(seq 1 60); do
-    id=$(docker exec "$name" curl -sf --max-time 5 -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
+    id=$(docker exec "$cid" curl -sf --max-time 5 -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
     [ -n "$id" ] && break
-    [ "$i" -lt 60 ] || sound_fail "$name" "POST /api/sessions was refused for 60s"
+    [ "$i" -lt 60 ] || sound_fail "$cid" "POST /api/sessions was refused for 60s"
     sleep 1
   done
   for i in $(seq 1 20); do
-    events=$(docker exec "$name" cat /tmp/sound-events) || sound_fail "$name" "could not read the status stream"
-    jq -enR --arg id "$id" '[inputs | ltrimstr("data: ") | fromjson? | select(.id == $id)] | length > 0' \
-      <<<"$events" >/dev/null && break
-    [ "$i" -lt 20 ] || sound_fail "$name" "the status stream never carried session $id"
+    events=$(docker exec "$cid" cat /tmp/sound-events) || sound_fail "$cid" "could not read the status stream"
+    sound_batches "$id" <<<"$events" | jq -e 'length > 0' >/dev/null && break
+    [ "$i" -lt 20 ] || sound_fail "$cid" "the status stream never carried session $id"
     sleep 0.5
   done
-  docker exec "$name" touch /tmp/sound-barrier
+  docker exec "$cid" touch /tmp/sound-barrier
   want='[{"volume":3,"duration":5,"note":13},{"volume":3,"duration":5,"note":17},{"volume":3,"duration":13,"note":20}]'
   for i in $(seq 1 20); do
     sleep 0.5
-    events=$(docker exec "$name" cat /tmp/sound-events) || sound_fail "$name" "could not read the status stream"
-    notes=$(jq -cnR --arg id "$id" '[inputs | ltrimstr("data: ") | fromjson? | select(.id == $id and (.sound | length) > 0)]
-      | sort_by(.soundSeq) | map(.sound[])' <<<"$events")
-    [ "$(jq 'length' <<<"$notes")" -ge 3 ] && break
+    events=$(docker exec "$cid" cat /tmp/sound-events) || sound_fail "$cid" "could not read the status stream"
+    count=$(sound_batches "$id" <<<"$events" | jq '[.[].sound[]?] | length')
+    [ "$count" -ge 3 ] && break
   done
-  [ "$notes" = "$want" ] || sound_fail "$name" "the status stream carried notes $notes within 10s, want the chime's $want"
-  docker rm -f "$name" >/dev/null
+  # The UI plays a batch only when its soundSeq is a positive safe integer
+  # above the last one it played, so batches are judged in arrival order.
+  sound_batches "$id" <<<"$events" | jq -e --argjson want "$want" '
+    map(select((.sound | length) > 0))
+    | map(.soundSeq) as $seq
+    | ($seq | all(type == "number" and . > 0 and . == floor and . <= 9007199254740991))
+      and ([range(1; $seq | length) | $seq[.] > $seq[. - 1]] | all)
+      and (map(.sound[]) == $want)' >/dev/null ||
+    sound_fail "$cid" "the status stream carried sound batches $(sound_batches "$id" <<<"$events" | jq -c 'map(select((.sound | length) > 0) | {soundSeq, sound})') within 10s, want the chime's $want in rising soundSeq order"
+  status=$(docker exec "$cid" cat /tmp/sound-status) || sound_fail "$cid" "paplay never exited"
+  [ "$status" = 0 ] || sound_fail "$cid" "paplay exited $status, want 0"
+  docker rm -f "$cid" >/dev/null
   rm -rf "$dir"
   trap - EXIT
   printf 'PASS: image sound check\n'
 }
 
+# sound_batches reads a status stream on stdin and prints, as one JSON array
+# in arrival order, the events for session $1.
+sound_batches() {
+  jq -nR --arg id "$1" '[inputs | select(startswith("data: ")) | ltrimstr("data: ") | fromjson? | select(type == "object" and .id == $id)]'
+}
+
 sound_fail() {
-  printf -- '--- docker logs %s (tail) ---\n' "$1" >&2
-  docker logs "$1" 2>&1 | tail -40 >&2 || true
+  if [ -n "$1" ]; then
+    printf -- '--- docker logs %s (tail) ---\n' "$1" >&2
+    docker logs "$1" 2>&1 | tail -40 >&2 || true
+  fi
   printf 'FAIL: image sound check: %s\n' "$2" >&2
   exit 1
 }
