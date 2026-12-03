@@ -30,11 +30,12 @@ type tabRestorer struct {
 	workDir string // the directory every tab starts in
 	build   func(*restoredTab) func(terminal.SessionID) *terminal.Handler
 	pending *atomic.Bool // the create gate's verdict; cleared once the restore finished
-	// owner maps a conversation to the one index allowed to resume it, and aliasOwner an id
-	// to the one index named after it, elected at the first plan that sees a record.
-	owner      map[kiroResume]int
-	aliasOwner map[string]int
-	// verdict is each index's record check; record is a local resume's session.json.
+	// resumed maps a conversation to the index planned to resume it, and aliased an id to the
+	// index planned under it as its address.
+	resumed map[kiroResume]int
+	aliased map[string]int
+	// verdict is each index's record check, made at the first plan that sees a record;
+	// record is a local resume's session.json.
 	verdict map[int]resumeVerdict
 	record  map[int]string
 	set     terminal.SessionSet
@@ -59,10 +60,12 @@ const (
 	verdictDefer
 )
 
-// elect decides each entry's verdict, then the conversations' and the ids' owners.
+// elect decides each entry's verdict.
 func (r *tabRestorer) elect(ctx context.Context) {
 	r.verdict = make(map[int]resumeVerdict)
 	r.record = make(map[int]string)
+	r.resumed = make(map[kiroResume]int)
+	r.aliased = make(map[string]int)
 	type check struct {
 		rec string
 		v   resumeVerdict
@@ -88,7 +91,6 @@ func (r *tabRestorer) elect(ctx context.Context) {
 		}
 		r.verdict[i], r.record[i] = c.v, c.rec
 	}
-	r.owner, r.aliasOwner = resumeOwners(r.set.Sessions, r.verdict)
 }
 
 // inWorkDir reports whether cwd, a record's directory, is workDir, where every tab starts:
@@ -107,24 +109,46 @@ func inWorkDir(cwd, workDir string) bool {
 	return err == nil && want.IsDir() && os.SameFile(got, want)
 }
 
-// resumeOwners maps each conversation, its source included, to the one entry allowed to
-// resume it, and each id to the one of those entries the tab address names: the entry whose
-// address already names it, then the earliest. An old bookmark expects that tab, order
-// alone would let a duplicate take it, and an entry that cannot resume would hold the id
-// while it opens fresh. A local and a cloud conversation sharing an id are two.
-func resumeOwners(entries []terminal.SessionSetEntry, verdict map[int]resumeVerdict) (owner map[kiroResume]int, aliasOwner map[string]int) {
-	conv := func(i int) kiroResume {
-		c, _ := kiroConversation(entries[i].ProgramResume)
-		return c
+// claim reports whether entry i, which can resume conv, is the one entry to resume it, and
+// whether it takes the id as its address. An entry already planned keeps what it got. Among
+// the rest, the entry whose address names the id wins, else i, the earliest: an old bookmark
+// expects that tab, and order alone would let a duplicate take it. A later entry whose
+// record has an end can lose it before its turn, so it never takes the conversation from i.
+// A local and a cloud conversation sharing an id are two.
+func (r *tabRestorer) claim(i int, conv kiroResume) (resume, alias bool) {
+	if k, done := r.resumed[conv]; done && k != i {
+		return false, false
 	}
-	owner = firstByAlias(entries, func(i int) (kiroResume, string, bool) {
-		return conv(i), conv(i).id, verdict[i] == verdictResume
+	open := func(k int) (kiroResume, bool) {
+		c, _ := kiroConversation(r.set.Sessions[k].ProgramResume)
+		if k < i || r.verdict[k] != verdictResume {
+			return c, false
+		}
+		if by, done := r.resumed[c]; done && by != k {
+			return c, false
+		}
+		return c, k == i || r.set.Sessions[k].ProgramResume.Expires.IsZero()
+	}
+	owner := firstByAlias(r.set.Sessions, func(k int) (kiroResume, string, bool) {
+		c, ok := open(k)
+		return c, c.id, ok
 	})
-	aliasOwner = firstByAlias(entries, func(i int) (string, string, bool) {
-		o, ok := owner[conv(i)]
-		return conv(i).id, conv(i).id, ok && o == i
+	if owner[conv] != i {
+		return false, false
+	}
+	r.resumed[conv] = i
+	if k, done := r.aliased[conv.id]; done {
+		return true, k == i
+	}
+	named := firstByAlias(r.set.Sessions, func(k int) (string, string, bool) {
+		c, ok := open(k)
+		return c.id, c.id, ok && owner[c] == k
 	})
-	return owner, aliasOwner
+	if named[conv.id] != i {
+		return true, false
+	}
+	r.aliased[conv.id] = i
+	return true, true
 }
 
 // firstByAlias maps each key to the entry key admits whose alias is the key's id, else to
@@ -195,7 +219,7 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 		}
 		return fresh, true
 	}
-	if r.owner == nil {
+	if r.verdict == nil {
 		r.elect(ctx)
 	}
 	switch r.verdict[i] {
@@ -205,7 +229,8 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 		return terminal.CreateSpec{Defer: true}, true
 	case verdictResume:
 	}
-	if r.owner[conv] != i {
+	resume, alias := r.claim(i, conv)
+	if !resume {
 		// kiro-cli 3.6.0+ exits a second TUI on a conversation open in another tab, so a
 		// duplicate would come back crashed.
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
@@ -213,7 +238,7 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	}
 	restored := &restoredTab{rec: *e.ProgramResume, conv: &conv, record: r.record[i]}
 	spec := terminal.CreateSpec{Build: r.build(restored), Alias: fresh.Alias, PinnedTitle: e.PinnedTitle}
-	if r.aliasOwner[conv.id] == i {
+	if alias {
 		spec.Alias = conv.id
 	}
 	return spec, true

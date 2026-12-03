@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -91,4 +93,56 @@ func TestTabRestorer_recordOutsideWorkDir(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTabRestorer_expiringOwnerLeavesTheConversation pins that a duplicate whose record has
+// an end never takes the conversation from an entry that can resume it: once its record
+// ends, before readiness or between the plans, the other entry still resumes it.
+func TestTabRestorer_expiringOwnerLeavesTheConversation(t *testing.T) {
+	cloud := func(alias string, expires time.Time) terminal.SessionSetEntry {
+		return terminal.SessionSetEntry{Alias: alias, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA), Expires: expires}}
+	}
+
+	t.Run("it expires while the restore waits for readiness", func(t *testing.T) {
+		deps := newTestDeps(true)
+		deps.cmd = staticCmd("/bin/sh", "-c", "exec cat", "sh")
+		build := newSessionBuilder(deps)
+		mgr := terminal.NewSessionManager(build(nil))
+		t.Cleanup(func() { shutdownManager(t, mgr) })
+		deadline := time.Now().Add(300 * time.Millisecond)
+		set := entrySet(cloud("k3q7m2xa", time.Time{}), cloud(resumeA, deadline))
+		var pending atomic.Bool
+		r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
+		r.run(t.Context(), mgr, func() bool { return time.Now().After(deadline) })
+		var holders []string
+		for _, e := range mgr.CaptureSessionSet(nil).Sessions {
+			if e.ProgramResume != nil {
+				holders = append(holders, e.Alias)
+			}
+		}
+		if !slices.Equal(holders, []string{resumeA}) {
+			t.Errorf("tabs holding the conversation, by address: %q; want one, under %s", holders, resumeA)
+		}
+	})
+
+	t.Run("it expires between the plans", func(t *testing.T) {
+		build, built := recordingBuilder()
+		set := entrySet(cloud("k3q7m2xa", time.Time{}), cloud(resumeA, time.Now().Add(time.Hour)))
+		var pending atomic.Bool
+		r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if got := "skip"; ok {
+			got = built(spec)
+			if got != "cloud:"+resumeA || spec.Alias != resumeA {
+				t.Errorf("plan(0) built %q under %q, want cloud:%s under its id", got, spec.Alias, resumeA)
+			}
+		} else {
+			t.Errorf("plan(0) skipped the entry; want it to resume cloud:%s", resumeA)
+		}
+		ended := set.Sessions[1]
+		ended.ProgramResume = nil
+		if spec, ok := r.plan(t.Context(), 1, ended); !ok || built(spec) != "" {
+			t.Errorf("plan(1) of the ended record = %v; want a fresh chat", ok)
+		}
+	})
 }
