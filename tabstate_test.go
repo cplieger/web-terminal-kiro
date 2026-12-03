@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,10 +226,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if err := os.WriteFile(store.path, corrupt, 0o600); err != nil {
 			t.Fatalf("plant tabs.json: %v", err)
 		}
-		blocker := store.path + ".unreadable"
-		if err := os.MkdirAll(filepath.Join(blocker, "keep"), 0o700); err != nil {
-			t.Fatalf("plant the blocking directory: %v", err)
-		}
+		store.rename = func(string, string) error { return os.ErrPermission }
 		if _, ok := store.load(t.Context()); ok {
 			t.Fatal("load = ok, want nothing restored")
 		}
@@ -238,6 +237,61 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 			t.Errorf("managerOptions = %d options, want none so the unmovable file is never saved over", len(opts))
 		}
 	})
+}
+
+// A second bad boot moves its file to the next free name, so the first one's copy stays.
+func TestTabStore_moveAsideKeepsEarlierCopies(t *testing.T) {
+	logs := capturedLog(t)
+	store := newTabStore(t.TempDir())
+	first, second := []byte("first boot"), []byte("{second boot")
+	if err := os.WriteFile(store.path+".unreadable", first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.path, second, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.load(t.Context()); ok {
+		t.Fatal("load = ok, want nothing restored")
+	}
+	if got := mustReadFile(t, store.path+".unreadable"); !bytes.Equal(got, first) {
+		t.Errorf("tabs.json.unreadable = %q, want the first boot's copy kept", got)
+	}
+	if got := mustReadFile(t, store.path+".unreadable.1"); !bytes.Equal(got, second) {
+		t.Errorf("tabs.json.unreadable.1 = %q, want the second boot's bytes", got)
+	}
+	if !strings.Contains(logs.String(), "tabs.json.unreadable.1") {
+		t.Errorf("log does not name tabs.json.unreadable.1:\n%s", logs)
+	}
+}
+
+// The no-replace rename's fallback refuses an existing name and moves a symlink itself.
+func TestLinkThenRemove(t *testing.T) {
+	dir := t.TempDir()
+	target, link, taken := filepath.Join(dir, "target"), filepath.Join(dir, "link"), filepath.Join(dir, "taken")
+	for _, p := range []string{target, taken} {
+		if err := os.WriteFile(p, []byte(p), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkThenRemove(link, taken); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("onto an existing name = %v, want fs.ErrExist", err)
+	}
+	if got := mustReadFile(t, taken); string(got) != taken {
+		t.Errorf("the existing name now holds %q", got)
+	}
+	moved := filepath.Join(dir, "moved")
+	if err := linkThenRemove(link, moved); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(moved); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("moved is not the link (%v)", err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the old name is still there (%v)", err)
+	}
 }
 
 func TestTabStore_sweepsStaleTemps(t *testing.T) {

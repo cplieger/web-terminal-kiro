@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -159,18 +160,71 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 		}
 	})
 
-	t.Run("a rewrite that fails and cannot move saves nothing", func(t *testing.T) {
+	t.Run("a rewrite that fails and cannot move keeps the file", func(t *testing.T) {
 		store := newTabStore(t.TempDir())
 		plant(t, store)
-		if err := os.MkdirAll(filepath.Join(store.path+".unreadable", "keep"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		planted := mustReadFile(t, store.path)
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
-		store.load(t.Context())
-		if opts := store.managerOptions(nil); opts != nil {
-			t.Error("managerOptions after a failed rewrite that could not move the file, want none")
+		store.rename = func(string, string) error { return os.ErrPermission }
+		set, ok := store.load(t.Context())
+		if !ok || len(set.Sessions) != 1 {
+			t.Fatalf("load = %+v, %v; want the tab restored", set, ok)
+		}
+		if got := mustReadFile(t, store.path); !bytes.Equal(got, planted) {
+			t.Errorf("tabs.json = %s, want it kept as planted", got)
 		}
 	})
+
+	t.Run("a cancelled rewrite keeps the file and restores nothing", func(t *testing.T) {
+		store := newTabStore(t.TempDir())
+		plant(t, store)
+		planted := mustReadFile(t, store.path)
+		ctx, cancel := context.WithCancel(t.Context())
+		store.write = func(ctx context.Context, _ string, _ []byte) error {
+			cancel()
+			return ctx.Err()
+		}
+		if set, ok := store.load(ctx); ok {
+			t.Fatalf("load = %+v, ok; want nothing restored once its scrub was cancelled", set)
+		}
+		if got := mustReadFile(t, store.path); !bytes.Equal(got, planted) {
+			t.Errorf("tabs.json = %s, want it kept as planted", got)
+		}
+		if opts := store.managerOptions(nil); opts != nil {
+			t.Error("managerOptions after a cancelled scrub, want none")
+		}
+	})
+}
+
+// A file that could be neither scrubbed nor moved aside still restores its tabs, and
+// closing one answers 503 while the file, which still holds it, is left as it was.
+func TestTabStore_keptFileRefusesTheClose(t *testing.T) {
+	configDir := t.TempDir()
+	set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)})
+	set.UID = new(os.Geteuid() + 1)
+	path := filepath.Join(configDir, tabsFileName)
+	if err := os.WriteFile(path, encodeSet(t, set), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planted := mustReadFile(t, path)
+	b := bootWith(t, configDir, t.TempDir(), t.TempDir(), func(s *tabStore) {
+		s.write = func(context.Context, string, []byte) error { return os.ErrPermission }
+		s.rename = func(string, string) error { return os.ErrPermission }
+	})
+	b.lastSaveFails = true
+	if !b.restore || !b.pending.Load() {
+		t.Fatalf("restore = %v pending = %v, want the kept file's tab pending", b.restore, b.pending.Load())
+	}
+	newTabRestorer(b.pollers.titles, b.deps.workDir, &b.set, b.build, b.pending).
+		run(b.ctx, b.mgr, func() bool { return true })
+	list := b.mgr.List()
+	if len(list) != 1 {
+		t.Fatalf("restored %d tabs, want 1", len(list))
+	}
+	b.mustCall(t, http.MethodDelete, terminal.SessionsSubtreePath+string(list[0].ID), "", http.StatusServiceUnavailable)
+	if got := mustReadFile(t, path); !bytes.Equal(got, planted) {
+		t.Errorf("tabs.json = %s after the close, want it kept as planted", got)
+	}
 }
 
 // A raw byte that is not UTF-8 inside a record of another user's set costs no tab.

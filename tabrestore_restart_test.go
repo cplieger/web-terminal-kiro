@@ -75,10 +75,19 @@ func argvRecorder(argvDir string) string {
 // boot wires one run. Each tab's command records its positional args into argvDir.
 func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	t.Helper()
+	return bootWith(t, configDir, home, argvDir, nil)
+}
+
+// bootWith is boot with prepare, when set, run on the store before it loads.
+func bootWith(t *testing.T, configDir, home, argvDir string, prepare func(*tabStore)) *bootFixture {
+	t.Helper()
 	f := &bootFixture{pending: new(atomic.Bool)}
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
 	f.store = newTabStore(configDir)
+	if prepare != nil {
+		prepare(f.store)
+	}
 	f.set, f.restore = f.store.load(f.ctx)
 	write := f.store.write
 	f.store.write = func(ctx context.Context, path string, data []byte) error {
