@@ -119,6 +119,36 @@ func readSavedSetIfAny(t *testing.T, path string) terminal.SessionSet {
 	return set
 }
 
+// A write that installs its bytes and then reports an error leaves no cached set, so the
+// engine's corrective save of the earlier set rewrites the file.
+func TestTabStore_uncertainWriteForgetsTheCache(t *testing.T) {
+	store := newTabStore(t.TempDir())
+	y := terminal.SessionSetEntry{Alias: "k3q7m2xa"}
+	x := terminal.SessionSetEntry{Alias: "p9w4t6zc"}
+	before := entrySet(y)
+	if err := store.save(t.Context(), &before); err != nil {
+		t.Fatal(err)
+	}
+	write := store.write
+	store.write = func(ctx context.Context, path string, data []byte) error {
+		if err := write(ctx, path, data); err != nil {
+			return err
+		}
+		return os.ErrPermission
+	}
+	grown := entrySet(y, x)
+	if err := store.save(t.Context(), &grown); err == nil {
+		t.Fatal("save with the uncertain write = nil, want its error")
+	}
+	store.write = write
+	if err := store.save(t.Context(), &before); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustReadFile(t, store.path); strings.Contains(string(got), x.Alias) {
+		t.Errorf("save of the earlier set returned nil but tabs.json still holds %s: %s", x.Alias, got)
+	}
+}
+
 // A private file naming another user drops its records on disk at load, before any
 // restore saves, so handing the file back to that user cannot resume them.
 func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {

@@ -42,8 +42,9 @@ type tabStore struct {
 	write     func(ctx context.Context, path string, data []byte) error
 	rename    func(from, to string) error
 	dir, path string
-	// last is the bytes last written or read, so a save writes only on change. The engine
-	// calls save one at a time, and load runs before the manager exists.
+	// last is the bytes last written or read, nil after a failed write, so a save writes
+	// only on change. The engine calls save one at a time, and load runs before the
+	// manager exists.
 	last []byte
 	// keepFile is set by load when the file could be neither read or scrubbed nor moved
 	// aside; overwriting it would lose it, so no save writes this run.
@@ -246,6 +247,8 @@ func (s *tabStore) save(ctx context.Context, set *terminal.SessionSet) error {
 		return nil
 	}
 	if err := s.write(ctx, s.path, data); err != nil {
+		// A failed write may still have installed its bytes, so no set is known on disk.
+		s.last = nil
 		return err
 	}
 	s.last = data
