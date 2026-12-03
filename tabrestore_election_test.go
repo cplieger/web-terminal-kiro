@@ -14,7 +14,7 @@ import (
 )
 
 // fakeKiroCLI is a kiro-cli whose chat resolves --resume-id as 3.8.0 does (tui.js Lgn): the
-// local record first, then the session list, switching to cloud mode when the id is a
+// local record first, when it names the id, then the session list, switching to cloud mode when the id is a
 // remote session there. It prints what it opened, then waits.
 func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 	t.Helper()
@@ -35,7 +35,7 @@ done
 if [ -z "$id" ]; then echo '[fresh]'; exec cat; fi
 if [ $cloud = 0 ]; then
 	for f in '` + home + `'/.kiro/sessions/*/"$id"/session.json; do
-		if [ -f "$f" ] && [ -r "$f" ]; then echo "[local:$id]"; exec cat; fi
+		if [ -f "$f" ] && [ -r "$f" ] && grep -q "\"id\":\"$id\"" "$f"; then echo "[local:$id]"; exec cat; fi
 	done
 fi
 if grep -qx "$id" '` + list + `'; then echo "[cloud:$id]"; exec cat; fi
@@ -242,6 +242,71 @@ func TestTabRestorer_unreadableStoreDefers(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "tab restore: kiro session store unreadable"); n != 1 {
 		t.Errorf("store-unreadable Warns = %d, want 1", n)
+	}
+}
+
+// TestTabRestorer_undecodableRecordKeptUntilRepaired: a local record that exists but does not
+// decode keeps its tab, record included, in tabs.json, and once the record is repaired the
+// next start resumes it.
+func TestTabRestorer_undecodableRecordKeptUntilRepaired(t *testing.T) {
+	home, stateDir := t.TempDir(), t.TempDir()
+	dir := plantRecord(t, home, resumeA, resumeA, "t")
+	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(`{"id":"`+resumeA+`","ti`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := newTabStore(stateDir)
+	if err := os.WriteFile(store.path, encodeSet(t, entrySet(
+		terminal.SessionSetEntry{Alias: resumeA, PinnedTitle: "pin", ProgramResume: localRecord(resumeA)},
+		terminal.SessionSetEntry{Alias: "q2w3e4r5"},
+	)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	boot := func(t *testing.T) *terminal.SessionManager {
+		t.Helper()
+		store := newTabStore(stateDir)
+		set, ok := store.load(t.Context())
+		if !ok {
+			t.Fatal("load = not ok")
+		}
+		deps := newTestDeps(true)
+		deps.cmd = argvIgnoringCmd()
+		deps.managerOptions = store.managerOptions(&set)
+		build := newSessionBuilder(deps)
+		mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+		var pending atomic.Bool
+		pending.Store(true)
+		newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending).
+			run(t.Context(), mgr, func() bool { return true })
+		return mgr
+	}
+
+	logs := capturedLog(t)
+	mgr := boot(t)
+	if n := len(mgr.List()); n != 1 {
+		t.Errorf("%d tabs live, want only the one with no conversation", n)
+	}
+	shutdownManager(t, mgr)
+	got := readSavedSetIfAny(t, store.path).Sessions
+	if len(got) != 2 || got[0].Alias != resumeA || got[0].PinnedTitle != "pin" || got[0].ProgramResume == nil ||
+		!slices.Equal(got[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
+		t.Fatalf("tabs.json = %+v, want the deferred tab kept with its record", got)
+	}
+	if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+		t.Errorf("record-unreadable Warns = %d, want 1", n)
+	}
+
+	plantRecord(t, home, resumeA, resumeA, "t")
+	mgr = boot(t)
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	var resumed bool
+	for _, s := range mgr.List() {
+		if s.Alias == resumeA && s.PinnedTitle == "pin" && s.ProgramResume != nil &&
+			slices.Equal(s.ProgramResume.Argv, kiroLocalArgv(resumeA)) {
+			resumed = true
+		}
+	}
+	if n := len(mgr.List()); n != 2 || !resumed {
+		t.Errorf("after the repair %d tabs live %+v, want both, the repaired one resuming %s", n, mgr.List(), resumeA)
 	}
 }
 

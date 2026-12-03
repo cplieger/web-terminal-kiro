@@ -179,7 +179,7 @@ func TestSessionTitleSkipsUnusableTitles(t *testing.T) {
 		"title key absent": `{"id":"x","status":"in_progress"}`,
 		"not json at all":  `this is not json`,
 		"truncated json":   `{`,
-		"over the bound":   `{"title":"` + strings.Repeat("a", maxTitleFileBytes) + `"}`,
+		"over the bound":   `{"title":"` + strings.Repeat("a", maxRecordFileBytes) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

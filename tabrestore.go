@@ -243,9 +243,6 @@ func (r *tabRestorer) checkRecord(ctx context.Context, kiroID string) (v resumeV
 		slog.Warn("tab restore: kiro session record unreadable; its tab is kept for the next start",
 			"kiro_session", kiroID, "dir", dir)
 		return verdictDefer, ""
-	case recordUnchecked:
-		slog.Info("tab restore: kiro session record not checked; resuming without the record check",
-			"kiro_session", kiroID)
 	case recordPresent:
 	}
 	return verdictResume, filepath.Join(dir, "session.json")
