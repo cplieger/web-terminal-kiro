@@ -299,12 +299,14 @@ type restoredTab struct {
 	rec    terminal.ProgramResume
 }
 
-// env is env plus, for a local resume, the record sessionCommand requires.
+// env is env plus the record sessionCommand requires: a local resume's record, else empty,
+// so a WT_RESUME_RECORD the server inherited never reaches a launch.
 func (r *restoredTab) env(env []string) []string {
-	if r == nil || r.conv == nil || r.conv.cloud || r.record == "" {
-		return env
+	record := ""
+	if r != nil && r.conv != nil && !r.conv.cloud {
+		record = r.record
 	}
-	return append(env, resumeRecordKey+"="+r.record)
+	return append(env, resumeRecordKey+"="+record)
 }
 
 // newSessionBuilder returns the per-session handler factory for one restored tab (nil

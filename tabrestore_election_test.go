@@ -399,3 +399,40 @@ func TestTabRestorer_managementOptions(t *testing.T) {
 		})
 	}
 }
+
+// TestTabRestorer_inheritedResumeRecord: a WT_RESUME_RECORD in the server's own environment
+// never reaches a launch, so it cannot strip the id from a cloud resume or reach a new tab.
+func TestTabRestorer_inheritedResumeRecord(t *testing.T) {
+	t.Setenv(resumeRecordKey, filepath.Join(t.TempDir(), "gone", "session.json"))
+
+	t.Run("a cloud resume keeps its id", func(t *testing.T) {
+		home := t.TempDir()
+		deps := newTestDeps(true)
+		cli := fakeKiroCLI(t, home, resumeA)
+		deps.cmd = func() []string { return sessionCommand(cli) }
+		set := entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}})
+		var pending atomic.Bool
+		r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[cloud:"+resumeA+"]")
+	})
+
+	t.Run("a new tab", func(t *testing.T) {
+		deps := newTestDeps(true)
+		deps.cmd = staticCmd("/bin/sh", "-c", `printf '[<%s>|\n' "${`+resumeRecordKey+`-unset}"; exec cat`)
+		h := newSessionBuilder(deps)(nil)("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[<>|")
+	})
+}
