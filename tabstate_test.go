@@ -237,6 +237,33 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 			t.Errorf("managerOptions = %d options, want none so the unmovable file is never saved over", len(opts))
 		}
 	})
+
+	t.Run("the unreadable file is gone before it is moved", func(t *testing.T) {
+		logs := capturedLog(t)
+		store := newTabStore(t.TempDir())
+		if err := os.WriteFile(store.path, []byte("{not json"), 0o600); err != nil {
+			t.Fatalf("plant tabs.json: %v", err)
+		}
+		store.rename = func(from, to string) error {
+			if err := os.Remove(from); err != nil {
+				t.Fatalf("remove tabs.json before the rename: %v", err)
+			}
+			return renameNoReplace(from, to)
+		}
+		if _, ok := store.load(t.Context()); ok {
+			t.Fatal("load = ok, want nothing restored")
+		}
+		if n := strings.Count(logs.String(), tabsKeptMsg); n != 0 {
+			t.Errorf("could-not-move Errors = %d, want 0 for a file already gone", n)
+		}
+		if opts := store.managerOptions(nil); len(opts) != 1 {
+			t.Fatalf("managerOptions = %d options, want the saver", len(opts))
+		}
+		mustPersist(t, store, liveSet)
+		if got := readSavedSet(t, store.path); len(got.Sessions) != 1 {
+			t.Errorf("tabs.json after a save = %+v, want the live set", got)
+		}
+	})
 }
 
 // A second bad boot moves its file to the next free name, so the first one's copy stays.

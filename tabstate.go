@@ -131,6 +131,11 @@ func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.Session
 		return ctx.Err()
 	}
 	aside, rerr := s.moveAsideName()
+	if errors.Is(rerr, fs.ErrNotExist) {
+		slog.Warn("tabs.json could not be rewritten without its records and is gone",
+			"path", s.path, "error", err, "hint", "the tabs still come back; the next save writes a fresh "+tabsFileName)
+		return nil
+	}
 	if rerr != nil {
 		s.keepFile = true
 		slog.Error("tabs.json could not be rewritten without its records nor moved aside; tabs restored, but nothing is saved this run",
@@ -162,9 +167,15 @@ func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, 
 }
 
 // moveAside renames an unreadable tabs.json (the link itself, for a symlink) so a save
-// cannot overwrite it; when even that fails nothing is saved this run.
+// cannot overwrite it; when even that fails nothing is saved this run. A file already
+// gone leaves nothing to protect.
 func (s *tabStore) moveAside(readErr error) {
 	aside, err := s.moveAsideName()
+	if errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("tabs.json unreadable and gone before it could be moved aside; no tabs restored",
+			"path", s.path, "error", readErr)
+		return
+	}
 	if err != nil {
 		s.keepFile = true
 		slog.Error("tabs.json unreadable and could not be moved aside; tabs are not saved this run",

@@ -205,6 +205,33 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 		}
 	})
 
+	t.Run("a rewrite that fails and finds the file gone saves the next set", func(t *testing.T) {
+		store := newTabStore(t.TempDir())
+		plant(t, store)
+		write := store.write
+		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
+		store.rename = func(from, to string) error {
+			if err := os.Remove(from); err != nil {
+				t.Fatalf("remove tabs.json before the rename: %v", err)
+			}
+			return renameNoReplace(from, to)
+		}
+		set, ok := store.load(t.Context())
+		if !ok || len(set.Sessions) != 1 {
+			t.Fatalf("load = %+v, %v; want the tab restored", set, ok)
+		}
+		if store.keepFile {
+			t.Fatal("keepFile set for a file already gone, want saves written")
+		}
+		store.write = write
+		if err := store.save(t.Context(), &set); err != nil {
+			t.Fatalf("save after load = %v, want it written", err)
+		}
+		if got := readSavedSet(t, store.path); len(got.Sessions) != 1 || got.Sessions[0].PinnedTitle != "pin" {
+			t.Errorf("tabs.json after a save = %+v, want the pinned tab", got)
+		}
+	})
+
 	t.Run("a cancelled rewrite keeps the file and restores nothing", func(t *testing.T) {
 		store := newTabStore(t.TempDir())
 		plant(t, store)
