@@ -131,9 +131,8 @@ func TestTabRestorer_expiringOwnerLeavesTheConversation(t *testing.T) {
 		var pending atomic.Bool
 		r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
 		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
-		if got := "skip"; ok {
-			got = built(spec)
-			if got != "cloud:"+resumeA || spec.Alias != resumeA {
+		if ok {
+			if got := built(spec); got != "cloud:"+resumeA || spec.Alias != resumeA {
 				t.Errorf("plan(0) built %q under %q, want cloud:%s under its id", got, spec.Alias, resumeA)
 			}
 		} else {
