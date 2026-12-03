@@ -198,9 +198,9 @@ COPY required-tools.txt bundled-tools.json ./
 # daily; the pin means the baked fallback is a REVIEWED catalog, while
 # the runtime refresh keeps a running container current.
 # renovate: datasource=github-releases depName=cplieger/tool-catalog
-ARG TOOL_CATALOG_VERSION=v2026.12.02
+ARG TOOL_CATALOG_VERSION=v2026.12.03
 # repin: dep=cplieger/tool-catalog url=https://github.com/cplieger/tool-catalog/releases/download/{version}/tool-catalog.json
-ARG TOOL_CATALOG_SHA256=6967e717f8f3f5e9ca9c6fbe61ab4225c745a1987dbc6f3af7d9b68cc8f488f7 # tool-catalog v2026.07.24.1907
+ARG TOOL_CATALOG_SHA256=9d661474a56cbf02bb977ba9d0d3781c5884c6295a434dfc43e0e2a8f27af496 # tool-catalog v2026.07.24.1907
 ARG TOOL_CATALOG_URL=https://github.com/cplieger/tool-catalog/releases/download/${TOOL_CATALOG_VERSION}/tool-catalog.json
 # The build-time verifier is the SAME module go.mod requires (the runtime engine
 # that re-verifies required-tools.txt before every catalog swap), and that is now
