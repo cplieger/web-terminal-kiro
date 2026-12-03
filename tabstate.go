@@ -140,7 +140,7 @@ func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.Session
 		s.keepFile = true
 		slog.Error("tabs.json could not be rewritten without its records nor moved aside; tabs restored, but nothing is saved this run",
 			"path", s.path, "error", err, "rename_error", rerr,
-			"hint", "closing a tab answers 503 and it returns at the next start; fix /config and restart")
+			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; fix /config and restart")
 		return nil
 	}
 	slog.Warn("tabs.json could not be rewritten without its records; moved aside",
@@ -240,8 +240,8 @@ func linkThenRemove(link func(oldname, newname string) error, from, to string) e
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load
 // read, kept whole until its restore starts; nil saves nothing. A kept file restoring
-// tabs gets a saver whose every save fails, so closing one of them answers 503: the file
-// still holds it.
+// tabs gets a saver whose every save fails, so closing any tab answers 503: a tab the
+// file holds returns at the next start, one opened this run does not.
 func (s *tabStore) managerOptions(pending *terminal.SessionSet) []terminal.ManagerOption {
 	if s == nil || s.keepFile && pending == nil {
 		return nil
