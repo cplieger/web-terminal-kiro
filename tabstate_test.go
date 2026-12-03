@@ -291,7 +291,8 @@ func TestTabStore_moveAsideKeepsEarlierCopies(t *testing.T) {
 	}
 }
 
-// The no-replace rename's fallback refuses an existing name and moves a symlink itself.
+// The no-replace rename's fallback, with or without hard links, refuses an existing name
+// and moves a symlink itself.
 func TestLinkThenRemove(t *testing.T) {
 	dir := t.TempDir()
 	target, link, taken := filepath.Join(dir, "target"), filepath.Join(dir, "link"), filepath.Join(dir, "taken")
@@ -303,21 +304,37 @@ func TestLinkThenRemove(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := linkThenRemove(link, taken); !errors.Is(err, fs.ErrExist) {
-		t.Errorf("onto an existing name = %v, want fs.ErrExist", err)
+	noLinks := func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
 	}
-	if got := mustReadFile(t, taken); string(got) != taken {
-		t.Errorf("the existing name now holds %q", got)
-	}
-	moved := filepath.Join(dir, "moved")
-	if err := linkThenRemove(link, moved); err != nil {
-		t.Fatal(err)
-	}
-	if fi, err := os.Lstat(moved); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("moved is not the link (%v)", err)
-	}
-	if _, err := os.Lstat(link); !os.IsNotExist(err) {
-		t.Errorf("the old name is still there (%v)", err)
+	for _, tc := range []struct {
+		name string
+		link func(oldname, newname string) error
+	}{
+		{"hard links", os.Link},
+		{"no hard links", noLinks},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := linkThenRemove(tc.link, link, taken); !errors.Is(err, fs.ErrExist) {
+				t.Errorf("onto an existing name = %v, want fs.ErrExist", err)
+			}
+			if got := mustReadFile(t, taken); string(got) != taken {
+				t.Errorf("the existing name now holds %q", got)
+			}
+			moved := filepath.Join(t.TempDir(), "moved")
+			if err := linkThenRemove(tc.link, link, moved); err != nil {
+				t.Fatal(err)
+			}
+			if fi, err := os.Lstat(moved); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+				t.Errorf("moved is not the link (%v)", err)
+			}
+			if _, err := os.Lstat(link); !os.IsNotExist(err) {
+				t.Errorf("the old name is still there (%v)", err)
+			}
+			if err := os.Rename(moved, link); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

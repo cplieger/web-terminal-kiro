@@ -210,7 +210,7 @@ func (s *tabStore) moveAsideName() (string, error) {
 func renameNoReplace(from, to string) error {
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
-		return linkThenRemove(from, to)
+		return linkThenRemove(os.Link, from, to)
 	}
 	if err != nil {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
@@ -219,12 +219,23 @@ func renameNoReplace(from, to string) error {
 }
 
 // linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
-// the link itself moves.
-func linkThenRemove(from, to string) error {
-	if err := os.Link(from, to); err != nil {
+// the link itself moves. A filesystem without hard links gets a check then a rename,
+// safe because only one server runs against /config.
+func linkThenRemove(link func(oldname, newname string) error, from, to string) error {
+	err := link(from, to)
+	if err == nil {
+		return os.Remove(from)
+	}
+	if errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return os.Remove(from)
+	if _, lerr := os.Lstat(to); !errors.Is(lerr, fs.ErrNotExist) {
+		if lerr == nil {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
+		}
+		return lerr
+	}
+	return os.Rename(from, to)
 }
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load
