@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +36,25 @@ type bootFixture struct {
 	wmu     sync.Mutex
 	dead    bool
 	restore bool
+	// lastSaveFails is set by a test whose own shutdown's last save failed,
+	// which the cleanup's repeat Shutdown then reports too.
+	lastSaveFails bool
+}
+
+// shutdown is the fixture's cleanup: teardown must finish, and so must the last
+// save unless the test made it fail.
+func (f *bootFixture) shutdown(t *testing.T) {
+	t.Helper()
+	if !f.lastSaveFails {
+		shutdownManager(t, f.mgr)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err := f.mgr.Shutdown(ctx)
+	if !errors.Is(err, terminal.ErrSaveUnfinished) || errors.Is(err, terminal.ErrTeardownUnfinished) {
+		t.Errorf("repeat Shutdown = %v, want the first call's ErrSaveUnfinished alone", err)
+	}
 }
 
 // kill is the server dying where it stands: no write to tabs.json lands after it, and the
@@ -83,7 +103,7 @@ func boot(t *testing.T, configDir, home, argvDir string) *bootFixture {
 	f.build = newSessionBuilder(deps)
 	mux := http.NewServeMux()
 	f.mgr = registerRoutes(mux, deps, f.build(nil))
-	t.Cleanup(func() { shutdownManager(t, f.mgr) })
+	t.Cleanup(func() { f.shutdown(t) })
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f

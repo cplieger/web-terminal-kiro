@@ -73,6 +73,7 @@ func TestTabStore_blockedWriteThroughShutdown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	start := time.Now()
+	b.lastSaveFails = true
 	newSessionShutdown(b.cancel, b.mgr)(ctx)
 	if took := time.Since(start); took > budget+time.Second {
 		t.Errorf("shutdown took %v with the write held, want it inside its %v budget", took, budget)
