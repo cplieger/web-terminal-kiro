@@ -168,6 +168,17 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitHandlerText(t, h, "[fresh]")
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			rec, ok := h.ProgramResume()
+			if !ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("ProgramResume() = %+v after the fresh chat started, want the gone conversation's record ended", rec)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	})
 
 	t.Run("the record is no longer a readable file", func(t *testing.T) {
@@ -190,6 +201,59 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 		}
 		awaitHandlerText(t, h, "[fresh]")
 	})
+}
+
+// TestTabRestorer_localRecordGoneDuringSignIn: a conversation whose record vanishes while
+// its tab signs in opens a fresh chat and stops being saved, so a restart before the fresh
+// chat reports does not reopen it once the record is repaired.
+func TestTabRestorer_localRecordGoneDuringSignIn(t *testing.T) {
+	home := t.TempDir()
+	dir := plantRecord(t, home, resumeA, resumeA, "t")
+	cli := fakeKiroCLI(t, home, resumeA)
+	signIn := filepath.Join(t.TempDir(), "kiro-cli")
+	script := "#!/bin/sh\nif [ \"$1\" = whoami ]; then rm -rf '" + dir + "'; fi\nexec '" + cli + "' \"$@\"\n"
+	if err := os.WriteFile(signIn, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
+		t.Fatal(err)
+	}
+	store := newTabStore(t.TempDir())
+	if err := os.WriteFile(store.path, encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, ok := store.load(t.Context())
+	if !ok {
+		t.Fatal("load = not ok")
+	}
+	deps := newTestDeps(true)
+	deps.cmd = func() []string { return sessionCommand(signIn) }
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	var pending atomic.Bool
+	pending.Store(true)
+	newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending).
+		run(t.Context(), mgr, func() bool { return true })
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := readSavedSet(t, store.path).Sessions
+		if len(got) == 1 && got[0].ProgramResume == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tabs.json holds %+v after the fresh chat started, want the tab without the gone conversation's record", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	shutdownManager(t, mgr)
+
+	plantRecord(t, home, resumeA, resumeA, "t")
+	next, ok := store.load(t.Context())
+	if !ok {
+		t.Fatal("next load = not ok")
+	}
+	if len(next.Sessions) != 1 || next.Sessions[0].ProgramResume != nil {
+		t.Errorf("next start loads %+v, want one tab with no record to resume", next.Sessions)
+	}
 }
 
 // TestTabRestorer_localAndCloudShareAnID: a local and a cloud conversation with one id are
