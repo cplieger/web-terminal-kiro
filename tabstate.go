@@ -219,8 +219,7 @@ func renameNoReplace(from, to string) error {
 }
 
 // linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
-// the link itself moves. A filesystem without hard links gets a check then a rename,
-// safe because only one server runs against /config.
+// the link itself moves. A filesystem without hard links gets reserveThenRename.
 func linkThenRemove(link func(oldname, newname string) error, from, to string) error {
 	err := link(from, to)
 	if err == nil {
@@ -229,13 +228,41 @@ func linkThenRemove(link func(oldname, newname string) error, from, to string) e
 	if errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	if _, lerr := os.Lstat(to); !errors.Is(lerr, fs.ErrNotExist) {
-		if lerr == nil {
-			return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
-		}
-		return lerr
+	return reserveThenRename(from, to)
+}
+
+// reserveThenRename creates to exclusively, then renames from over that reservation, so a
+// name another process created first fails with fs.ErrExist and is never replaced. The
+// reservation is a directory when from is one: rename(2) puts a directory only over an
+// empty directory, and anything else only over a non-directory.
+func reserveThenRename(from, to string) error {
+	fi, err := os.Lstat(from)
+	if err != nil {
+		return err
 	}
-	return os.Rename(from, to)
+	if fi.IsDir() {
+		err = os.Mkdir(to, 0o700)
+	} else {
+		var f *os.File
+		if f, err = os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+			err = f.Close()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	mine, err := os.Lstat(to)
+	if err == nil {
+		// os.Rename refuses any directory destination, the empty reservation included.
+		if err = syscall.Rename(from, to); err == nil {
+			return nil
+		}
+		err = &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	}
+	if cur, lerr := os.Lstat(to); lerr == nil && mine != nil && os.SameFile(mine, cur) {
+		_ = os.Remove(to) // our empty reservation; the error is the rename's
+	}
+	return err
 }
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load

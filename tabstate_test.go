@@ -334,7 +334,56 @@ func TestLinkThenRemove(t *testing.T) {
 			if err := os.Rename(moved, link); err != nil {
 				t.Fatal(err)
 			}
+			dirFrom, dirTo := filepath.Join(t.TempDir(), "d"), filepath.Join(t.TempDir(), "d")
+			if err := os.MkdirAll(filepath.Join(dirFrom, "kept"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := linkThenRemove(tc.link, dirFrom, dirTo); err != nil {
+				t.Fatalf("move a directory = %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(dirTo, "kept")); err != nil {
+				t.Errorf("the moved directory lost its entry (%v)", err)
+			}
 		})
+	}
+}
+
+// Without hard links, a name another process creates while the fallback runs keeps that
+// process's bytes: the move fails rather than replace them.
+func TestLinkThenRemove_competingCreator(t *testing.T) {
+	noLinks := func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	}
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "tabs.json"), filepath.Join(dir, "tabs.json.unreadable")
+	for i := range 1000 {
+		if err := os.WriteFile(from, []byte("bad boot"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		created := make(chan bool)
+		go func() {
+			f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err == nil {
+				_, err = f.WriteString("repair")
+				err = errors.Join(err, f.Close())
+			}
+			created <- err == nil
+		}()
+		moveErr := linkThenRemove(noLinks, from, to)
+		if <-created {
+			if got := mustReadFile(t, to); string(got) != "repair" {
+				t.Fatalf("round %d: the creator's copy holds %q after the move (%v)", i, got, moveErr)
+			}
+			if !errors.Is(moveErr, fs.ErrExist) {
+				t.Fatalf("round %d: move = %v, want fs.ErrExist", i, moveErr)
+			}
+		}
+		if err := os.Remove(to); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(from); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
 	}
 }
 
