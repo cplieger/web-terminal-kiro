@@ -247,8 +247,8 @@ const (
 	// recordUnknown: the store could not be listed, so the record may exist.
 	recordUnknown
 	// recordUnreadable: a session.json exists that kiro-cli cannot load either: not a regular
-	// file once links are followed, one this user cannot open, over maxRecordFileBytes, or
-	// not JSON naming an id.
+	// file once links are followed, one this user cannot open, over maxRecordFileBytes, not
+	// JSON naming an id, or below a linked hash directory.
 	recordUnreadable
 )
 
@@ -282,11 +282,12 @@ func (s *sessionTitleSync) titleRecord(ctx context.Context, kiroID string) []byt
 	return nil
 }
 
-// sessionRecord looks kiroID's record up the way kiro-cli loads it, links followed, and
-// returns the directory of the first session.json whose own "id" is kiroID. A file naming
-// another id is another conversation's and is passed over. When none matches, a candidate
-// that exists but cannot be loaded makes the answer recordUnreadable, with its directory:
-// kiro-cli 3.8.0 resumes a remote session under an id whose local record fails (tui.js Lgn).
+// sessionRecord looks kiroID's record up the way kiro-cli loads it, links below the hash
+// directory followed, and returns the directory of the first session.json whose own "id" is
+// kiroID. A file naming another id is another conversation's and is passed over. When none
+// matches, a candidate that exists but cannot be loaded makes the answer recordUnreadable,
+// with its directory: kiro-cli 3.8.0 resumes a remote session under an id whose local record
+// fails (tui.js Lgn).
 func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (dir string, state recordState) {
 	hashDirs, err := os.ReadDir(s.sessionsRoot)
 	if err != nil {
@@ -299,10 +300,17 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (di
 	}
 	state = recordMissing
 	for _, hd := range hashDirs {
+		candidate := filepath.Join(s.sessionsRoot, hd.Name(), kiroID)
+		if hd.Type()&fs.ModeSymlink != 0 {
+			if state == recordMissing && linkedHashHolds(candidate) {
+				slog.Debug("session title: session record below a linked hash directory", "kiro_session", kiroID)
+				state, dir = recordUnreadable, candidate
+			}
+			continue
+		}
 		if !hd.IsDir() {
 			continue
 		}
-		candidate := filepath.Join(s.sessionsRoot, hd.Name(), kiroID)
 		id, err := readRecordID(ctx, filepath.Join(candidate, "session.json"))
 		switch {
 		case err == nil && id == kiroID:
@@ -316,6 +324,14 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (di
 		}
 	}
 	return dir, state
+}
+
+// linkedHashHolds reports whether a conversation directory may exist at candidate, below a
+// linked hash directory. kiro-cli 3.8.0 refuses such a hash directory (tui.js rwt) and reports
+// its lookup incomplete, so the record cannot be loaded locally; a miss or ENOTDIR is its absent.
+func linkedHashHolds(candidate string) bool {
+	_, err := os.Lstat(candidate)
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }
 
 // errNoRecordID is a session.json that decodes but names no id.

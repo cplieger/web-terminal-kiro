@@ -201,6 +201,43 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
+	// linkHashDir moves hash0 out of the store and links it back under the name hashL.
+	linkHashDir := func(t *testing.T, home string) {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), "hash")
+		if err := os.Rename(filepath.Join(home, ".kiro", "sessions", "hash0"), target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(home, ".kiro", "sessions", "hashL")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a record under a symlinked hash directory defers its tab", func(t *testing.T) {
+		logs := capturedLog(t)
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		linkHashDir(t, home)
+		r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+		if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+			t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
+		}
+		if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+			t.Errorf("record-unreadable Warns = %d, want 1", n)
+		}
+	})
+
+	t.Run("a symlinked hash directory without the conversation is passed over", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeB, resumeB, "other")
+		linkHashDir(t, home)
+		plantRecord(t, home, resumeA, resumeA, "t")
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
+			t.Errorf("plan = %+v ok=%v built %q, want a resume of %s", spec, ok, built(spec), resumeA)
+		}
+	})
+
 	// kiro-cli 3.8.0 reads a record it cannot open as missing and resumes a remote session
 	// with the same id (tui.js Lgn), so such a record keeps its tab for a next start.
 	unreadable := []struct {
