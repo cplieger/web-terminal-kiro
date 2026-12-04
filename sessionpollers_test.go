@@ -28,7 +28,7 @@ func (*fakePollerSessions) ResetSessionAlias(terminal.SessionID) bool { return t
 
 // Each tick runs the title and workflow sweeps; run returns with its context.
 func TestSessionPollersRunEachTick(t *testing.T) {
-	p := newSessionPollers(t.TempDir())
+	p := newSessionPollers(t.TempDir(), nil)
 	synctest.Test(t, func(t *testing.T) {
 		mgr := &fakePollerSessions{sessions: []terminal.SessionInfo{{ID: "tab1"}}}
 		ctx, cancel := context.WithCancel(t.Context())

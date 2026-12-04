@@ -454,12 +454,12 @@ func run() error {
 	}
 	set, restoreOK := store.load(baseCtx)
 
-	pollers := newSessionPollers(envx.String("HOME"))
-
-	// True from boot until the restorer finished; holds session creation and the layout
-	// read meanwhile so no page adds a tab beside what the restore brings back.
+	// True from boot until the restorer finished; holds session creation, the layout read
+	// and the pollers' alias changes meanwhile so nothing claims what the restore brings back.
 	var restorePending atomic.Bool
 	restorePending.Store(restoreOK && len(set.Sessions) > 0)
+
+	pollers := newSessionPollers(envx.String("HOME"), restorePending.Load)
 
 	// The subsystem teardown, named once and deferred once, so a third subsystem is
 	// added in one place. Every return below runs it.

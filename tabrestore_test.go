@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -383,14 +384,14 @@ func argvIgnoringCmd() func() []string {
 func TestTabRestorer_restoresTheRecord(t *testing.T) {
 	home := t.TempDir()
 	plantRecord(t, home, resumeA, resumeA, "fix the build")
-	pollers := newSessionPollers(home)
+	var pending atomic.Bool
+	pending.Store(true)
+	pollers := newSessionPollers(home, pending.Load)
 	deps := newTestDeps(true)
 	deps.cmd = argvIgnoringCmd()
 	build := newSessionBuilder(deps)
 	mgr := terminal.NewSessionManager(build(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
-	var pending atomic.Bool
-	pending.Store(true)
 	r := newTabRestorer(pollers.titles, "/work", new(entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), build, &pending)
 
 	r.run(t.Context(), mgr, func() bool { return true })
@@ -409,6 +410,58 @@ func TestTabRestorer_restoresTheRecord(t *testing.T) {
 	saved := mgr.CaptureSessionSet(nil).Sessions
 	if len(saved) != 1 || saved[0].ProgramResume == nil || !slices.Equal(saved[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
 		t.Errorf("captured %+v, want the restored record saved again", saved)
+	}
+}
+
+// planHook is a sessionRestorer that runs before(i) ahead of each entry's plan.
+type planHook struct {
+	mgr    *terminal.SessionManager
+	before func(i int)
+}
+
+func (h planHook) RestoreSessionSet(ctx context.Context, set *terminal.SessionSet, plan terminal.RestorePlan) (terminal.RestoreResult, error) {
+	return h.mgr.RestoreSessionSet(ctx, set, func(ctx context.Context, i int, e terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
+		h.before(i)
+		return plan(ctx, i, e)
+	})
+}
+
+// A poll between the restore's insertions leaves the bookmarked address with the tab the
+// restore elected for it: the local conversation inserted first never takes the id its
+// same-id cloud twin is restored under.
+func TestTabRestorer_pollDuringRestoreKeepsTheElectedAlias(t *testing.T) {
+	home := t.TempDir()
+	plantRecord(t, home, resumeA, resumeA, "local chat")
+	var pending atomic.Bool
+	pending.Store(true)
+	pollers := newSessionPollers(home, pending.Load)
+	deps := newTestDeps(true)
+	deps.cmd = argvIgnoringCmd()
+	build := newSessionBuilder(deps)
+	mgr := terminal.NewSessionManager(build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	set := entrySet(
+		terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
+		terminal.SessionSetEntry{Alias: resumeA, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+	)
+	r := newTabRestorer(pollers.titles, "/work", &set, build, &pending)
+
+	r.run(t.Context(), planHook{mgr: mgr, before: func(i int) {
+		if i == 1 {
+			pollers.pass(t.Context(), mgr)
+		}
+	}}, func() bool { return true })
+	pollers.pass(t.Context(), mgr)
+
+	list := mgr.List()
+	if len(list) != 2 {
+		t.Fatalf("restored %d tabs, want 2", len(list))
+	}
+	for _, s := range list {
+		conv, _ := kiroConversation(s.ProgramResume)
+		if conv.cloud != (s.Alias == resumeA) {
+			t.Errorf("tab holding %+v has alias %q; want %s on the cloud tab only", conv, s.Alias, resumeA)
+		}
 	}
 }
 

@@ -71,6 +71,10 @@ type sessionTitleSync struct {
 	// with no usable title yet is in mapped and absent from pushed. A cloud conversation is
 	// left out: its workflow runs are not in the local store, and a local one may share its id.
 	mapped atomic.Pointer[map[terminal.SessionID]string]
+	// restoring, when set, holds every alias change while it reports true: the restorer
+	// elects which tab takes each id, and a tab inserted before its same-id twin would
+	// otherwise take the twin's bookmarked address.
+	restoring func() bool
 	// sessionsRoot is $HOME/.kiro/sessions; titleRecord and sessionRecord scan its hash level.
 	sessionsRoot string
 }
@@ -177,6 +181,9 @@ func (s *sessionTitleSync) clearTitle(mgr sessionNamer, tabID terminal.SessionID
 // not already that. A refused alias is retried while the tab stays live and mapped, so a
 // second tab on one session takes the name once the holder closes.
 func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID, alias, kiroID string) {
+	if s.aliasesHeld() {
+		return
+	}
 	if alias == kiroID {
 		delete(s.aliasRefused, tabID)
 		return
@@ -200,10 +207,14 @@ func (s *sessionTitleSync) releaseAlias(mgr sessionNamer, tabID terminal.Session
 	if holds == "" {
 		delete(s.aliasRefused, tabID)
 	}
-	if alias == holds || !validKiroCloudID(alias) {
+	if alias == holds || !validKiroCloudID(alias) || s.aliasesHeld() {
 		return false
 	}
 	return mgr.ResetSessionAlias(tabID)
+}
+
+func (s *sessionTitleSync) aliasesHeld() bool {
+	return s.restoring != nil && s.restoring()
 }
 
 // prune forgets every tab that is not live.

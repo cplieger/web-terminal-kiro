@@ -98,7 +98,7 @@ func bootWith(t *testing.T, configDir, home, argvDir string, prepare func(*tabSt
 		}
 		return write(ctx, path, data)
 	}
-	f.pollers = newSessionPollers(home)
+	f.pollers = newSessionPollers(home, f.pending.Load)
 	f.pending.Store(f.restore && len(f.set.Sessions) > 0)
 	deps := newTestDeps(true)
 	deps.restoring = f.pending.Load
