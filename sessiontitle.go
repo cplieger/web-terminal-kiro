@@ -328,16 +328,17 @@ func readRecordID(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var rec struct {
-		ID string `json:"id"`
-	}
+	// kiro-cli reads the exact "id" property (JSON.parse, last duplicate wins); a struct
+	// decode would also take "ID" or "Id".
+	var rec map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return "", err
 	}
-	if rec.ID == "" {
+	var id string
+	if json.Unmarshal(rec["id"], &id) != nil || id == "" {
 		return "", errNoRecordID
 	}
-	return rec.ID, nil
+	return id, nil
 }
 
 // titleFromRecord extracts the title from one session.json, "" when it has none usable.

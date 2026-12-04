@@ -1,8 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,38 +20,104 @@ import (
 )
 
 // fakeKiroCLI is a kiro-cli whose chat resolves --resume-id as 3.8.0 does (tui.js Lgn): the
-// local record first, when it names the id, then the session list, switching to cloud mode when the id is a
-// remote session there. It prints what it opened, then waits.
+// local record first, when it names the id, then the session list, switching to cloud mode
+// when the id is a remote session there. It prints what it opened, then echoes its input.
+// It is this test binary, run through TestMain.
 func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	list := filepath.Join(dir, "remote")
 	if err := os.WriteFile(list, []byte(joinLines(remote)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cli := filepath.Join(dir, "kiro-cli")
-	script := `#!/bin/sh
-case "$1" in whoami) exit 0 ;; esac
-shift
-id= cloud=0
-while [ $# -gt 0 ]; do
-	case $1 in --resume-id) id=$2; shift ;; --cloud) cloud=1 ;; --) break ;; esac
-	shift
-done
-if [ -z "$id" ]; then echo '[fresh]'; exec cat; fi
-if [ $cloud = 0 ]; then
-	for f in '` + home + `'/.kiro/sessions/*/"$id"/session.json; do
-		if [ -f "$f" ] && [ -r "$f" ] && grep -q "\"id\":\"$id\"" "$f"; then echo "[local:$id]"; exec cat; fi
-	done
-fi
-if grep -qx "$id" '` + list + `'; then echo "[cloud:$id]"; exec cat; fi
-echo '[not found]'
-exec cat
-`
+	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "='" + home + "' " + fakeKiroCLIListKey + "='" + list + "' '" + exe + "' \"$@\"\n"
 	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}
 	return cli
+}
+
+const (
+	fakeKiroCLIHomeKey = "WTK_TEST_FAKE_KIRO_CLI_HOME"
+	fakeKiroCLIListKey = "WTK_TEST_FAKE_KIRO_CLI_LIST"
+)
+
+// runFakeKiroCLI is fakeKiroCLI's body: args are kiro-cli's, after the program name.
+func runFakeKiroCLI(home, list string, args []string) int {
+	if len(args) > 0 && args[0] == "whoami" {
+		return 0
+	}
+	id, cloud := "", false
+	for i := 1; i < len(args) && args[i] != "--"; i++ {
+		switch args[i] {
+		case "--resume-id":
+			if i+1 < len(args) {
+				i++
+				id = args[i]
+			}
+		case "--cloud":
+			cloud = true
+		}
+	}
+	fmt.Println(fakeKiroCLIOpens(home, list, id, cloud))
+	_, _ = io.Copy(os.Stdout, os.Stdin)
+	return 0
+}
+
+func fakeKiroCLIOpens(home, list, id string, cloud bool) string {
+	if id == "" {
+		return "[fresh]"
+	}
+	if !cloud {
+		records, _ := filepath.Glob(filepath.Join(home, ".kiro", "sessions", "*", id, "session.json"))
+		for _, path := range records {
+			if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+				continue
+			}
+			if raw, err := os.ReadFile(path); err == nil && jsRecordID(raw) == id { // #nosec G304 -- a planted test record
+				return "[local:" + id + "]"
+			}
+		}
+	}
+	if raw, err := os.ReadFile(list); err == nil && slices.Contains(strings.Split(string(raw), "\n"), id) { // #nosec G304 -- the test's own list
+		return "[cloud:" + id + "]"
+	}
+	return "[not found]"
+}
+
+// jsRecordID is JSON.parse(raw).id when that is a string, "" otherwise. It walks tokens
+// rather than sharing readRecordID's decode, so the two can disagree.
+func jsRecordID(raw []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return ""
+	}
+	id := ""
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return ""
+		}
+		if key == "id" {
+			id, _ = v.(string)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return ""
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return ""
+	}
+	return id
 }
 
 func joinLines(lines []string) string {
@@ -435,4 +507,46 @@ func TestTabRestorer_inheritedResumeRecord(t *testing.T) {
 		}
 		awaitHandlerText(t, h, "[<>|")
 	})
+}
+
+// TestReadRecordID_kiroCLIProperty: the server pairs a tab with a record only when kiro-cli
+// would read the same id from it, its exact top-level "id" string (JSON.parse, last
+// duplicate wins), and the fake kiro-cli other tests launch agrees.
+func TestReadRecordID_kiroCLIProperty(t *testing.T) {
+	cases := []struct {
+		name, body, want string
+	}{
+		{"exact", `{"id":"` + resumeA + `","title":"t"}`, resumeA},
+		{"formatted", "{\n  \"id\" : \"" + resumeA + "\"\n}", resumeA},
+		{"last duplicate wins", `{"id":"other","id":"` + resumeA + `"}`, resumeA},
+		{"uppercase", `{"ID":"` + resumeA + `"}`, ""},
+		{"another case after the id", `{"id":"other","Id":"` + resumeA + `"}`, "other"},
+		{"nested", `{"meta":{"id":"` + resumeA + `"}}`, ""},
+		{"truncated", `{"id":"` + resumeA + `","title":"t`, ""},
+		{"trailing data", `{"id":"` + resumeA + `"} {}`, ""},
+		{"not a string", `{"id":7}`, ""},
+		{"null", `{"id":null}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			path := filepath.Join(dir, "session.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			id, err := readRecordID(t.Context(), path)
+			if id != tc.want || (tc.want == "") != (err != nil) {
+				t.Errorf("readRecordID = %q, %v; want %q", id, err, tc.want)
+			}
+			out, err := exec.CommandContext(t.Context(), fakeKiroCLI(t, home), "chat", "--resume-id", resumeA).Output()
+			want := "[not found]"
+			if tc.want == resumeA {
+				want = "[local:" + resumeA + "]"
+			}
+			if got := strings.TrimSpace(string(out)); err != nil || got != want {
+				t.Errorf("fake kiro-cli printed %q (%v); want %q", got, err, want)
+			}
+		})
+	}
 }
