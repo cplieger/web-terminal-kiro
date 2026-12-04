@@ -313,6 +313,27 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
+	// The engine hands plan a record before its Expires; the store scan in elect can outlast
+	// what was left of it.
+	t.Run("an owner whose record ends during the scan yields to a live duplicate", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		ending := localRecord(resumeA)
+		ending.Expires = time.Now().Add(50 * time.Millisecond)
+		r, built := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: ending},
+			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: localRecord(resumeA)},
+		))
+		r.elect(t.Context())
+		time.Sleep(time.Until(ending.Expires) + 10*time.Millisecond)
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != "" || spec.Alias != "" {
+			t.Errorf("plan(0) = %+v ok=%v built %q, want a fresh chat with a minted alias", spec, ok, built(spec))
+		}
+		if spec, ok := planOne(t, r, 1); !ok || built(spec) != resumeA || spec.Alias != resumeA {
+			t.Errorf("plan(1) = %+v ok=%v, want the live duplicate resumed under the id", spec, ok)
+		}
+	})
+
 	t.Run("a local and a cloud conversation with one id both resume", func(t *testing.T) {
 		home := t.TempDir()
 		plantRecord(t, home, resumeA, resumeA, "t")

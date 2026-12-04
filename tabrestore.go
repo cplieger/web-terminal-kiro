@@ -222,6 +222,12 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	if r.verdict == nil {
 		r.elect(ctx)
 	}
+	// The engine checked Expires before this call; elect's store scan can outlast what was
+	// left, and a claim on an ended record would take the conversation from a live duplicate.
+	if end := e.ProgramResume.Expires; !end.IsZero() && time.Now().After(end) {
+		slog.Info("tab restore: stored record ended during the restore; restored with a fresh chat", "index", i)
+		return fresh, true
+	}
 	switch r.verdict[i] {
 	case verdictFresh:
 		return fresh, true
