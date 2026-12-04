@@ -253,7 +253,8 @@ const (
 )
 
 // titleRecord returns the first of kiroID's session.json files this server reads as a
-// regular, non-symlink file within maxRecordFileBytes, nil when there is none.
+// regular, non-symlink file within maxRecordFileBytes whose own "id" is kiroID, nil when
+// there is none: a file naming another id is another conversation's.
 func (s *sessionTitleSync) titleRecord(ctx context.Context, kiroID string) []byte {
 	hashDirs, err := os.ReadDir(s.sessionsRoot)
 	if err != nil {
@@ -267,10 +268,14 @@ func (s *sessionTitleSync) titleRecord(ctx context.Context, kiroID string) []byt
 			continue
 		}
 		raw, err := readSmallFile(ctx, filepath.Join(s.sessionsRoot, hd.Name(), kiroID, "session.json"), maxRecordFileBytes)
+		var id string
 		if err == nil {
-			return raw
+			id, err = recordID(raw)
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		switch {
+		case err == nil && id == kiroID:
+			return raw
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			slog.Debug("session title: session.json unreadable", "kiro_session", kiroID, "error", err)
 		}
 	}
@@ -339,6 +344,11 @@ func readRecordID(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return recordID(raw)
+}
+
+// recordID decodes the "id" of one session.json.
+func recordID(raw []byte) (string, error) {
 	// kiro-cli reads the exact "id" property (JSON.parse, last duplicate wins); a struct
 	// decode would also take "ID" or "Id".
 	var rec map[string]json.RawMessage
