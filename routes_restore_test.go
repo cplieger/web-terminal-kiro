@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,13 +13,13 @@ import (
 )
 
 // awaitHandlerText polls h's screen until it holds want, failing t after 20 s.
-func awaitHandlerText(t *testing.T, h *terminal.Handler, want string) string {
+func awaitHandlerText(t *testing.T, h *terminal.Handler, want string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		snap, ok := h.Text(0)
 		if ok && strings.Contains(snap.Text, want) {
-			return snap.Text
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("session screen never showed %q; it shows %q", want, snap.Text)
@@ -55,8 +56,52 @@ func TestValidKiroResumeID(t *testing.T) {
 	}
 }
 
+// restoredFrom is the restorer's decision for rec, which must name a conversation.
+func restoredFrom(t *testing.T, rec terminal.ProgramResume) *restoredTab {
+	t.Helper()
+	conv, ok := kiroConversation(&rec)
+	if !ok {
+		t.Fatalf("record %q names no kiro-cli conversation", rec.Argv)
+	}
+	return &restoredTab{rec: rec, conv: &conv}
+}
+
+// TestSessionBuilder_savedSourceDecides pins that the saved record picks the conversation
+// source and id: a configured flag that picks another is dropped, the rest kept.
+func TestSessionBuilder_savedSourceDecides(t *testing.T) {
+	const id = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
+	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	cases := []struct {
+		name string
+		chat []string
+		rec  []string
+		want string
+	}{
+		{"local record, configured cloud", []string{"--cloud", "--effort", "high"}, kiroLocalArgv(id), "[<--effort><high><--agent-engine=v3><--resume-id><" + id + ">|"},
+		{"cloud record, configured cloud", []string{"--tui", "--cloud"}, kiroCloudArgv(id), "[<--tui><--agent-engine=v3><--cloud><--resume-id><" + id + ">|"},
+		{
+			"configured conversation pickers",
+			[]string{"--resume", "-r", "--resume-picker", "--sessions", "--resume-id", "sess_other", "--resume-id=sess_other", "--tui"},
+			kiroLocalArgv(id),
+			"[<--tui><--agent-engine=v3><--resume-id><" + id + ">|",
+		},
+		{"input after the end of options", []string{"--tui", "--", "--cloud"}, kiroLocalArgv(id), "[<--tui><--agent-engine=v3><--resume-id><" + id + "><--><--cloud>|"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := newTestDeps(true)
+			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
+			h := newSessionBuilder(deps)(restoredFrom(t, terminal.ProgramResume{Argv: tc.rec}))("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatalf("StartEager: %v", err)
+			}
+			awaitHandlerText(t, h, tc.want)
+		})
+	}
+}
+
 func TestSessionBuilder_resumeArgv(t *testing.T) {
-	logs := capturedLog(t)
 	// The shape sessionCommand returns: four fixed items plus one chat arg, so len 5
 	// and cap 8, with spare capacity an append would write into across tabs.
 	argv := append([]string{"/bin/sh", "-c", `printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}, "--tui")
@@ -69,37 +114,18 @@ func TestSessionBuilder_resumeArgv(t *testing.T) {
 
 	const idA = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 	const idB = "sess_47400F57-1C2D-4E5F-8A9B-00000000000B"
-	hA := build(idA)("tab-a")
-	hB := build(idB)("tab-b")
+	hA := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroLocalArgv(idA), Cwd: "/work"}))("tab-a")
+	hB := build(restoredFrom(t, terminal.ProgramResume{Argv: kiroCloudArgv(idB)}))("tab-b")
 	for _, h := range []*terminal.Handler{hA, hB} {
 		t.Cleanup(func() { shutdownHandler(t, h) })
 		if err := h.StartEager(); err != nil {
 			t.Fatalf("StartEager: %v", err)
 		}
 	}
-	awaitHandlerText(t, hA, "<--tui><--resume-id><"+idA+">|")
-	awaitHandlerText(t, hB, "<--tui><--resume-id><"+idB+">|")
-
-	const refusal = "session: refusing a malformed resume id; starting a fresh chat"
-	for _, bad := range []string{
-		"sess_-",
-		"sess_" + strings.Repeat("a", 60),
-		"sess_47400f57-1c2d-4e5f-8a9b0-123456789ab",
-	} {
-		t.Run(bad[:min(len(bad), 20)], func(t *testing.T) {
-			before := strings.Count(logs.String(), refusal)
-			h := build(bad)("tab-bad")
-			t.Cleanup(func() { shutdownHandler(t, h) })
-			if err := h.StartEager(); err != nil {
-				t.Fatalf("StartEager: %v", err)
-			}
-			if got := awaitHandlerText(t, h, "<--tui>|"); strings.Contains(got, "--resume-id") {
-				t.Errorf("argv for %q carries --resume-id: %q", bad, got)
-			}
-			if n := strings.Count(logs.String(), refusal) - before; n != 1 {
-				t.Errorf("refusal Warns for %q = %d, want 1", bad, n)
-			}
-		})
+	awaitHandlerText(t, hA, "<--tui><--agent-engine=v3><--resume-id><"+idA+">|")
+	awaitHandlerText(t, hB, "<--tui><--agent-engine=v3><--cloud><--resume-id><"+idB+">|")
+	if rec, ok := hA.ProgramResume(); !ok || !slices.Equal(rec.Argv, kiroLocalArgv(idA)) {
+		t.Errorf("restored handler holds %+v ok=%v, want the record it was built from", rec, ok)
 	}
 }
 
@@ -115,7 +141,7 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 		return true, ""
 	}
 	mux := http.NewServeMux()
-	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(""))
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
 	serve := func(method, path string) *httptest.ResponseRecorder {
@@ -184,4 +210,74 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 			t.Errorf("POST after the restore = %d %s, want 201", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+// TestTabRestorer_launchCommand pins that the restore, not the configured chat flags,
+// decides what a restored tab's kiro-cli opens: a fresh chat drops every configured
+// conversation, and a resume also takes the saved source and agent engine. Options are
+// read by arity, so a short group loses only its -r and a value is never read as a flag.
+func TestTabRestorer_launchCommand(t *testing.T) {
+	const id = "sess_47400f57-1c2d-4e5f-8a9b-00000000000c"
+	fixed := []string{"/bin/sh", "-c", `printf '['; printf '<%s>' "$@"; printf '|\n'; exec cat`, "sh"}
+	workDir := t.TempDir()
+	local := func(t *testing.T, home string) *terminal.ProgramResume {
+		plantRecord(t, home, id, id, "t")
+		return &terminal.ProgramResume{Argv: kiroLocalArgv(id), Cwd: workDir}
+	}
+	cloud := func(*testing.T, string) *terminal.ProgramResume {
+		return &terminal.ProgramResume{Argv: kiroCloudArgv(id)}
+	}
+	cleared := func(*testing.T, string) *terminal.ProgramResume { return nil }
+	cases := []struct {
+		rec  func(*testing.T, string) *terminal.ProgramResume
+		name string
+		chat []string
+		want string
+	}{
+		{
+			cleared, "a cleared tab drops a configured conversation",
+			[]string{"--resume-id", "sess_other", "--resume-id=sess_other", "--effort", "high"},
+			"[<--effort><high>|",
+		},
+		{
+			cleared, "a cleared tab keeps a configured source and engine",
+			[]string{"-ra", "--resume", "--resume-picker", "--sessions", "--cloud", "--repo", "r", "--v2"},
+			"[<-a><--cloud><--repo><r><--v2>|",
+		},
+		{
+			cloud, "a resume keeps the saved engine",
+			[]string{"--v2", "--v3", "--legacy-ui", "--classic", "--agent-engine", "v2", "--agent-engine=v2", "--effort", "high"},
+			"[<--effort><high><--agent-engine=v3><--cloud><--resume-id><" + id + ">|",
+		},
+		{
+			local, "a local resume drops a configured cloud repository",
+			[]string{"--cloud", "--repo", "r", "--repo=r", "--tui"},
+			"[<--tui><--agent-engine=v3><--resume-id><" + id + ">|",
+		},
+		{
+			cloud, "short options are read by arity",
+			[]string{"-ra", "-vrv", "-fr", "-w", "never", "-r", "-d", "-r", "--", "-r", "--cloud"},
+			"[<-a><-vv><-w><never><--agent-engine=v3><--cloud><--resume-id><" + id + "><--><-r><--cloud>|",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			deps := newTestDeps(true)
+			deps.cmd = func() []string { return slices.Concat(fixed, tc.chat) }
+			set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: tc.rec(t, home)})
+			var pending atomic.Bool
+			r := newTabRestorer(newSessionTitleSync(home), workDir, &set, newSessionBuilder(deps), &pending)
+			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+			if !ok {
+				t.Fatal("plan restored no tab")
+			}
+			h := spec.Build("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatalf("StartEager: %v", err)
+			}
+			awaitHandlerText(t, h, tc.want)
+		})
+	}
 }

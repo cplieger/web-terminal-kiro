@@ -20,7 +20,7 @@ func TestBuildHandlerGzipsJSON(t *testing.T) {
 	type listing struct {
 		Names []string `json:"names"`
 	}
-	payload := listing{Names: strings.Fields(strings.Repeat("session-title ", 200))}
+	payload := listing{Names: strings.Fields(strings.Repeat("tab-name ", 200))}
 	want, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)

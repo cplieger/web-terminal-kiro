@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
 type fakeSandboxResult struct {
@@ -482,12 +481,9 @@ func TestSandboxRuntime_sessionEnv(t *testing.T) {
 		}
 	})
 	t.Run("the tab overlay carries the shim directory first", func(t *testing.T) {
-		d := &routeDeps{
-			sessionEnv:      available.sessionEnv(func() []string { return []string{"PATH=/v:/usr/bin"} }),
-			sessionTitleEnv: func(id terminal.SessionID) []string { return []string{"WT_TITLE_HANDLE=" + string(id)} },
-		}
-		got := d.childEnv("tab1")
-		want := []string{"PATH=" + sandboxBinDir + ":/v:/usr/bin", "WT_TITLE_HANDLE=tab1", noAutoUpdateVar + "=1"}
+		d := &routeDeps{sessionEnv: available.sessionEnv(func() []string { return []string{"PATH=/v:/usr/bin"} })}
+		got := d.childEnv()
+		want := []string{"PATH=" + sandboxBinDir + ":/v:/usr/bin", noAutoUpdateVar + "=1", noSoundVar + "=1"}
 		if !slices.Equal(got, want) {
 			t.Errorf("childEnv = %q, want %q", got, want)
 		}

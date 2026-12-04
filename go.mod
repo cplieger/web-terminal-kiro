@@ -15,6 +15,7 @@ require (
 	github.com/cplieger/go/textsafe v1.1.0
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.27
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.15
+	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -31,7 +32,6 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 )
 
 tool github.com/cplieger/toolbelt/v3/cmd/toolcatalog

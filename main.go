@@ -182,23 +182,43 @@ func parseTrustedInstallUIDs() []int {
 // sessionCommand builds the per-session PTY command: `kiro-cli chat` behind a sign-in
 // guard that runs `kiro-cli login --use-device-flow` in the terminal first when `whoami`
 // exits non-zero. The device flow is the only sign-in that works here: kiro-cli's
-// default flow opens a browser on THIS host, a headless container.
-//
-// The script never interpolates cliPath or chatArgs — cliPath is $0 and chatArgs ride
-// the positional params — so shell metacharacters cannot inject into it. Called once per
-// SESSION, because cliPath is the manager's ACTIVE version directory.
+// default flow opens a browser on THIS host, a headless container. Only the final chat
+// keeps the tab's OSC7577_TOKEN. The script never interpolates cliPath or chatArgs
+// ($0 and the positional params), so shell metacharacters cannot inject into it. Called
+// once per SESSION, because cliPath is the manager's ACTIVE version directory.
 func sessionCommand(cliPath string, chatArgs ...string) []string {
 	const script = `if ! command -v "$0" >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not installed or not on PATH. The first-boot install may have failed. Check the container logs and /healthz.'
 exit 1
 fi
-if ! "$0" whoami >/dev/null 2>&1; then
+if ! (unset OSC7577_TOKEN; exec "$0" whoami) >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not signed in. Starting the device-flow sign-in.' 'Tap or click the URL it prints. Confirm the code there. The chat starts here on its own.' ''
-"$0" login --use-device-flow || exit 1
+(unset OSC7577_TOKEN; exec "$0" login --use-device-flow) || exit 1
 fi
+if [ -n "${WT_RESUME_RECORD-}" ] && { [ ! -f "$WT_RESUME_RECORD" ] || [ ! -r "$WT_RESUME_RECORD" ]; }; then
+printf '%s\n' 'The saved conversation is gone. Starting a new chat.'
+skip='' opts=1
+for a do
+shift
+if [ -n "$skip" ]; then skip=''; continue; fi
+if [ "$a" = -- ]; then opts=''; fi
+if [ -n "$opts" ] && [ "$a" = --resume-id ]; then skip=1; continue; fi
+set -- "$@" "$a"
+done
+fi
+unset WT_RESUME_RECORD
 exec "$0" chat "$@"`
 	return append([]string{"/bin/sh", "-c", script, cliPath}, chatArgs...)
 }
+
+// chatArgsAt is the index of the first chat arg in a sessionCommand argv.
+const chatArgsAt = 4
+
+// resumeRecordKey names the local record a restored tab resumes. sessionCommand drops the
+// tab's --resume-id when the record is not a readable file at launch: kiro-cli 3.8.0
+// resumes a remote session under an id it cannot read locally (tui.js Lgn), and no option
+// forbids that.
+const resumeRecordKey = "WT_RESUME_RECORD"
 
 // loopbackHint renders the address an in-container caller uses to reach this
 // server, for the loopback surfaces' refusal messages. Derived from LISTEN_ADDR so a
@@ -334,6 +354,7 @@ func checkWorkDir(workDir string) error {
 // lifecycle. Keeping the body here rather than in main is what lets the deferred
 // teardown run on every failure path.
 func run() error {
+	stripInheritedResumeToken()
 	setupLogging()
 
 	// Every long-lived goroutine in run() exits on this context; the pre-drain hook
@@ -429,8 +450,7 @@ func run() error {
 	}
 	set, restoreOK := store.load(baseCtx)
 
-	// sessionPollers owns the state-directory verdict: refused means inject nothing, sweep nothing.
-	pollers := newSessionPollers(titleStateRoot, envx.String("HOME"), store)
+	pollers := newSessionPollers(envx.String("HOME"))
 
 	// True from boot until the restorer finished; holds session creation and the layout
 	// read meanwhile so no page adds a tab beside what the restore brings back.
@@ -462,14 +482,18 @@ func run() error {
 			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
 	}
 
+	var pendingSet *terminal.SessionSet
+	if restorePending.Load() {
+		pendingSet = &set
+	}
 	deps := &routeDeps{
 		static:          staticSrv,
 		listenHint:      loopbackHint(addr),
 		cmd:             kiro.cmd,
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,
-		sessionTitleEnv: pollers.sessionEnv,
 		sessionActivity: pollers.workflows.sessionActivity,
+		managerOptions:  store.managerOptions(pendingSet),
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
@@ -485,7 +509,7 @@ func run() error {
 		sandbox:         sandbox.state,
 	}
 	build := newSessionBuilder(deps)
-	mgr := registerRoutes(mux, deps, build(""))
+	mgr := registerRoutes(mux, deps, build(nil))
 	shutdownSessions := newSessionShutdown(cancelBase, mgr)
 
 	ln, err := httpserver.Listen(context.Background(), httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})
@@ -508,9 +532,7 @@ func run() error {
 	go pollers.run(baseCtx, mgr)
 	var restorer *tabRestorer
 	if restorePending.Load() {
-		restorer = newTabRestorer(pollers.titles, &set, build, &restorePending)
-	} else {
-		store.arm()
+		restorer = newTabRestorer(pollers.titles, workDir, &set, build, &restorePending)
 	}
 	// The sweep goes first: a restored tab resuming onto a stale lock would refuse to open.
 	go func() {
@@ -519,7 +541,7 @@ func run() error {
 			restorer.run(baseCtx, mgr, func() bool {
 				kiroOK, _ := kiro.ready()
 				return kiroOK && !tools.syncing()
-			}, store)
+			})
 		}
 	}()
 
@@ -760,13 +782,17 @@ const (
 	// app.disableAutoupdates, the updater replaces the executable the process ran from when it
 	// exits, a pinned version directory included.
 	noAutoUpdateVar = "KIRO_NO_AUTO_UPDATE"
+	// noSoundVar stops kiro-cli 3.6.0+ from spawning a sound player (paplay, pw-play, aplay,
+	// ffplay) per notification on the server, which has no audio device and no listener. kiro-cli
+	// skips sound the same way in an SSH session (tui.js 3.8.0 `E3o`).
+	noSoundVar = "KIRO_DISABLE_SOUND"
 )
 
-// kiroSpawnEnv is env with kiro-cli's self-updater turned off as its last entry, which wins over
-// an earlier value because os/exec keeps a key's last one. Every kiro-cli process this server
-// starts takes its environment overlay from here. env is not modified.
+// kiroSpawnEnv is env with kiro-cli's self-updater and notification sound turned off as its last
+// entries, which win over an earlier value because os/exec keeps a key's last one. Every kiro-cli
+// process this server starts takes its environment overlay from here. env is not modified.
 func kiroSpawnEnv(env []string) []string {
-	return append(slices.Clip(env), noAutoUpdateVar+"=1")
+	return append(slices.Clip(env), noAutoUpdateVar+"=1", noSoundVar+"=1")
 }
 
 // kiroInstallConfig is this app's install of the kiro-cli release: the profile, the
@@ -1617,4 +1643,14 @@ func startContainment() *terminal.Containment {
 		return nil
 	}
 	return c
+}
+
+// programResumeTokenEnv is the variable the engine sets in each tab for OSC 7577 reports.
+const programResumeTokenEnv = "OSC7577_TOKEN" // #nosec G101 -- a variable name, not a credential
+
+// stripInheritedResumeToken drops the token of the terminal this server was started in, so
+// no helper it starts (a probe, an install, a tool) inherits it. The engine mints each tab's
+// own.
+func stripInheritedResumeToken() {
+	_ = os.Unsetenv(programResumeTokenEnv) // fails only on an invalid name
 }

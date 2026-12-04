@@ -595,11 +595,6 @@ COPY bundled-tools.json /app/bundled-tools.json
 COPY kiro-cli-defaults.json /etc/kiro-cli/default-settings.json
 ENV KIRO_DEFAULT_SETTINGS=/etc/kiro-cli/default-settings.json
 COPY --chmod=755 entrypoint.sh /opt/web-terminal-kiro/entrypoint.sh
-# The kiro-cli hook that reports which kiro session a tab is running. Executed by
-# kiro-cli (not by this image's entrypoint), which is why it ships as its own
-# executable rather than a function in entrypoint.sh; entrypoint.sh only seeds the
-# hook CONFIG that points at this path. See sessiontitle.go.
-COPY --chmod=755 hooks/session-title.sh /opt/web-terminal-kiro/hooks/session-title.sh
 # With KIRO_CLI_SANDBOX on, a tab's PATH leads with one of these two, so the
 # bwrap kiro-cli resolves is the checked shim or one that refuses (sandbox.go).
 COPY --chmod=755 sandbox/bwrap.sh /opt/web-terminal-kiro/sandbox/bin/bwrap

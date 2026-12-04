@@ -1,12 +1,16 @@
 #!/bin/bash
 # Prepares persistent user/tool state, hardens paths the server executes from,
-# seeds the Kiro theme and session-title hook, prepares per-session containment,
+# seeds the Kiro theme, prepares per-session containment,
 # exports the Renovate-pinned kiro-cli version and digests, and execs the server.
 # Does NOT install kiro-cli: the server does (toolbelt's pin, main.go) after the
 # listener binds, so a slow first-boot download answers 503. It is fetched at
 # runtime because the image does not redistribute proprietary AWS Content.
 
 set -u
+
+# The token of a terminal this container was started from is not ours to pass on: no
+# helper below, and not the server, may inherit it. The engine mints each tab's own.
+unset OSC7577_TOKEN
 
 # Must NOT resolve this script's own commands through /config/tools/bin: it
 # leads PATH and lives on the persistent mount, so a planted binary there would
@@ -21,10 +25,6 @@ export WT_SESSION_PATH="$SESSION_PATH"
 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 TOOLS="/config/tools"
-
-# Derived from this script's own location (Dockerfile COPY destination),
-# rather than a literal, so the two cannot drift apart.
-SESSION_TITLE_HOOK="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/hooks/session-title.sh"
 
 # Log a fatal boot error, then throttle the restart:unless-stopped crash loop
 # before failing. $2 carries any extra structured fields, already formatted.
@@ -710,38 +710,6 @@ else
     || ! mv "$theme_tmp" "$theme_file"; then
     [ -z "${theme_tmp:-}" ] || rm -f "$theme_tmp"
     printf 'level=warn msg="failed to write kiro-cli theme file; diff colors may be unreadable" file="%s" component=entrypoint\n' "$theme_file" >&2
-  fi
-fi
-
-# Seeds the kiro-cli hook that reports which kiro sessions run in each tab,
-# the report half of the tab-title feature (sessiontitle.go decides). The
-# server injects WT_TITLE_HANDLE + WT_TITLE_STATE_DIR into each PTY session,
-# and this hook (a descendant, handed kiro's own session_id on stdin) reports
-# the pair where the server reads it. Without it a tab falls back to the
-# engine's automatic cwd/process name ladder.
-#
-# Rewritten on EVERY boot rather than created-if-missing, so an image upgrade
-# updates the hook and a deleted/edited file self-heals. Global hooks
-# (~/.kiro/hooks) load in every workspace regardless of start directory.
-#
-# Symlink handling follows the theme block above for the same reason: a
-# symlink here is fatal, a failed mkdir stays a warn.
-hooks_dir="$HOME/.kiro/hooks"
-hooks_file="$hooks_dir/web-terminal-session-title.json"
-hooks_tmp=''
-if [ -L "$hooks_dir" ]; then
-  fatal 'refusing to write kiro-cli hooks through a symlinked hooks directory; its target may be outside the /config mount' "dir=\"$hooks_dir\""
-fi
-if ! mkdir -p "$hooks_dir"; then
-  printf 'level=warn msg="failed to create kiro-cli hooks directory; tab titles fall back to the automatic name ladder" dir="%s" component=entrypoint\n' "$hooks_dir" >&2
-else
-  harden_config_dir "$hooks_dir"
-  if ! hooks_tmp=$(mktemp "${hooks_file}.XXXXXX") \
-    || ! printf '{"version":"v1","hooks":[{"name":"web-terminal-session-title","trigger":"SessionStart","action":{"type":"command","command":"%s"}},{"name":"web-terminal-session-title-prompt","trigger":"UserPromptSubmit","action":{"type":"command","command":"%s"}}]}\n' \
-      "$SESSION_TITLE_HOOK" "$SESSION_TITLE_HOOK" >"$hooks_tmp" \
-    || ! mv "$hooks_tmp" "$hooks_file"; then
-    [ -z "${hooks_tmp:-}" ] || rm -f "$hooks_tmp"
-    printf 'level=warn msg="failed to write the kiro-cli session-title hook; tab titles fall back to the automatic name ladder" file="%s" component=entrypoint\n' "$hooks_file" >&2
   fi
 fi
 

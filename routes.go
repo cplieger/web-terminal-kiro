@@ -83,11 +83,6 @@ type routeDeps struct {
 	// engineEnv returns the high-throughput overlay for kiro-cli's agent engine
 	// (engineTuning.env); nil, or a nil result, adds nothing.
 	engineEnv func() []string
-	// sessionTitleEnv returns the per-session variables a kiro-cli hook needs to
-	// report which kiro session this tab is running (the tab's TITLE HANDLE, not the
-	// session id — see sessiontitle.go). A nil function leaves tabs on the engine's
-	// automatic name ladder.
-	sessionTitleEnv func(id terminal.SessionID) []string
 	// sessionActivity reports one tab's SECONDARY state — what a workflow run launched
 	// in it is doing — which the engine carries beside Status and never merges into it.
 	// A nil function OMITS the option, so every tab's activity stays empty.
@@ -102,6 +97,8 @@ type routeDeps struct {
 	uploadDir string
 	// sandbox is the startup check's /healthz state; "" omits the field.
 	sandbox string
+	// managerOptions are added to the session manager's, tabStore.managerOptions among them.
+	managerOptions []terminal.ManagerOption
 }
 
 // buildStaticSurface assembles the embedded-static serving surface: the static handler
@@ -153,6 +150,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))
 	}
+	mgrOpts = append(mgrOpts, deps.managerOptions...)
 	mgr := terminal.NewSessionManager(factory, mgrOpts...)
 
 	// The engine owns its route topology: MountAPI wires exactly its documented set,
@@ -281,38 +279,51 @@ func handleKiroRescan(deps *routeDeps) http.HandlerFunc {
 }
 
 // childEnv is the environment overlay for one tab's kiro-cli process: the active version's
-// PATH lead, the agent-engine overlay, the two variables a hook needs to report which kiro
-// session this tab is running, and kiroSpawnEnv's self-update switch. Built as a fresh slice
+// PATH lead, the agent-engine overlay and kiroSpawnEnv's switches. Built as a fresh slice
 // rather than appending to sessionEnv's return, so one session's overlay can never alias
 // another's backing array.
-func (d *routeDeps) childEnv(id terminal.SessionID) []string {
-	var engine, title []string
+func (d *routeDeps) childEnv() []string {
+	var engine []string
 	if d.engineEnv != nil {
 		engine = d.engineEnv()
 	}
-	if d.sessionTitleEnv != nil {
-		title = d.sessionTitleEnv(id)
-	}
-	return kiroSpawnEnv(slices.Concat(d.sessionEnv(), engine, title))
+	return kiroSpawnEnv(slices.Concat(d.sessionEnv(), engine))
 }
 
-// newSessionBuilder returns the per-session handler factory for one resume id ("" starts
-// a fresh chat): one independent PTY-backed kiro-cli chat process with its own VT screen
-// and scrollback. It owns five session-scoped policies — the argv and PATH resolved from
-// the install manager AT session-create time, the resume argv, the LogID-truncated
-// per-session logger, the argv redaction, and the fast-death Warn hook that surfaces a
-// broken kiro-cli install or a refused resume.
-func newSessionBuilder(deps *routeDeps) func(resumeID string) func(terminal.SessionID) *terminal.Handler {
-	return func(resumeID string) func(terminal.SessionID) *terminal.Handler {
-		if resumeID != "" && !validKiroResumeID(resumeID) {
-			slog.Warn("session: refusing a malformed resume id; starting a fresh chat")
-			resumeID = ""
-		}
-		return newSessionFactory(deps, resumeID)
+// restoredTab is what the restorer decided for one tab: the kiro-cli conversation it
+// resumes, with the saved OSC 7577 record it was decided from, or with conv nil a fresh chat.
+// record is a local conversation's session.json, which sessionCommand requires at launch.
+type restoredTab struct {
+	conv   *kiroResume
+	record string
+	rec    terminal.ProgramResume
+}
+
+// env is env plus the record sessionCommand requires: a local resume's record, else empty,
+// so a WT_RESUME_RECORD the server inherited never reaches a launch.
+func (r *restoredTab) env(env []string) []string {
+	record := ""
+	if r != nil && r.conv != nil && !r.conv.cloud {
+		record = r.record
+	}
+	return append(env, resumeRecordKey+"="+record)
+}
+
+// newSessionBuilder returns the per-session handler factory for one restored tab (nil
+// starts a new tab's chat): one independent PTY-backed kiro-cli chat process with its own VT
+// screen and scrollback. It owns six session-scoped policies — the argv and PATH resolved
+// from the install manager AT session-create time, the resume argv, the restored record,
+// the LogID-truncated per-session logger, the argv redaction, and the fast-death Warn hook
+// that surfaces a broken kiro-cli install or a refused resume. The command is always the
+// app's own; a restored tab only drops the configured options its restore decides and
+// appends its resume arguments.
+func newSessionBuilder(deps *routeDeps) func(*restoredTab) func(terminal.SessionID) *terminal.Handler {
+	return func(r *restoredTab) func(terminal.SessionID) *terminal.Handler {
+		return newSessionFactory(deps, r)
 	}
 }
 
-func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID) *terminal.Handler {
+func newSessionFactory(deps *routeDeps, restored *restoredTab) func(terminal.SessionID) *terminal.Handler {
 	// The child gets the engine's real DEC 1004 focus, not WithKeepUnfocused: kiro-cli draws
 	// its home ghost in colour and animates it only while focused, and tab status rides OSC
 	// 7501, which focus does not gate.
@@ -336,7 +347,10 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 			//
 			// The engine's input-stream title deriver is deliberately NOT requested: every
 			// discard key it does not model fuses abandoned text onto the next prompt.
-			terminal.WithEnv(deps.childEnv(id)),
+			terminal.WithEnv(restored.env(deps.childEnv())),
+			// kiro-cli reports the conversation a tab holds over OSC 7577; the app reads only
+			// which conversation it names (kiroConversation) and never runs the reported argv.
+			terminal.WithProgramResume(true),
 			// kiro-cli colours a markdown link with SGR 34 (palette slot 4); under the
 			// engine's earlier VGA palette that slot was #0000aa, 1.58:1 against black.
 			// 4.5 is the WCAG AA floor for body text; backgrounds and default foregrounds
@@ -364,7 +378,7 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 					return
 				}
 				const installHint = "check /healthz and the kiro-cli install under /config/tools/kiro-cli-versions"
-				if resumeID != "" {
+				if restored != nil && restored.conv != nil {
 					sessionLogger.Warn(sessionFastDeathMsg, "error", err, "resume", true,
 						"hint", "kiro-cli also exits at once when it cannot find the conversation it was asked to resume, "+
 							"and the tab shows that error. Otherwise "+installHint)
@@ -376,12 +390,17 @@ func newSessionFactory(deps *routeDeps, resumeID string) func(terminal.SessionID
 		if deps.scrollback != nil {
 			opts = append(opts, terminal.WithScrollbackCapacity(*deps.scrollback))
 		}
-		// slices.Concat, not append: unmanagedKiroRuntime.cmd returns one shared slice
-		// with spare capacity, which an append would overwrite across tabs. The id rides
-		// sessionCommand's positional "$@" after chat, never the script text.
+		// The id rides sessionCommand's positional "$@" after chat, never the script text.
 		argv := deps.cmd()
-		if resumeID != "" {
-			argv = slices.Concat(argv, []string{"--resume-id", resumeID})
+		switch {
+		case restored == nil:
+		case restored.conv == nil:
+			argv = freshArgv(argv)
+		default:
+			argv = restored.conv.argv(argv)
+			// Held from the first moment, so a save before kiro-cli reports (a tab at the
+			// sign-in) keeps the conversation.
+			opts = append(opts, terminal.WithRestoredProgram(restored.rec))
 		}
 		return terminal.NewHandler(argv, opts...)
 	}
@@ -471,8 +490,13 @@ const sessionFastDeathMsg = "session process exited almost immediately after sta
 // every other OSC 9 text unclassified, so done and error come from OSC 7501 alone. The
 // engine shows a classified notification newer than the last OSC 7501 change until the
 // next one, which covers kiro-cli reporting error over a pending ask
-// (https://github.com/kirodotdev/Kiro/issues/11987).
+// (https://github.com/kirodotdev/Kiro/issues/11987). An ask comes bare from the chat, or as
+// `<member name>: <ask>` from a background member (tui.js 3.8.0 `m3o`), and a member name
+// may itself hold ": ", so the ask is the text after the last one.
 func classifyNotification(msg string) (string, bool) {
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		msg = msg[i+len(": "):]
+	}
 	switch msg {
 	case "Permission required", "Input required":
 		return terminal.StatusInput, true

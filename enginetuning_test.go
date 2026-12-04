@@ -385,6 +385,23 @@ func TestKasNodeLauncher_flagsReachTheEngineArgvButNoAgentCommand(t *testing.T) 
 	}
 }
 
+// The launcher runs inside the reporting kiro-cli's tab, whose environment holds the tab
+// token; neither the agent engine it execs nor a command the agent runs may inherit it.
+func TestKasNodeLauncher_tokenReachesNeitherTheEngineNorItsCommands(t *testing.T) {
+	node := filepath.Join(t.TempDir(), "node")
+	writeExecutable(t, node, []byte("#!/bin/sh\nprintf 'engine=%s\\n' \"${OSC7577_TOKEN-unset}\"\nsh -c 'printf \"agent=%s\\n\" \"${OSC7577_TOKEN-unset}\"'\n"))
+
+	cmd := launcherCmd(t, "acp-server.js")
+	cmd.Env = append(os.Environ(), programResumeTokenEnv+"=tab-token", kasRealNodeKey+"="+node)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("launcher: %v", err)
+	}
+	if got, want := string(out), "engine=unset\nagent=unset\n"; got != want {
+		t.Errorf("OSC7577_TOKEN seen past the launcher:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestKasNodeLauncher_refusesWithoutTheNodeToRun(t *testing.T) {
 	cmd := launcherCmd(t, "--version")
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, kasRealNodeKey+"=") })
