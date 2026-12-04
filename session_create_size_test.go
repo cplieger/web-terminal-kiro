@@ -36,7 +36,7 @@ func TestCreatedSessionSpawnsAtItsFirstClientsSize(t *testing.T) {
 			deps.cmd = staticCmd("/bin/sh", "-c", `stty size > '`+marker+`'; exec cat`)
 			mux := http.NewServeMux()
 			_, csp := testStaticSurface()
-			build := newSessionBuilder(deps)("")
+			build := newSessionBuilder(deps)(nil)
 			var built atomic.Pointer[terminal.Handler]
 			mgr := registerRoutes(mux, deps, func(id terminal.SessionID) *terminal.Handler {
 				h := build(id)

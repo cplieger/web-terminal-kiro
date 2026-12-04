@@ -62,9 +62,15 @@ No setting turns this off.
 
 ## Saved tabs
 
-The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and kiro-cli's session id, plus the split layout. It holds no terminal session id, so the file grants no access to a terminal.
+The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads from it only the session id and whether the conversation runs in the cloud, and builds its own command from them. It holds no terminal session id, so the file grants no access to a terminal.
 
-A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
+The file also names the user ID the server ran as when it saved the records. A record is resumed only by a server running as that same user, from a file that user owns and that no other account can read or write. Otherwise each tab comes back with its name and place in the layout and a fresh chat, and the log says `tabs.json is not private to this user` when the file is the cause. The server then rewrites the file at start with mode 0600 and without those records, so changing the file's mode or owner afterwards does not bring them back. When that rewrite fails, the file is moved aside as below. When it can be neither rewritten nor moved, the tabs still come back, the file is left as it was, and nothing is saved until a restart: closing a tab then answers 503, and a tab restored from the file returns at the next start while one opened since does not. So after you change the `user:` line from [Running without root](#running-without-root), the next start opens fresh chats in the saved tabs.
+
+The image runs as root by default, and it accepts and restores these records with no setting to turn them on. The [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) asks a terminal that runs as root not to do that without the user's opt-in. Its reason is that a program with fewer rights than root that kept a tab's token could report a command, and the terminal would later run that command as root. This server never runs a reported command. It reads from a record only a kiro-cli session id, which must be a UUID as kiro-cli's own ids are, and whether the conversation runs in the cloud. It then starts its own `kiro-cli chat --resume-id <session id>` in `WORK_DIR`. So a program that kept the token can at most choose which of this user's kiro-cli conversations a tab reopens after a restart. An opt-in setting would guard against nothing more, so there is none.
+
+Each tab's kiro-cli gets its own report token in `OSC7577_TOKEN`. The sign-in check and the device sign-in that run before the chat do not get it. Nor does kiro-cli's agent engine when [`KIRO_CLI_HIGH_THROUGHPUT`](configuration.md#kiro_cli_high_throughput) starts it, so no command the agent runs gets it from there. Nothing the server starts outside a tab gets one. When the container or the server is started from a terminal that set `OSC7577_TOKEN`, that value is dropped at start.
+
+A damaged or unreadable file is logged and moved to `/config/tabs.json.unreadable`, and the next save writes a fresh one. When that name is taken by an earlier copy, the file goes to the first free `tabs.json.unreadable.1`, `.2` and on, and the log names it; no earlier copy is overwritten. A record the server would not resume is never read, so a damaged one costs no tab. A file saved by a newer version is moved aside the same way, so renaming it back after you upgrade again restores it. A symlink in place of the file is refused on read and on write, logged, and moved aside. The link is moved, never its target.
 
 ## Running without root
 
@@ -78,7 +84,7 @@ services:
     user: "1000:1000"
 ```
 
-Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID. The server also refuses a folder on the way to `/config/tools` that an account other than root and this user can write, as [`TRUSTED_INSTALL_UIDS`](configuration.md#trusted_install_uids) describes.
+Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. If the folders belonged to an account other than root that you do not trust as the new user, delete `config/tabs.json` before the `chown`. That account could have written the new user's ID into the file, and once the file belongs to the new user the server would resume the conversations it names. The same caution applies to everything else that account left in the folders, such as the shell startup files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID. The server also refuses a folder on the way to `/config/tools` that an account other than root and this user can write, as [`TRUSTED_INSTALL_UIDS`](configuration.md#trusted_install_uids) describes.
 
 Under another user, these things change:
 
@@ -107,7 +113,7 @@ services:
 
 Each folder holds this:
 
-- `/tmp` holds the server's tab titles in `/tmp/web-terminal-kiro`, plus whatever the programs in your tabs write there. With a `user:` line it also holds that user's entry in the user list, which `mode=1777` lets the user write. The server itself uses a few KB, so the 256 MB are room for those programs. Docker mounts a `tmpfs` with `noexec` by default, so the line adds `exec`, the only setting this profile was checked with.
+- `/tmp` holds whatever the programs in your tabs write there. With a `user:` line it also holds that user's entry in the user list, which `mode=1777` lets the user write. The server itself writes nothing there, so the 256 MB are room for those programs. Docker mounts a `tmpfs` with `noexec` by default, so the line adds `exec`, the only setting this profile was checked with.
 - `/config` holds the kiro-cli sign-in and install, the tools the tools engine installs, your settings and the saved tabs.
 - `/workspace` holds your repositories.
 - `/uploads` holds the images you paste. Under `read_only: true` it must stay a mount, because the image's own `/uploads` is on the read-only root.

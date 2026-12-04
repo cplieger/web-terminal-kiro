@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -28,12 +31,23 @@ func plantRecord(t *testing.T, home, id, recordID, title string) string {
 }
 
 // recordingBuilder stands in for newSessionBuilder: invoking a spec's Build reports the
-// resume id the builder was asked for.
-func recordingBuilder() (build func(string) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
+// conversation it was built to resume, "" for a fresh chat, "<new tab>" for a build that
+// is not a restored tab's.
+func recordingBuilder() (build func(*restoredTab) func(terminal.SessionID) *terminal.Handler, built func(terminal.CreateSpec) string) {
 	var last string
-	build = func(resumeID string) func(terminal.SessionID) *terminal.Handler {
+	build = func(r *restoredTab) func(terminal.SessionID) *terminal.Handler {
 		return func(terminal.SessionID) *terminal.Handler {
-			last = resumeID
+			switch {
+			case r == nil:
+				last = "<new tab>"
+			case r.conv == nil:
+				last = ""
+			default:
+				last = r.conv.id
+				if r.conv.cloud {
+					last = "cloud:" + r.conv.id
+				}
+			}
 			return nil
 		}
 	}
@@ -45,8 +59,15 @@ func recordingBuilder() (build func(string) func(terminal.SessionID) *terminal.H
 	return build, built
 }
 
+// localRecord is the saved record of a tab kiro-cli reported the local conversation id in,
+// naming no directory, so it resumes in any work directory.
+func localRecord(id string) *terminal.ProgramResume {
+	return &terminal.ProgramResume{Argv: kiroLocalArgv(id)}
+}
+
 func entrySet(entries ...terminal.SessionSetEntry) terminal.SessionSet {
 	return terminal.SessionSet{
+		UID:      new(os.Geteuid()),
 		Version:  terminal.SessionSetVersion,
 		Sessions: entries,
 		Layout:   terminal.SessionSetLayout{Left: new(0), Selected: terminal.PaneLeft, Handle: 0.5},
@@ -58,7 +79,7 @@ func TestTabRestorer_plan(t *testing.T) {
 		t.Helper()
 		build, built := recordingBuilder()
 		var pending atomic.Bool
-		return newTabRestorer(newSessionTitleSync(t.TempDir(), home), &set, build, &pending), built
+		return newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending), built
 	}
 	planOne := func(t *testing.T, r *tabRestorer, i int) (terminal.CreateSpec, bool) {
 		t.Helper()
@@ -68,63 +89,181 @@ func TestTabRestorer_plan(t *testing.T) {
 	t.Run("an existing record resumes under its id", func(t *testing.T) {
 		home := t.TempDir()
 		plantRecord(t, home, resumeA, resumeA, "fix build")
-		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin", Resume: resumeA}))
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin", ProgramResume: localRecord(resumeA)}))
 		spec, ok := planOne(t, r, 0)
 		if !ok || spec.Alias != resumeA || spec.PinnedTitle != "pin" || built(spec) != resumeA {
 			t.Errorf("plan = %+v ok=%v built %q, want a resume of %s under its id", spec, ok, built(spec), resumeA)
 		}
-		if r.resumed[0] != resumeA {
-			t.Errorf("resumed[0] = %q, want %q", r.resumed[0], resumeA)
+	})
+
+	t.Run("a cloud conversation resumes with no local record", func(t *testing.T) {
+		r, built := newRestorer(t, t.TempDir(), entrySet(terminal.SessionSetEntry{
+			Alias: "k3q7m2xa", ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)},
+		}))
+		spec, ok := planOne(t, r, 0)
+		if !ok || spec.Alias != resumeA || built(spec) != "cloud:"+resumeA {
+			t.Errorf("plan = %+v ok=%v built %q, want a cloud resume of %s", spec, ok, built(spec), resumeA)
 		}
 	})
 
 	fresh := []struct {
-		name, resume, recordID, log string
+		rec                        *terminal.ProgramResume
+		name, alias, recordID, log string
+		wantAlias                  string
 	}{
-		{"a missing record", resumeA, "", "kiro session record missing"},
-		{"a record whose id differs", resumeA, resumeB, "kiro session record missing"},
-		{"a malformed id", "sess_-", "", "stored kiro session id is malformed"},
-		{"an id only the loose grammar accepts", "sess_0123456789abcdef", "", "stored kiro session id is malformed"},
+		{name: "a missing record", rec: localRecord(resumeA), alias: resumeA, log: "kiro session record missing"},
+		{name: "a record whose id differs", rec: localRecord(resumeA), alias: resumeA, recordID: resumeB, log: "kiro session record missing"},
+		{
+			name: "a local record with a bare id", rec: localRecord(testBareUUID), alias: testBareUUID,
+			log: "stored record names no kiro-cli conversation",
+		},
+		{
+			name: "a malformed id", rec: localRecord("sess_-"), alias: "k3q7m2xa", wantAlias: "k3q7m2xa",
+			log: "stored record names no kiro-cli conversation",
+		},
+		{
+			name: "another program's record", rec: &terminal.ProgramResume{Argv: []string{"nvim"}}, alias: "k3q7m2xa",
+			wantAlias: "k3q7m2xa", log: "stored record names no kiro-cli conversation",
+		},
 	}
 	for _, tt := range fresh {
 		t.Run(tt.name+" opens a fresh chat", func(t *testing.T) {
 			logs := capturedLog(t)
 			home := t.TempDir()
 			if tt.recordID != "" {
-				plantRecord(t, home, tt.resume, tt.recordID, "title")
+				plantRecord(t, home, resumeA, tt.recordID, "title")
 			}
-			r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: tt.resume, Resume: tt.resume}))
+			r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: tt.alias, ProgramResume: tt.rec}))
 			spec, ok := planOne(t, r, 0)
-			if !ok || spec.Alias != "" || built(spec) != "" {
-				t.Errorf("plan = %+v ok=%v built %q, want a fresh chat with a minted alias", spec, ok, built(spec))
+			if !ok || spec.Alias != tt.wantAlias || built(spec) != "" {
+				t.Errorf("plan = %+v ok=%v built %q, want a fresh chat with alias %q", spec, ok, built(spec), tt.wantAlias)
 			}
 			if n := strings.Count(logs.String(), tt.log); n != 1 {
 				t.Errorf("%q records = %d, want 1", tt.log, n)
 			}
-			if _, resumed := r.resumed[0]; resumed {
-				t.Error("a fresh chat was recorded as resumed")
+		})
+	}
+
+	// kiro-cli 3.8.0 resumes a remote session under an id whose local record it cannot load
+	// (tui.js Lgn), so a record whose content cannot be checked keeps its tab for a next start.
+	for name, body := range map[string][]byte{
+		"an oversized record": bytes.Repeat([]byte(" "), maxRecordFileBytes+1),
+		"a truncated record":  []byte(`{"id":"` + resumeA + `","ti`),
+		"a record with no id": []byte(`{"title":"t"}`),
+	} {
+		t.Run(name+" defers its tab", func(t *testing.T) {
+			logs := capturedLog(t)
+			home := t.TempDir()
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			if err := os.WriteFile(filepath.Join(dir, "session.json"), body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
+			}
+			if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+				t.Errorf("record-unreadable Warns = %d, want 1", n)
 			}
 		})
 	}
 
-	t.Run("an oversized record resumes", func(t *testing.T) {
-		logs := capturedLog(t)
+	t.Run("another conversation's record in an earlier hash directory does not hide this one", func(t *testing.T) {
 		home := t.TempDir()
-		dir := plantRecord(t, home, resumeA, resumeA, "t")
-		big := bytes.Repeat([]byte(" "), maxTitleFileBytes+1)
-		if err := os.WriteFile(filepath.Join(dir, "session.json"), big, 0o600); err != nil {
-			t.Fatalf("plant the oversized session.json: %v", err)
+		plantRecord(t, home, resumeA, resumeB, "other")
+		later := filepath.Join(home, ".kiro", "sessions", "hash1", resumeA)
+		if err := os.MkdirAll(later, 0o700); err != nil {
+			t.Fatal(err)
 		}
-		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, Resume: resumeA}))
+		if err := os.WriteFile(filepath.Join(later, "session.json"), []byte(`{"id":"`+resumeA+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
 		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
-			t.Errorf("plan = %+v ok=%v, want a resume of %s", spec, ok, resumeA)
-		}
-		if strings.Contains(logs.String(), "kiro session store unreadable") {
-			t.Error("one unreadable record was reported as an unreadable store")
+			t.Errorf("plan = %+v ok=%v built %q, want a resume of %s", spec, ok, built(spec), resumeA)
 		}
 	})
 
-	t.Run("a null resume keeps the stored alias", func(t *testing.T) {
+	t.Run("a symlinked record kiro-cli reads resumes", func(t *testing.T) {
+		home := t.TempDir()
+		dir := plantRecord(t, home, resumeA, resumeA, "t")
+		target := filepath.Join(t.TempDir(), "session.json")
+		if err := os.Rename(filepath.Join(dir, "session.json"), target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "session.json")); err != nil {
+			t.Fatal(err)
+		}
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
+			t.Errorf("plan = %+v ok=%v, want a resume of %s", spec, ok, resumeA)
+		}
+	})
+
+	// kiro-cli 3.8.0 reads a record it cannot open as missing and resumes a remote session
+	// with the same id (tui.js Lgn), so such a record keeps its tab for a next start.
+	unreadable := []struct {
+		name  string
+		root  bool // the case holds for root too
+		spoil func(t *testing.T, record string)
+	}{
+		{name: "a record that is not a regular file", root: true, spoil: func(t *testing.T, record string) {
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(record, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a dangling symlinked record", root: true, spoil: func(t *testing.T, record string) {
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), record); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a symlinked record that does not decode", root: true, spoil: func(t *testing.T, record string) {
+			target := filepath.Join(t.TempDir(), "session.json")
+			if err := os.WriteFile(target, []byte(`{"id":`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, record); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a record this user cannot read", spoil: func(t *testing.T, record string) {
+			if err := os.Chmod(record, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range unreadable {
+		t.Run(tt.name+" defers its tab", func(t *testing.T) {
+			if !tt.root && os.Geteuid() == 0 {
+				t.Skip("root reads a file of any mode, as kiro-cli running as root does")
+			}
+			logs := capturedLog(t)
+			home := t.TempDir()
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			tt.spoil(t, filepath.Join(dir, "session.json"))
+			r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
+			}
+			if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+				t.Errorf("record-unreadable Warns = %d, want 1", n)
+			}
+			if strings.Contains(logs.String(), "kiro session store unreadable") {
+				t.Error("one unreadable record was reported as an unreadable store")
+			}
+		})
+	}
+
+	t.Run("no record keeps the stored alias", func(t *testing.T) {
 		r, built := newRestorer(t, t.TempDir(), entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin"}))
 		spec, ok := planOne(t, r, 0)
 		if !ok || spec.Alias != "k3q7m2xa" || spec.PinnedTitle != "pin" || built(spec) != "" {
@@ -132,12 +271,24 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
+	// An older image saved the conversation as a resume token, which no longer names one;
+	// its alias named that conversation, so the fresh chat gets a minted one.
+	t.Run("an entry with only a resume token comes back fresh", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, Resume: resumeA}))
+		spec, ok := planOne(t, r, 0)
+		if !ok || spec.Alias != "" || built(spec) != "" {
+			t.Errorf("plan = %+v ok=%v built %q, want a fresh chat with a minted alias", spec, ok, built(spec))
+		}
+	})
+
 	t.Run("a duplicate is skipped and the entry named after the id owns it", func(t *testing.T) {
 		home := t.TempDir()
 		plantRecord(t, home, resumeA, resumeA, "t")
 		r, built := newRestorer(t, home, entrySet(
-			terminal.SessionSetEntry{Alias: "k3q7m2xa", Resume: resumeA},
-			terminal.SessionSetEntry{Alias: resumeA, Resume: resumeA},
+			terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)},
 		))
 		if spec, ok := planOne(t, r, 0); ok {
 			t.Errorf("plan(0) = %+v, want the earlier duplicate skipped", spec)
@@ -147,7 +298,37 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
-	t.Run("an unreadable store resumes with one Warn", func(t *testing.T) {
+	t.Run("with no alias owner the earliest duplicate owns it", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		r, built := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: localRecord(resumeA)},
+		))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA || spec.Alias != resumeA {
+			t.Errorf("plan(0) = %+v ok=%v, want the earliest resumed under the id", spec, ok)
+		}
+		if spec, ok := planOne(t, r, 1); ok {
+			t.Errorf("plan(1) = %+v, want the later duplicate skipped", spec)
+		}
+	})
+
+	t.Run("a local and a cloud conversation with one id both resume", func(t *testing.T) {
+		home := t.TempDir()
+		plantRecord(t, home, resumeA, resumeA, "t")
+		r, built := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: "k3q7m2xa", ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: "q2w3e4r5", ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}},
+		))
+		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA || spec.Alias != resumeA {
+			t.Errorf("plan(0) = %+v ok=%v, want the local resume under the id", spec, ok)
+		}
+		if spec, ok := planOne(t, r, 1); !ok || built(spec) != "cloud:"+resumeA || spec.Alias != "q2w3e4r5" {
+			t.Errorf("plan(1) = %+v ok=%v, want the cloud resume under its own address", spec, ok)
+		}
+	})
+
+	t.Run("an unreadable store defers with one Warn", func(t *testing.T) {
 		logs := capturedLog(t)
 		home := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(home, ".kiro"), 0o700); err != nil {
@@ -156,16 +337,16 @@ func TestTabRestorer_plan(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(home, ".kiro", "sessions"), []byte("not a dir"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r, built := newRestorer(t, home, entrySet(
-			terminal.SessionSetEntry{Alias: resumeA, Resume: resumeA},
-			terminal.SessionSetEntry{Alias: resumeB, Resume: resumeB},
+		r, _ := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: resumeB, ProgramResume: localRecord(resumeB)},
 		))
-		for i, want := range []string{resumeA, resumeB} {
-			if spec, ok := planOne(t, r, i); !ok || built(spec) != want {
-				t.Errorf("plan(%d) = %+v ok=%v, want a resume of %s", i, spec, ok, want)
+		for i := range 2 {
+			if spec, ok := planOne(t, r, i); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
 			}
 		}
-		if n := strings.Count(logs.String(), "kiro session store unreadable; resuming without the record check"); n != 1 {
+		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
 			t.Errorf("store-unreadable Warns = %d, want 1 for two entries", n)
 		}
 	})
@@ -176,77 +357,41 @@ func argvIgnoringCmd() func() []string {
 	return staticCmd("/bin/sh", "-c", "exec cat", "sh")
 }
 
-func TestTabRestorer_seedsTheMapping(t *testing.T) {
-	t.Run("titles enabled", func(t *testing.T) {
-		home := t.TempDir()
-		plantRecord(t, home, resumeA, resumeA, "fix the build")
-		pollers := newSessionPollers(filepath.Join(t.TempDir(), "state"), home, nil)
-		if pollers.sessionEnv == nil {
-			t.Fatal("a verified state directory produced no session title environment")
-		}
-		deps := newTestDeps(true)
-		deps.cmd = argvIgnoringCmd()
-		deps.sessionTitleEnv = pollers.sessionEnv
-		build := newSessionBuilder(deps)
-		mgr := terminal.NewSessionManager(build(""))
-		t.Cleanup(func() { shutdownManager(t, mgr) })
-		var pending atomic.Bool
-		pending.Store(true)
-		r := newTabRestorer(pollers.titles, new(entrySet(terminal.SessionSetEntry{Alias: resumeA, Resume: resumeA})), build, &pending)
+// A restored tab holds its saved record before kiro-cli reports, so the first pass titles
+// and maps it, and a save meanwhile keeps the conversation.
+func TestTabRestorer_restoresTheRecord(t *testing.T) {
+	home := t.TempDir()
+	plantRecord(t, home, resumeA, resumeA, "fix the build")
+	pollers := newSessionPollers(home)
+	deps := newTestDeps(true)
+	deps.cmd = argvIgnoringCmd()
+	build := newSessionBuilder(deps)
+	mgr := terminal.NewSessionManager(build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	var pending atomic.Bool
+	pending.Store(true)
+	r := newTabRestorer(pollers.titles, "/work", new(entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), build, &pending)
 
-		r.run(t.Context(), mgr, func() bool { return true }, nil)
-		pollers.pass(t.Context(), mgr)
+	r.run(t.Context(), mgr, func() bool { return true })
+	pollers.pass(t.Context(), mgr)
 
-		list := mgr.List()
-		if len(list) != 1 {
-			t.Fatalf("restored %d tabs, want 1", len(list))
-		}
-		if list[0].Title != "fix the build" || list[0].Alias != resumeA {
-			t.Errorf("restored tab title %q alias %q, want the record's title and its id", list[0].Title, list[0].Alias)
-		}
-		if got := pollers.titles.mappedSessions()[list[0].ID]; got != resumeA {
-			t.Errorf("mapped kiro session = %q, want %q with no hook run", got, resumeA)
-		}
-	})
-
-	t.Run("titles refused", func(t *testing.T) {
-		root := filepath.Join(t.TempDir(), "state")
-		if err := os.Mkdir(root, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(root, 0o770); err != nil {
-			t.Fatal(err)
-		}
-		leaf := filepath.Join(root, titleStateDirName)
-		if err := os.Mkdir(leaf, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		pollers := newSessionPollers(root, t.TempDir(), nil)
-		if pollers.sessionEnv != nil {
-			t.Fatal("a refused state directory still produced a session title environment")
-		}
-		mgr := catManager(t)
-		tab := createTab(t, mgr)
-		pollers.titles.seedConversation(tab, resumeA)
-		if got := pollers.titles.seedFor(tab); got != "" {
-			t.Errorf("seed for a tab with no title handle = %q, want none", got)
-		}
-		if entries, err := os.ReadDir(leaf); err != nil || len(entries) != 0 {
-			t.Errorf("the refused state dir holds %d entries (%v), want none", len(entries), err)
-		}
-	})
+	list := mgr.List()
+	if len(list) != 1 {
+		t.Fatalf("restored %d tabs, want 1", len(list))
+	}
+	if list[0].Title != "fix the build" || list[0].Alias != resumeA {
+		t.Errorf("restored tab title %q alias %q, want the record's title and its id", list[0].Title, list[0].Alias)
+	}
+	if got := pollers.titles.mappedSessions()[list[0].ID]; got != resumeA {
+		t.Errorf("mapped kiro session = %q, want %q before any report", got, resumeA)
+	}
+	saved := mgr.CaptureSessionSet(nil).Sessions
+	if len(saved) != 1 || saved[0].ProgramResume == nil || !slices.Equal(saved[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
+		t.Errorf("captured %+v, want the restored record saved again", saved)
+	}
 }
 
 func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
-	deps := newTestDeps(true)
-	deps.cmd = staticCmd("/nonexistent/kiro-cli")
-	build := newSessionBuilder(deps)
-	mgr := terminal.NewSessionManager(build(""))
-	t.Cleanup(func() { shutdownManager(t, mgr) })
-	if _, err := mgr.CreateWith(terminal.CreateSpec{}); err == nil {
-		t.Fatal("fixture: a create with a missing command started, want it to fail")
-	}
-
 	store := newTabStore(t.TempDir())
 	saved := encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa"}, terminal.SessionSetEntry{Alias: "q2w3e4r5"}))
 	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
@@ -256,16 +401,33 @@ func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
 	if !ok {
 		t.Fatal("load = not ok")
 	}
+	deps := newTestDeps(true)
+	// sessionCommand-shaped, as every factory command is, with a program that does not exist.
+	deps.cmd = staticCmd("/nonexistent/kiro-cli", "-c", "", "sh")
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
 	var pending atomic.Bool
 	pending.Store(true)
-	newTabRestorer(newSessionTitleSync(t.TempDir(), t.TempDir()), &set, build, &pending).
-		run(t.Context(), mgr, func() bool { return true }, store)
+	newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending).
+		run(t.Context(), mgr, func() bool { return true })
 
 	if pending.Load() {
 		t.Error("pending still set after the restore, want it cleared")
 	}
-	store.persist(t.Context(), liveSet, nil)
-	if got := mustReadFile(t, store.path); !bytes.Equal(got, saved) {
-		t.Errorf("tabs.json = %s after a save, want the stored set kept", got)
+	if _, err := mgr.CreateWith(terminal.CreateSpec{Build: newSessionBuilder(newTestDeps(true))(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := readSavedSet(t, store.path).Sessions
+		if len(got) == 3 && got[0].Alias == "k3q7m2xa" && got[1].Alias == "q2w3e4r5" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tabs.json = %+v after a later tab, want both stored tabs kept before it", got)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

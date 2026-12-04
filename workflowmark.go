@@ -151,8 +151,8 @@ func anyNodeNeedsInput(root *workflowNode) bool {
 }
 
 // runOwner returns the kiro session that launched one run, "" when the record names none.
-// A tab's mapping is its conversation, never a step (sessionTitleSync.conversationOf), so the
-// launching session is the run's one join to a tab.
+// A tab's mapping is its conversation, never a step (a step never reports over OSC 7577), so
+// the launching session is the run's one join to a tab.
 func runOwner(st *workflowState) string {
 	if !validKiroSessionID(st.ParentSessionID) {
 		return ""

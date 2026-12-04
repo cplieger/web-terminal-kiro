@@ -12,6 +12,10 @@ Run `kiro-cli settings <key> <value>` in a tab to change one of these defaults, 
 
 The image also sets `KIRO_NO_AUTO_UPDATE=1`, so kiro-cli never updates itself, whichever `HOME` it runs under. A kiro-cli started from a tab or a `docker exec` shell cannot replace the installed version with a newer release. Image updates move kiro-cli to a new version.
 
+Each tab and the server's own kiro-cli checks also get `KIRO_DISABLE_SOUND=1`. kiro-cli would otherwise start a sound player on the server for each notification, where no one hears it. The browser tab still shows the notification.
+
+Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its home is `/config/home/.kiro`, so a `KIRO_HOME` that points anywhere else makes tabs come back after a restart as fresh chats.
+
 ## Every setting
 
 | Variable | Description | Default |
@@ -51,7 +55,9 @@ The image's healthcheck asks `/healthz` at the host and port this value names, o
 
 ## KIRO_CLI_CHAT_ARGS
 
-Use it for any flag `kiro-cli chat` accepts, for example `--effort high`, or `--v2` to keep the agent engine kiro-cli used before 3.0. The flags go only to `kiro-cli chat`, not to the sign-in commands. Their values never reach the log. The startup line records only how many flags there are. The flags also apply to every conversation restored after a restart, so a `--model` or `--agent` given here replaces the model or agent that conversation was using.
+Use it for any flag `kiro-cli chat` accepts, for example `--effort high`, or `--v2` to keep the agent engine kiro-cli used before 3.0. The flags go only to `kiro-cli chat`, not to the sign-in commands. Their values never reach the log. The startup line records only how many flags there are.
+
+The flags also apply to every tab restored after a restart, so a `--model` or `--agent` given here replaces the model or agent that conversation was using. A restored tab drops the flags that pick a conversation, `--resume`, `-r`, `--resume-id`, `--resume-picker`, `--list` and `--sessions`, because the restart already decided whether it resumes one. It also drops the flags that run another action instead of a chat, `-l`, `--list-sessions`, `--all-cwds`, `--list-models`, `-f`, `--format`, `-d`, `--delete-session` and `--session-source`, with their values. A new tab keeps all of these flags. A tab that resumes its conversation also drops the flags that pick where it runs, `--cloud` and `--repo`, and the agent engine, `--agent-engine`, `--v2`, `--v3`, `--legacy-ui` and `--classic`, because the saved conversation decides both. A `-r`, `-l` or `-d` inside a group of short flags is dropped from the group, so `-ra` keeps `-a`. Anything after `--` is kept as given.
 
 ## KIRO_CLI_HIGH_THROUGHPUT
 

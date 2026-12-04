@@ -8,7 +8,7 @@ The terminal comes from [web-terminal-engine](https://github.com/cplieger/web-te
 
 - 16, 256 and 24-bit color, every text style including bold, italic, underline, reverse and strikethrough, box drawing, and wide CJK characters.
 - Mouse support and clickable links that programs send over `OSC 8`. Bare addresses are turned into links too.
-- Desktop notifications and progress indicators that programs send over `OSC 9` and `OSC 9;4`, and program status over `OSC 7501`.
+- Desktop notifications and progress indicators that programs send over `OSC 9` and `OSC 9;4`, program status over `OSC 7501`, and program resume reports over `OSC 7577`, which bring each tab's conversation back after a restart.
 - Full-screen programs such as `vim`, `htop`, `less` and `man` run on their own screen, and your history comes back when they exit.
 - Bracketed paste, a choice of cursor styles, the Kitty keyboard protocol, and clipboard writes from command-line programs over `OSC 52`.
 

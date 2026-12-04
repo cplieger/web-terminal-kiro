@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -58,8 +59,11 @@ func execKasNode(node string, args []string) error {
 		return errors.New(kasRealNodeKey + " is unset, so there is no node to run")
 	}
 	argv := append(append([]string{node}, kasNodeFlags...), args...)
+	// The tab's token is for the kiro-cli that reports, not for its agent engine or
+	// the commands the agent runs, which run here before run() strips it.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, programResumeTokenEnv+"=") })
 	// node is WT_KAS_NODE, which only the server sets, to the file it verified.
-	return syscall.Exec(node, argv, os.Environ()) //nolint:gosec // G702: the exec target is the launcher's whole job
+	return syscall.Exec(node, argv, env) //nolint:gosec // G702: the exec target is the launcher's whole job
 }
 
 // engineTuning decides, per tab, whether kiro-cli's agent engine starts through

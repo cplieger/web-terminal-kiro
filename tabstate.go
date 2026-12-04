@@ -5,15 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
+	"golang.org/x/sys/unix"
 )
 
 // tabsFileName is the saved tab set under /config. It holds no tab id: a tab id is the
@@ -24,28 +26,31 @@ const tabsFileName = "tabs.json"
 // reclaims it: far beyond the one small write this store ever has in flight.
 const tabsStaleTempAge = time.Hour
 
-// sessionSetCapturer is what persist needs from the session manager.
-type sessionSetCapturer interface {
-	CaptureSessionSet(func(terminal.SessionInfo) string) terminal.SessionSet
-}
+// tabsAsideLimit bounds the numbered names moveAside tries, tabs.json.unreadable,
+// tabs.json.unreadable.1 and on: each holds an earlier bad boot's bytes.
+const tabsAsideLimit = 100
 
-var _ sessionSetCapturer = (*terminal.SessionManager)(nil)
+// errTabsKept is the save error of a store that keeps tabs.json as load found it.
+var errTabsKept = errors.New("tabs.json is kept as found this run: it could be neither rewritten nor moved aside")
 
-// tabStore saves the tab set to tabs.json and reads it back once at boot. Every method is
-// safe on a nil store, which is the "no /config" verdict.
+// tabStore writes the tab set to tabs.json for the session manager's save worker
+// (terminal.WithSessionSetSave) and reads it back once at boot. Every method is safe on a
+// nil store, which is the "no /config" verdict.
 type tabStore struct {
+	// write is filesafe.WriteFile with the store's options, and rename renameNoReplace;
+	// a test replaces them.
+	write     func(ctx context.Context, path string, data []byte) error
+	rename    func(from, to string) error
 	dir, path string
-	// last is the bytes last written or read, so a pass writes only on change. Touched by
-	// load before the pollers start, then by the poller goroutine only.
+	// last is the bytes last written or read, nil after a failed write, so a save writes
+	// only on change. The engine calls save one at a time, and load runs before the
+	// manager exists.
 	last []byte
-	// armed stays false until the restore finished: a pass before that would replace the
-	// stored set with a partial one.
-	armed atomic.Bool
-	// keepFile is set by load, before any arm, when the file could be neither read nor
-	// moved aside; overwriting it would lose it, so arm is then a no-op for this run.
+	// keepFile is set by load when the file could be neither read or scrubbed nor moved
+	// aside; overwriting it would lose it, so no save writes this run.
 	keepFile bool
-	// failing is whether the last write failed. Poller goroutine only.
-	failing bool
+	// nonDurable is set once a write reported Durable=false, so that is logged once.
+	nonDurable bool
 }
 
 // newTabStore returns the store for configDir, or nil when configDir is not a directory.
@@ -54,12 +59,14 @@ func newTabStore(configDir string) *tabStore {
 	if err != nil || !fi.IsDir() {
 		return nil
 	}
-	return &tabStore{dir: configDir, path: filepath.Join(configDir, tabsFileName)}
+	s := &tabStore{dir: configDir, path: filepath.Join(configDir, tabsFileName), rename: renameNoReplace}
+	s.write = s.writeFile
+	return s
 }
 
 // load reads the saved set. ok is false when there is nothing to restore: no file, a
-// cancelled ctx, or a file that is unreadable or invalid, which is moved to
-// tabs.json.unreadable so the next save starts fresh and the bytes stay recoverable.
+// cancelled ctx, or a file that is unreadable or invalid, which is moved to a free
+// tabs.json.unreadable name so the next save starts fresh and the bytes stay recoverable.
 func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 	if s == nil {
 		return terminal.SessionSet{}, false
@@ -70,97 +77,214 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 	if (err != nil || swept.Failed > 0) && ctx.Err() == nil {
 		slog.Warn("tabs.json: stale temp sweep incomplete", "dir", s.dir, "failed", swept.Failed, "error", err)
 	}
-	data, err := readSmallFile(ctx, s.path, terminal.MaxSessionSetBytes)
+	data, private, err := readPrivateFile(ctx, s.path, terminal.MaxSessionSetBytes)
 	if errors.Is(err, fs.ErrNotExist) || ctx.Err() != nil {
 		return terminal.SessionSet{}, false
 	}
 	set := terminal.SessionSet{}
 	if err == nil {
-		set, err = terminal.ParseSessionSet(data)
+		parse := terminal.ParseSessionSet
+		if !private {
+			// Unread records cannot fail the parse, so the tabs and layout survive them.
+			parse = terminal.ParseUntrustedSessionSet
+		}
+		set, err = parse(data)
 	}
 	if err != nil {
 		s.moveAside(err)
 		return terminal.SessionSet{}, false
 	}
-	if s.last, err = json.Marshal(set); err != nil {
-		s.last = nil
+	if !private || set.UID == nil || *set.UID != processUID() {
+		if err := s.scrub(ctx, data, &set, private); err != nil {
+			return terminal.SessionSet{}, false
+		}
+		return set, true
 	}
+	s.last = data
 	return set, true
 }
 
+// scrub rewrites a file whose records were dropped, set being what is left, so a later
+// chmod, chown or user change cannot resume them while no restore has saved yet. A scrub
+// that cannot be written moves the file aside instead, and one that can do neither keeps
+// it, restoring the tabs with saves refused. Its error is ctx's when ctx ended first: the
+// file is then kept and nothing restored.
+func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.SessionSet, private bool) error {
+	if !private {
+		slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
+			"path", s.path, "uid", processUID(),
+			"hint", "the file must belong to the server's user with mode 0600; it is rewritten so, without its records")
+	}
+	clean, err := json.Marshal(set)
+	if err == nil && private && bytes.Equal(clean, data) {
+		s.last = data
+		return nil
+	}
+	if err == nil {
+		err = s.save(ctx, set)
+	}
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		s.keepFile = true
+		return ctx.Err()
+	}
+	aside, rerr := s.moveAsideName()
+	if errors.Is(rerr, fs.ErrNotExist) {
+		slog.Warn("tabs.json could not be rewritten without its records and is gone",
+			"path", s.path, "error", err, "hint", "the tabs still come back; the next save writes a fresh "+tabsFileName)
+		return nil
+	}
+	if rerr != nil {
+		s.keepFile = true
+		slog.Error("tabs.json could not be rewritten without its records nor moved aside; tabs restored, but nothing is saved this run",
+			"path", s.path, "error", err, "rename_error", rerr,
+			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; fix /config and restart")
+		return nil
+	}
+	slog.Warn("tabs.json could not be rewritten without its records; moved aside",
+		"path", s.path, "aside", aside, "error", err, "hint", "the tabs still come back; the next save writes a fresh "+tabsFileName)
+	return nil
+}
+
+// processUID is the user a tabs.json must belong to before its records are trusted.
+var processUID = os.Geteuid
+
+// readPrivateFile reads path as readSmallFile does and reports, from the opened descriptor,
+// whether this process's user owns it and no other account can read or write it: a record
+// holds the argv kiro-cli reported.
+func readPrivateFile(ctx context.Context, path string, limit int) (data []byte, private bool, err error) {
+	f, fi, err := filesafe.OpenRegularNoFollow(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }() // read-only
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	private = ok && int64(st.Uid) == int64(processUID()) && fi.Mode().Perm()&0o077 == 0
+	data, err = filesafe.ReadBoundedFile(ctx, f, int64(limit))
+	return data, private, err
+}
+
 // moveAside renames an unreadable tabs.json (the link itself, for a symlink) so a save
-// cannot overwrite it; when even that fails the store refuses to arm.
+// cannot overwrite it; when even that fails nothing is saved this run. A file already
+// gone leaves nothing to protect.
 func (s *tabStore) moveAside(readErr error) {
-	aside := s.path + ".unreadable"
-	if err := os.Rename(s.path, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	aside, err := s.moveAsideName()
+	if errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("tabs.json unreadable and gone before it could be moved aside; no tabs restored",
+			"path", s.path, "error", readErr)
+		return
+	}
+	if err != nil {
 		s.keepFile = true
 		slog.Error("tabs.json unreadable and could not be moved aside; tabs are not saved this run",
 			"path", s.path, "error", readErr, "rename_error", err)
 		return
 	}
 	slog.Warn("tabs.json unreadable; no tabs restored",
-		"path", s.path, "error", readErr,
+		"path", s.path, "error", readErr, "aside", aside,
 		"hint", "the file was moved to "+aside+" and the next save writes a fresh "+tabsFileName)
 }
 
-// arm lets persist write, unless load found a file it could not move aside.
-func (s *tabStore) arm() {
-	if s == nil || s.keepFile {
-		return
+// moveAsideName renames tabs.json to the first free tabs.json.unreadable name, never
+// over an earlier one, and returns that name.
+func (s *tabStore) moveAsideName() (string, error) {
+	base := s.path + ".unreadable"
+	for i := range tabsAsideLimit {
+		aside := base
+		if i > 0 {
+			aside = fmt.Sprintf("%s.%d", base, i)
+		}
+		err := s.rename(s.path, aside)
+		if !errors.Is(err, fs.ErrExist) {
+			return aside, err
+		}
 	}
-	s.armed.Store(true)
+	return "", fmt.Errorf("%s through %s.%d all exist", base, base, tabsAsideLimit-1)
 }
 
-// persist saves the live set when it changed. mapped is the poller's tab -> kiro session
-// pairing; a tab missing from it falls back to its alias when that is a kiro session id,
-// which covers a restored tab before its first mapped pass.
-func (s *tabStore) persist(ctx context.Context, mgr sessionSetCapturer, mapped map[terminal.SessionID]string) {
-	if s == nil || !s.armed.Load() {
-		return
+// renameNoReplace renames from to to, failing with fs.ErrExist when to exists. A
+// filesystem without RENAME_NOREPLACE (renameat2(2): EINVAL) gets a hard link and an
+// unlink instead, which link(2) also never lets replace to.
+func renameNoReplace(from, to string) error {
+	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+		return linkThenRemove(os.Link, from, to)
 	}
-	set := mgr.CaptureSessionSet(func(info terminal.SessionInfo) string {
-		if id, ok := mapped[info.ID]; ok {
-			return id
-		}
-		if validKiroResumeID(info.Alias) {
-			return info.Alias
-		}
-		return ""
-	})
-	// The shutdown guarantee: cancelBase runs before mgr.Shutdown empties the set, so a
-	// capture that saw the emptied set sees a cancelled ctx here and never saves it.
-	if ctx.Err() != nil {
-		return
-	}
-	data, err := json.Marshal(set)
-	if err == nil && bytes.Equal(data, s.last) {
-		return
-	}
-	if err == nil {
-		_, err = filesafe.WriteFile(ctx, s.path, data,
-			filesafe.WithMode(0o600), filesafe.WithMaxBytes(terminal.MaxSessionSetBytes))
-	}
-	s.recordWrite(ctx, data, err)
-}
-
-// recordWrite logs a failed save once per failing run (Debug after that) and leaves last
-// alone so the next pass retries; a save that lands after failures says so.
-func (s *tabStore) recordWrite(ctx context.Context, data []byte, err error) {
 	if err != nil {
-		if ctx.Err() != nil {
-			return
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	}
+	return nil
+}
+
+// linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
+// the link itself moves. A filesystem without hard links gets a check then a rename,
+// safe because only one server runs against /config.
+func linkThenRemove(link func(oldname, newname string) error, from, to string) error {
+	err := link(from, to)
+	if err == nil {
+		return os.Remove(from)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if _, lerr := os.Lstat(to); !errors.Is(lerr, fs.ErrNotExist) {
+		if lerr == nil {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
 		}
-		level := slog.LevelWarn
-		if s.failing {
-			level = slog.LevelDebug
-		}
-		s.failing = true
-		slog.Log(ctx, level, "tabs.json write failed; the last saved tabs stay on disk", "path", s.path, "error", err)
-		return
+		return lerr
+	}
+	return os.Rename(from, to)
+}
+
+// managerOptions has the session manager keep tabs.json saved, with pending, the set load
+// read, kept whole until its restore starts; nil saves nothing. A kept file restoring
+// tabs gets a saver whose every save fails, so closing any tab answers 503: a tab the
+// file holds returns at the next start, one opened this run does not.
+func (s *tabStore) managerOptions(pending *terminal.SessionSet) []terminal.ManagerOption {
+	if s == nil || s.keepFile && pending == nil {
+		return nil
+	}
+	save := func(ctx context.Context, set terminal.SessionSet) error { return s.save(ctx, &set) }
+	if s.keepFile {
+		save = func(context.Context, terminal.SessionSet) error { return errTabsKept }
+	}
+	opts := []terminal.ManagerOption{terminal.WithSessionSetSave(save, nil)}
+	if pending != nil {
+		opts = append(opts, terminal.WithPendingRestore(pending))
+	}
+	return opts
+}
+
+// save writes set unless it equals what tabs.json holds. Each entry carries its tab's OSC
+// 7577 record, which names the conversation the restorer resumes; no resume token is
+// stored. An error leaves the change unpublished, and the engine retries it.
+func (s *tabStore) save(ctx context.Context, set *terminal.SessionSet) error {
+	data, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(data, s.last) {
+		return nil
+	}
+	if err := s.write(ctx, s.path, data); err != nil {
+		// A failed write may still have installed its bytes, so no set is known on disk.
+		s.last = nil
+		return err
 	}
 	s.last = data
-	if s.failing {
-		s.failing = false
-		slog.Info("tabs.json written again", "path", s.path)
+	return nil
+}
+
+// writeFile is the store's write: atomic, owner-only and bounded.
+func (s *tabStore) writeFile(ctx context.Context, path string, data []byte) error {
+	res, err := filesafe.WriteFile(ctx, path, data,
+		filesafe.WithMode(0o600), filesafe.WithMaxBytes(terminal.MaxSessionSetBytes))
+	if err == nil && !res.Durable && !s.nonDurable {
+		// The rename landed, so a killed server keeps it; only a power cut can lose it.
+		s.nonDurable = true
+		slog.Warn("tabs.json: this volume cannot sync the directory; a power cut may lose the last save", "path", path)
 	}
+	return err
 }
