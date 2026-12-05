@@ -237,8 +237,10 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	}
 	resume, alias := r.claim(i, conv)
 	if !resume {
-		// kiro-cli 3.6.0+ exits a second TUI on a conversation open in another tab, so a
-		// duplicate would come back crashed.
+		// kiro-cli 3.6.0+ exits a second TUI on a local conversation another tab holds the
+		// session lock of, so a local duplicate would come back crashed. A cloud conversation
+		// takes no local lock (tui.js YI), so its duplicate is dropped only to keep one tab
+		// per conversation.
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
 	}
