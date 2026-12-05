@@ -542,3 +542,75 @@ func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A record the pre-restore save trimmed to fit tabs.json's size limit stays dropped once its
+// tab is restored: the restorer built from the loaded set reports what tabs.json holds.
+func TestTabRestorer_restoreKeepsAPendingTrim(t *testing.T) {
+	big := func(n int) *terminal.ProgramResume {
+		return &terminal.ProgramResume{Argv: []string{"prog", strings.Repeat("x", n)}}
+	}
+	var entries []terminal.SessionSetEntry
+	for len(encodeSet(t, entrySet(entries...))) < terminal.MaxSessionSetBytes-3500 {
+		entries = append(entries, terminal.SessionSetEntry{ProgramResume: big(3000)})
+	}
+	last := len(entries)
+	entries = append(entries, terminal.SessionSetEntry{ProgramResume: big(1)})
+	pad := terminal.MaxSessionSetBytes - 10 - len(encodeSet(t, entrySet(entries...)))
+	entries[last].ProgramResume = big(1 + pad)
+
+	store := newTabStore(t.TempDir())
+	if err := os.WriteFile(store.path, encodeSet(t, entrySet(entries...)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, ok := store.load(t.Context())
+	if !ok || len(set.Sessions) != len(entries) {
+		t.Fatalf("load = %d entries, %v; want %d", len(set.Sessions), ok, len(entries))
+	}
+	gate := make(chan struct{})
+	var held atomic.Bool
+	write := store.write
+	store.write = func(ctx context.Context, path string, data []byte) error {
+		if held.Load() {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return write(ctx, path, data)
+	}
+	deps := newTestDeps(true)
+	deps.cmd = argvIgnoringCmd()
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	t.Cleanup(func() { close(gate) })
+	if _, err := mgr.CreateWith(terminal.CreateSpec{Build: build(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for len(readSavedSetIfAny(t, store.path).Sessions) != len(entries)+1 {
+		if time.Now().After(deadline) {
+			t.Fatal("no pre-restore save holding the live tab")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	saved := readSavedSet(t, store.path).Sessions
+	if saved[0].ProgramResume == nil || saved[last].ProgramResume != nil {
+		t.Fatalf("pre-restore save records: first=%v last=%v; want the last one trimmed", saved[0].ProgramResume != nil, saved[last].ProgramResume != nil)
+	}
+	held.Store(true)
+	var pending atomic.Bool
+	pending.Store(true)
+	newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending).
+		run(t.Context(), mgr, func() bool { return true })
+
+	list := mgr.List()
+	if len(list) != len(entries)+1 {
+		t.Fatalf("%d tabs after the restore, want %d", len(list), len(entries)+1)
+	}
+	if list[0].ProgramResume == nil || list[last].ProgramResume != nil {
+		t.Errorf("restored records: first=%v last=%v; want the first only, as tabs.json holds", list[0].ProgramResume != nil, list[last].ProgramResume != nil)
+	}
+}
