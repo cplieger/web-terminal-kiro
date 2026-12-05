@@ -40,7 +40,7 @@ type tabStore struct {
 	// write is filesafe.WriteFile with the store's options, and rename renameNoReplace;
 	// a test replaces them.
 	write     func(ctx context.Context, path string, data []byte) error
-	rename    func(from, to string) error
+	rename    func(from, to string) (string, error)
 	dir, path string
 	// last is the bytes last written or read, nil after a failed write, so a save writes
 	// only on change. The engine calls save one at a time, and load runs before the
@@ -196,73 +196,55 @@ func (s *tabStore) moveAsideName() (string, error) {
 		if i > 0 {
 			aside = fmt.Sprintf("%s.%d", base, i)
 		}
-		err := s.rename(s.path, aside)
+		landed, err := s.rename(s.path, aside)
 		if !errors.Is(err, fs.ErrExist) {
-			return aside, err
+			return landed, err
 		}
 	}
 	return "", fmt.Errorf("%s through %s.%d all exist", base, base, tabsAsideLimit-1)
 }
 
-// renameNoReplace renames from to to, failing with fs.ErrExist when to exists. A
-// filesystem without RENAME_NOREPLACE (renameat2(2): EINVAL) gets a hard link and an
-// unlink instead, which link(2) also never lets replace to.
-func renameNoReplace(from, to string) error {
+// renameNoReplace renames from to to, failing with fs.ErrExist when to exists, and
+// returns the path from now has. A filesystem without RENAME_NOREPLACE (renameat2(2):
+// EINVAL) gets a hard link and an unlink instead, which link(2) also never lets replace
+// to; one without hard links has from moved into a new directory to.
+func renameNoReplace(from, to string) (string, error) {
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
 		return linkThenRemove(os.Link, from, to)
 	}
 	if err != nil {
-		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+		return "", &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
-	return nil
+	return to, nil
 }
 
 // linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
 // the link itself moves. A filesystem without hard links gets reserveThenRename.
-func linkThenRemove(link func(oldname, newname string) error, from, to string) error {
+func linkThenRemove(link func(oldname, newname string) error, from, to string) (string, error) {
 	err := link(from, to)
 	if err == nil {
-		return os.Remove(from)
+		return to, os.Remove(from)
 	}
 	if errors.Is(err, fs.ErrExist) {
-		return err
+		return "", err
 	}
 	return reserveThenRename(from, to)
 }
 
-// reserveThenRename creates to exclusively, then renames from over that reservation, so a
-// name another process created first fails with fs.ErrExist and is never replaced. The
-// reservation is a directory when from is one: rename(2) puts a directory only over an
-// empty directory, and anything else only over a non-directory.
-func reserveThenRename(from, to string) error {
-	fi, err := os.Lstat(from)
-	if err != nil {
-		return err
+// reserveThenRename creates the directory to and moves from into it under its own base
+// name. A name another process created first fails with fs.ErrExist, and once to is a
+// directory no writer can put a file there (EISDIR), so nothing it writes is renamed over.
+func reserveThenRename(from, to string) (string, error) {
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return "", err
 	}
-	if fi.IsDir() {
-		err = os.Mkdir(to, 0o700)
-	} else {
-		var f *os.File
-		if f, err = os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-			err = f.Close()
-		}
+	landed := filepath.Join(to, filepath.Base(from))
+	if err := os.Rename(from, landed); err != nil {
+		_ = os.Remove(to) // removes only a still-empty reservation; the error is the rename's
+		return "", err
 	}
-	if err != nil {
-		return err
-	}
-	mine, err := os.Lstat(to)
-	if err == nil {
-		// os.Rename refuses any directory destination, the empty reservation included.
-		if err = syscall.Rename(from, to); err == nil {
-			return nil
-		}
-		err = &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
-	}
-	if cur, lerr := os.Lstat(to); lerr == nil && mine != nil && os.SameFile(mine, cur) {
-		_ = os.Remove(to) // our empty reservation; the error is the rename's
-	}
-	return err
+	return landed, nil
 }
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load

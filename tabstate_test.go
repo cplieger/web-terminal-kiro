@@ -226,7 +226,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if err := os.WriteFile(store.path, corrupt, 0o600); err != nil {
 			t.Fatalf("plant tabs.json: %v", err)
 		}
-		store.rename = func(string, string) error { return os.ErrPermission }
+		store.rename = func(string, string) (string, error) { return "", os.ErrPermission }
 		if _, ok := store.load(t.Context()); ok {
 			t.Fatal("load = ok, want nothing restored")
 		}
@@ -244,7 +244,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if err := os.WriteFile(store.path, []byte("{not json"), 0o600); err != nil {
 			t.Fatalf("plant tabs.json: %v", err)
 		}
-		store.rename = func(from, to string) error {
+		store.rename = func(from, to string) (string, error) {
 			if err := os.Remove(from); err != nil {
 				t.Fatalf("remove tabs.json before the rename: %v", err)
 			}
@@ -291,6 +291,31 @@ func TestTabStore_moveAsideKeepsEarlierCopies(t *testing.T) {
 	}
 }
 
+// Without hard links, the file moved aside sits inside the new directory, and the log
+// names that path.
+func TestTabStore_moveAsideWithoutHardLinks(t *testing.T) {
+	logs := capturedLog(t)
+	store := newTabStore(t.TempDir())
+	planted := []byte("{bad boot")
+	if err := os.WriteFile(store.path, planted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noLinks := func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	}
+	store.rename = func(from, to string) (string, error) { return linkThenRemove(noLinks, from, to) }
+	if _, ok := store.load(t.Context()); ok {
+		t.Fatal("load = ok, want nothing restored")
+	}
+	landed := filepath.Join(store.path+".unreadable", tabsFileName)
+	if got := mustReadFile(t, landed); !bytes.Equal(got, planted) {
+		t.Errorf("%s = %q, want the bad boot's bytes", landed, got)
+	}
+	if !strings.Contains(logs.String(), "aside="+landed) {
+		t.Errorf("log does not name %s:\n%s", landed, logs)
+	}
+}
+
 // The no-replace rename's fallback, with or without hard links, refuses an existing name
 // and moves a symlink itself.
 func TestLinkThenRemove(t *testing.T) {
@@ -310,38 +335,53 @@ func TestLinkThenRemove(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		link func(oldname, newname string) error
+		// inside is whether a move to to lands at to/<base of from>.
+		inside bool
 	}{
-		{"hard links", os.Link},
-		{"no hard links", noLinks},
+		{"hard links", os.Link, false},
+		{"no hard links", noLinks, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := linkThenRemove(tc.link, link, taken); !errors.Is(err, fs.ErrExist) {
+			if _, err := linkThenRemove(tc.link, link, taken); !errors.Is(err, fs.ErrExist) {
 				t.Errorf("onto an existing name = %v, want fs.ErrExist", err)
 			}
 			if got := mustReadFile(t, taken); string(got) != taken {
 				t.Errorf("the existing name now holds %q", got)
 			}
 			moved := filepath.Join(t.TempDir(), "moved")
-			if err := linkThenRemove(tc.link, link, moved); err != nil {
+			landed, err := linkThenRemove(tc.link, link, moved)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if fi, err := os.Lstat(moved); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-				t.Errorf("moved is not the link (%v)", err)
+			want := moved
+			if tc.inside {
+				want = filepath.Join(moved, "link")
+			}
+			if landed != want {
+				t.Errorf("landed at %s, want %s", landed, want)
+			}
+			if fi, err := os.Lstat(landed); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+				t.Errorf("%s is not the link (%v)", landed, err)
 			}
 			if _, err := os.Lstat(link); !os.IsNotExist(err) {
 				t.Errorf("the old name is still there (%v)", err)
 			}
-			if err := os.Rename(moved, link); err != nil {
+			if err := os.Rename(landed, link); err != nil {
 				t.Fatal(err)
 			}
 			dirFrom, dirTo := filepath.Join(t.TempDir(), "d"), filepath.Join(t.TempDir(), "d")
 			if err := os.MkdirAll(filepath.Join(dirFrom, "kept"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := linkThenRemove(tc.link, dirFrom, dirTo); err != nil {
+			landed, err = linkThenRemove(tc.link, dirFrom, dirTo)
+			if err != nil {
 				t.Fatalf("move a directory = %v", err)
 			}
-			if _, err := os.Lstat(filepath.Join(dirTo, "kept")); err != nil {
+			// link(2) never takes a directory, so it always lands inside the reservation.
+			if want := filepath.Join(dirTo, "d"); landed != want {
+				t.Errorf("the directory landed at %s, want %s", landed, want)
+			}
+			if _, err := os.Lstat(filepath.Join(landed, "kept")); err != nil {
 				t.Errorf("the moved directory lost its entry (%v)", err)
 			}
 		})
@@ -349,41 +389,52 @@ func TestLinkThenRemove(t *testing.T) {
 }
 
 // Without hard links, a name another process creates while the fallback runs keeps that
-// process's bytes: the move fails rather than replace them.
+// process's bytes: the move fails rather than replace them, whether the creator opens the
+// name exclusively or writes it the ordinary way (cp, a shell redirect).
 func TestLinkThenRemove_competingCreator(t *testing.T) {
 	noLinks := func(oldname, newname string) error {
 		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
 	}
-	dir := t.TempDir()
-	from, to := filepath.Join(dir, "tabs.json"), filepath.Join(dir, "tabs.json.unreadable")
-	for i := range 1000 {
-		if err := os.WriteFile(from, []byte("bad boot"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		created := make(chan bool)
-		go func() {
-			f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	for _, tc := range []struct {
+		name  string
+		write func(path string) error
+	}{
+		{"exclusive create", func(path string) error {
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err == nil {
 				_, err = f.WriteString("repair")
 				err = errors.Join(err, f.Close())
 			}
-			created <- err == nil
-		}()
-		moveErr := linkThenRemove(noLinks, from, to)
-		if <-created {
-			if got := mustReadFile(t, to); string(got) != "repair" {
-				t.Fatalf("round %d: the creator's copy holds %q after the move (%v)", i, got, moveErr)
+			return err
+		}},
+		{"ordinary write", func(path string) error { return os.WriteFile(path, []byte("repair"), 0o600) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			from, to := filepath.Join(dir, "tabs.json"), filepath.Join(dir, "tabs.json.unreadable")
+			for i := range 1000 {
+				if err := os.WriteFile(from, []byte("bad boot"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				created := make(chan bool)
+				go func() { created <- tc.write(to) == nil }()
+				_, moveErr := linkThenRemove(noLinks, from, to)
+				if <-created {
+					if got := mustReadFile(t, to); string(got) != "repair" {
+						t.Fatalf("round %d: the creator's copy holds %q after the move (%v)", i, got, moveErr)
+					}
+					if !errors.Is(moveErr, fs.ErrExist) {
+						t.Fatalf("round %d: move = %v, want fs.ErrExist", i, moveErr)
+					}
+				}
+				if err := os.RemoveAll(to); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(from); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal(err)
+				}
 			}
-			if !errors.Is(moveErr, fs.ErrExist) {
-				t.Fatalf("round %d: move = %v, want fs.ErrExist", i, moveErr)
-			}
-		}
-		if err := os.Remove(to); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Remove(from); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
+		})
 	}
 }
 
