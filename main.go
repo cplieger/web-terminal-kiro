@@ -182,8 +182,8 @@ func parseTrustedInstallUIDs() []int {
 // sessionCommand builds the per-session PTY command: `kiro-cli chat` behind a sign-in
 // guard that runs `kiro-cli login --use-device-flow` in the terminal first when `whoami`
 // exits non-zero. The device flow is the only sign-in that works here: kiro-cli's
-// default flow opens a browser on THIS host, a headless container. Only the final chat
-// keeps the tab's OSC7577_TOKEN. The script never interpolates cliPath or chatArgs
+// default flow opens a browser on THIS host, a headless container. Only the final chat and
+// resumeCheck, this binary at an absolute path, get the tab's OSC7577_TOKEN. The script never interpolates cliPath or chatArgs
 // ($0 and the positional params), so shell metacharacters cannot inject into it. Called
 // once per SESSION, because cliPath is the manager's ACTIVE version directory.
 func sessionCommand(cliPath string, chatArgs ...string) []string {
@@ -195,11 +195,12 @@ if ! (unset OSC7577_TOKEN; exec "$0" whoami) >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not signed in. Starting the device-flow sign-in.' 'Tap or click the URL it prints. Confirm the code there. The chat starts here on its own.' ''
 (unset OSC7577_TOKEN; exec "$0" login --use-device-flow) || exit 1
 fi
-if [ -n "${WT_RESUME_RECORD-}" ] && { [ ! -f "$WT_RESUME_RECORD" ] || [ ! -r "$WT_RESUME_RECORD" ]; }; then
-printf '%s\n' 'The saved conversation is gone. Starting a new chat.'
-body="pid=$$:time=$(unset OSC7577_TOKEN; exec date +%s):clear=1"
-mac=$(printf '%s:%s' "$body" "${OSC7577_TOKEN-}" | (unset OSC7577_TOKEN; exec sha256sum))
-printf '\033]7577;%s:mac=%s\033\\' "$body" "${mac%% *}"
+if [ -n "${WT_RESUME_RECORD-}" ]; then
+"${WT_RESUME_CHECK-}" resume-check
+case $? in
+0) ;;
+3)
+printf '%s\n' 'The saved conversation is gone or damaged. Starting a new chat.'
 skip='' opts=1
 for a do
 shift
@@ -208,8 +209,14 @@ if [ "$a" = -- ]; then opts=''; fi
 if [ -n "$opts" ] && [ "$a" = --resume-id ]; then skip=1; continue; fi
 set -- "$@" "$a"
 done
+;;
+*)
+printf '%s\n' 'The saved conversation could not be checked. Close this tab and open a new one.'
+exit 1
+;;
+esac
 fi
-unset WT_RESUME_RECORD
+unset WT_RESUME_RECORD WT_RESUME_CHECK
 exec "$0" chat "$@"`
 	return append([]string{"/bin/sh", "-c", script, cliPath}, chatArgs...)
 }
@@ -218,10 +225,9 @@ exec "$0" chat "$@"`
 const chatArgsAt = 4
 
 // resumeRecordKey names the local record a restored tab resumes. sessionCommand drops the
-// tab's --resume-id when the record is not a readable file at launch: kiro-cli 3.8.0
-// resumes a remote session under an id it cannot read locally (tui.js Lgn), and no option
-// forbids that. It first sends an OSC 7577 clear, so the tab stops saving the gone
-// conversation before the fresh chat reports its own.
+// tab's --resume-id when, right before kiro-cli starts, resumeCheck finds the record no
+// longer names the conversation: kiro-cli 3.8.0 resumes a remote session under an id it
+// cannot read locally (tui.js Lgn), and no option forbids that.
 const resumeRecordKey = "WT_RESUME_RECORD"
 
 // loopbackHint renders the address an in-container caller uses to reach this
@@ -251,6 +257,9 @@ func main() {
 	// kiro-cli copies with.
 	if slices.Contains(osc52copy.Names(), filepath.Base(os.Args[0])) {
 		os.Exit(clipboardCopy())
+	}
+	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
+		os.Exit(resumeCheckMain())
 	}
 	if len(os.Args) == 2 && os.Args[1] == "health" {
 		os.Exit(healthCommand(os.Stderr, listenAddr()))

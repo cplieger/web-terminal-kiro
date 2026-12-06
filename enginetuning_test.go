@@ -18,8 +18,8 @@ import (
 )
 
 // TestMain lets a test run this package's test binary as the launcher or the clipboard
-// stand-in, the way the image's kas-node and xclip links run the server binary, or as the
-// fake kiro-cli.
+// stand-in, the way the image's kas-node and xclip links run the server binary, as the
+// launch's record check, or as the fake kiro-cli.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == kasNodeLauncherName {
 		err := execKasNode(os.Getenv(kasRealNodeKey), os.Args[1:])
@@ -28,6 +28,9 @@ func TestMain(m *testing.M) {
 	}
 	if slices.Contains(osc52copy.Names(), filepath.Base(os.Args[0])) {
 		os.Exit(clipboardCopy())
+	}
+	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
+		os.Exit(resumeCheckMain())
 	}
 	if home, ok := os.LookupEnv(fakeKiroCLIHomeKey); ok {
 		os.Exit(runFakeKiroCLI(home, os.Getenv(fakeKiroCLIListKey), os.Args[1:]))

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -299,14 +300,16 @@ type restoredTab struct {
 	rec    terminal.ProgramResume
 }
 
-// env is env plus the record sessionCommand requires: a local resume's record, else empty,
-// so a WT_RESUME_RECORD the server inherited never reaches a launch.
+// env is env plus what sessionCommand's record check needs: a local resume's record and this
+// binary, else empty, so a value the server inherited never reaches a launch. A binary
+// os.Executable cannot name stays empty, which ends the launch.
 func (r *restoredTab) env(env []string) []string {
-	record := ""
+	record, check := "", ""
 	if r != nil && r.conv != nil && !r.conv.cloud {
 		record = r.record
+		check, _ = os.Executable()
 	}
-	return append(env, resumeRecordKey+"="+record)
+	return append(env, resumeRecordKey+"="+record, resumeCheckKey+"="+check)
 }
 
 // newSessionBuilder returns the per-session handler factory for one restored tab (nil

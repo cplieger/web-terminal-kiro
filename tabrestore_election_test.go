@@ -201,6 +201,31 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 		}
 		awaitHandlerText(t, h, "[fresh]")
 	})
+
+	for _, tc := range []struct{ name, body string }{
+		{"the record names another conversation", `{"id":"` + resumeB + `","title":"t"}`},
+		{"the record is truncated", `{"id":"` + resumeA + `","title":"t`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+			if !ok || spec.Defer {
+				t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h := spec.Build("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatal(err)
+			}
+			awaitHandlerText(t, h, "[fresh]")
+		})
+	}
 }
 
 // TestTabRestorer_localRecordGoneDuringSignIn: a conversation whose record vanishes while

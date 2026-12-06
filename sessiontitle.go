@@ -341,9 +341,9 @@ var errNoRecordID = errors.New("session.json names no id")
 // fs.ErrNotExist means no entry at path; a link to nothing is an error of its own.
 // O_NONBLOCK keeps a FIFO from blocking the open.
 func readRecordID(ctx context.Context, path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- a session.json under the kiro session store
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 G703 -- a session.json under the kiro session store, picked by this server
 	if err != nil {
-		if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil {
+		if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil { // #nosec G703 -- the same path
 			return "", errors.New("session.json is a link to nothing")
 		}
 		return "", err
