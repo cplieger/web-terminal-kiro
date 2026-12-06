@@ -4,17 +4,17 @@ go 1.27.4
 
 require (
 	github.com/coder/websocket v1.8.15
-	github.com/cplieger/go/envx/v2 v2.0.0
+	github.com/cplieger/go/envx/v2 v2.0.0-dev.3
 	github.com/cplieger/go/filesafe v1.2.0
 	github.com/cplieger/go/health/v2 v2.0.0
-	github.com/cplieger/go/httpserver/v2 v2.0.0
+	github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16
 	github.com/cplieger/go/httpwire v1.0.0-dev.15
 	github.com/cplieger/go/masked v1.0.0
 	github.com/cplieger/go/pathinside v1.1.0
 	github.com/cplieger/go/slogx v1.1.0
 	github.com/cplieger/go/textsafe v1.1.0
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.32
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.17
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.18
 	golang.org/x/sys v0.50.0
 )
 
