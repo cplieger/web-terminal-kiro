@@ -32,8 +32,8 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
 		os.Exit(resumeCheckMain())
 	}
-	if home, ok := os.LookupEnv(fakeKiroCLIHomeKey); ok {
-		os.Exit(runFakeKiroCLI(home, os.Getenv(fakeKiroCLIListKey), os.Args[1:]))
+	if len(os.Args) > 1 && os.Args[1] == fakeKiroCLIArg {
+		os.Exit(runFakeKiroCLI(os.Getenv(fakeKiroCLIHomeKey), os.Getenv(fakeKiroCLIListKey), os.Args[2:]))
 	}
 	os.Exit(m.Run())
 }

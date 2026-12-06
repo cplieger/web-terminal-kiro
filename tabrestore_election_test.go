@@ -35,7 +35,7 @@ func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 		t.Fatal(err)
 	}
 	cli := filepath.Join(dir, "kiro-cli")
-	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "='" + home + "' " + fakeKiroCLIListKey + "='" + list + "' '" + exe + "' \"$@\"\n"
+	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "='" + home + "' " + fakeKiroCLIListKey + "='" + list + "' '" + exe + "' " + fakeKiroCLIArg + " \"$@\"\n"
 	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}
@@ -43,13 +43,19 @@ func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 }
 
 const (
+	fakeKiroCLIArg     = "fake-kiro-cli"
 	fakeKiroCLIHomeKey = "WTK_TEST_FAKE_KIRO_CLI_HOME"
 	fakeKiroCLIListKey = "WTK_TEST_FAKE_KIRO_CLI_LIST"
 )
 
-// runFakeKiroCLI is fakeKiroCLI's body: args are kiro-cli's, after the program name.
+// runFakeKiroCLI is fakeKiroCLI's body: args are kiro-cli's, after the program name. It
+// answers only the subcommands sessionCommand runs, so a stray invocation fails loudly.
 func runFakeKiroCLI(home, list string, args []string) int {
-	if len(args) > 0 && args[0] == "whoami" {
+	if len(args) == 0 || (args[0] != "whoami" && args[0] != "chat") {
+		fmt.Fprintf(os.Stderr, "fake kiro-cli: unknown command %q\n", args)
+		return 2
+	}
+	if args[0] == "whoami" {
 		return 0
 	}
 	id, cloud := "", false
@@ -126,6 +132,34 @@ func joinLines(lines []string) string {
 		s += l + "\n"
 	}
 	return s
+}
+
+// TestFakeKiroCLI_runsOnlyAsItsHelper: the fake's environment, inherited by a test run,
+// neither diverts that run nor skips its tests.
+func TestFakeKiroCLI_runsOnlyAsItsHelper(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), fakeKiroCLIHomeKey+"="+t.TempDir(), fakeKiroCLIListKey+"="+filepath.Join(t.TempDir(), "remote"))
+
+	t.Run("an inherited environment still runs the tests", func(t *testing.T) {
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^$")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "PASS") {
+			t.Fatalf("test binary run: %v, output %q; want the testing framework's PASS", err, out)
+		}
+	})
+
+	t.Run("an unknown command fails", func(t *testing.T) {
+		cmd := exec.CommandContext(t.Context(), exe, fakeKiroCLIArg, "version")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 2 {
+			t.Fatalf("fake kiro-cli version: %v, output %q; want exit 2", err, out)
+		}
+	})
 }
 
 // TestTabRestorer_localRecordGoneBeforeLaunch: a local conversation whose record vanishes
