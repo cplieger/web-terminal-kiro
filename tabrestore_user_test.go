@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
@@ -181,5 +183,47 @@ func TestTabRestore_untrustedMalformedRecordKeepsTheTabs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// reuidChildKey marks a re-run of the test binary that loads its working directory's
+// tabs.json with its real uid changed, so the change never reaches the other tests.
+const reuidChildKey = "WTK_TEST_REUID_CHILD"
+
+// A server whose real and effective uids differ trusts no record, so loading a private
+// file of its own user rewrites it without them: a later start with matching ids cannot
+// resume what this one dropped.
+func TestTabStore_mismatchedUIDsScrubTheRecords(t *testing.T) {
+	if os.Getenv(reuidChildKey) == "1" {
+		if err := syscall.Setreuid(65534, 0); err != nil {
+			t.Fatalf("setreuid: %v", err)
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := newTabStore(dir).load(context.Background()); !ok {
+			t.Fatal("load found nothing to restore")
+		}
+		return
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("only root can run with differing real and effective uids")
+	}
+	configDir := t.TempDir()
+	path := filepath.Join(configDir, tabsFileName)
+	set := entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa", PinnedTitle: "pin", ProgramResume: localRecord(resumeA)})
+	if err := os.WriteFile(path, encodeSet(t, set), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTabStore_mismatchedUIDsScrubTheRecords$", "-test.count=1")
+	cmd.Dir = configDir
+	cmd.Env = append(os.Environ(), reuidChildKey+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("load with differing uids: %v\n%s", err, out)
+	}
+	saved := readSavedSet(t, path)
+	if len(saved.Sessions) != 1 || saved.Sessions[0].ProgramResume != nil || saved.Sessions[0].PinnedTitle != "pin" {
+		t.Errorf("tabs.json after the load = %+v, want the pinned tab with no record", saved.Sessions)
 	}
 }

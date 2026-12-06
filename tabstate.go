@@ -94,21 +94,18 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 		s.moveAside(err)
 		return terminal.SessionSet{}, false
 	}
-	if !private || set.UID == nil || *set.UID != processUID() {
-		if err := s.scrub(ctx, data, &set, private); err != nil {
-			return terminal.SessionSet{}, false
-		}
-		return set, true
+	if err := s.scrub(ctx, data, &set, private); err != nil {
+		return terminal.SessionSet{}, false
 	}
-	s.last = data
 	return set, true
 }
 
-// scrub rewrites a file whose records were dropped, set being what is left, so a later
-// chmod, chown or user change cannot resume them while no restore has saved yet. A scrub
-// that cannot be written moves the file aside instead, and one that can do neither keeps
-// it, restoring the tabs with saves refused. Its error is ctx's when ctx ended first: the
-// file is then kept and nothing restored.
+// scrub keeps a private file that encodes exactly set and otherwise rewrites it as set,
+// which is what the parse kept: the engine drops every record it will not trust, so a
+// later chmod, chown or user change cannot resume them while no restore has saved yet.
+// A scrub that cannot be written moves the file aside instead, and one that can do
+// neither keeps it, restoring the tabs with saves refused. Its error is ctx's when ctx
+// ended first: the file is then kept and nothing restored.
 func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.SessionSet, private bool) error {
 	if !private {
 		slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
