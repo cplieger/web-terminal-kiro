@@ -145,3 +145,33 @@ func TestTabRestorer_expiringOwnerLeavesTheConversation(t *testing.T) {
 		}
 	})
 }
+
+// TestTabRestorer_recordEndingInThePlan pins that a record ending after the engine's own
+// expiry check is treated as the engine treats an ended one: an exited entry, kept only for
+// its record, is not restored, and any other entry opens fresh.
+func TestTabRestorer_recordEndingInThePlan(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		exited bool
+		want   string // what plan builds, "" fresh, "skip" not restored
+	}{
+		{"an exited entry is not restored", true, "skip"},
+		{"a running entry opens fresh", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			build, built := recordingBuilder()
+			e := terminal.SessionSetEntry{Alias: resumeA, Exited: tc.exited, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA), Expires: time.Now().Add(-time.Millisecond)}}
+			set := entrySet(e)
+			var pending atomic.Bool
+			r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
+			spec, ok := r.plan(t.Context(), 0, e)
+			got := "skip"
+			if ok {
+				got = built(spec)
+			}
+			if got != tc.want {
+				t.Errorf("plan built %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -224,7 +224,12 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	}
 	// The engine checked Expires before this call; elect's store scan can outlast what was
 	// left, and a claim on an ended record would take the conversation from a live duplicate.
+	// An exited entry was kept only for its record, so it goes as the engine would drop it.
 	if end := e.ProgramResume.Expires; !end.IsZero() && time.Now().After(end) {
+		if e.Exited {
+			slog.Info("tab restore: stored record of a quit kiro-cli ended during the restore; not restored", "index", i)
+			return terminal.CreateSpec{}, false
+		}
 		slog.Info("tab restore: stored record ended during the restore; restored with a fresh chat", "index", i)
 		return fresh, true
 	}
