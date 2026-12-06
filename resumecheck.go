@@ -28,14 +28,19 @@ func resumeCheckMain() int {
 }
 
 // resumeCheck returns 0 when the session.json at record still names, as kiro-cli reads it, the
-// conversation its directory is named for. Otherwise it writes to w an OSC 7577 clear signed
+// conversation its directory is named for, below a hash directory that is not a link
+// (linkedHashHolds owns why). Otherwise it writes to w an OSC 7577 clear signed
 // with token for pid, so the tab stops saving the conversation, and returns resumeCheckFresh;
 // it returns 1 when it cannot write that clear.
 // https://www.superlogical.com/rex/docs/build/program-resume
 func resumeCheck(w io.Writer, record, token string, pid int, now time.Time) int {
-	id, err := readRecordID(context.Background(), record)
-	if err == nil && id == filepath.Base(filepath.Dir(record)) {
-		return 0
+	conv := filepath.Dir(record)
+	hash, err := os.Lstat(filepath.Dir(conv)) // #nosec G703 -- the record path the server set for this launch
+	if err == nil && hash.IsDir() {
+		id, err := readRecordID(context.Background(), record)
+		if err == nil && id == filepath.Base(conv) {
+			return 0
+		}
 	}
 	if token == "" {
 		return 1

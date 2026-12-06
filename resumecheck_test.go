@@ -34,6 +34,14 @@ func TestResumeCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "tab-token", resumeCheckFresh, clear},
+		{"below a linked hash directory", func(t *testing.T, path string) {
+			hash := filepath.Dir(filepath.Dir(path))
+			target := filepath.Join(t.TempDir(), "hash")
+			writeRecord(`{"id":"`+resumeA+`"}`)(t, filepath.Join(target, resumeA, "session.json"))
+			if err := os.Symlink(target, hash); err != nil {
+				t.Fatal(err)
+			}
+		}, "tab-token", resumeCheckFresh, clear},
 		{"no token to sign with", writeRecord(`{"id":"` + resumeB + `"}`), "", 1, ""},
 	}
 	for _, tc := range cases {

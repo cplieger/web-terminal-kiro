@@ -20,8 +20,8 @@ import (
 )
 
 // fakeKiroCLI is a kiro-cli whose chat resolves --resume-id as 3.8.0 does (tui.js Lgn): the
-// local record first, when it names the id, then the session list, switching to cloud mode
-// when the id is a remote session there. It prints what it opened, then echoes its input.
+// local record first, when it names the id below a hash directory that is not a link, then
+// the session list, switching to cloud mode when the id is a remote session there. It prints what it opened, then echoes its input.
 // It is this test binary, run through TestMain.
 func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 	t.Helper()
@@ -82,6 +82,9 @@ func fakeKiroCLIOpens(home, list, id string, cloud bool) string {
 	if !cloud {
 		records, _ := filepath.Glob(filepath.Join(home, ".kiro", "sessions", "*", id, "session.json"))
 		for _, path := range records {
+			if hd, err := os.Lstat(filepath.Dir(filepath.Dir(path))); err != nil || !hd.IsDir() {
+				continue
+			}
 			if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
 				continue
 			}
@@ -228,6 +231,32 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 		if err := os.Mkdir(record, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[fresh]")
+	})
+
+	t.Run("the hash directory becomes a link", func(t *testing.T) {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		plantRecord(t, home, resumeA, resumeA, "t")
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		hash := filepath.Join(home, ".kiro", "sessions", "hash0")
+		moved := filepath.Join(t.TempDir(), "hash0")
+		if err := os.Rename(hash, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, hash); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(hash) })
 		h := spec.Build("tab")
 		t.Cleanup(func() { shutdownHandler(t, h) })
 		if err := h.StartEager(); err != nil {
