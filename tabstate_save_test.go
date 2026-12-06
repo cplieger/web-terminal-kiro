@@ -195,7 +195,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 		plant(t, store)
 		planted := mustReadFile(t, store.path)
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
-		store.rename = func(string, string) (string, error) { return "", os.ErrPermission }
+		store.rename = func(string, string) error { return os.ErrPermission }
 		set, ok := store.load(t.Context())
 		if !ok || len(set.Sessions) != 1 {
 			t.Fatalf("load = %+v, %v; want the tab restored", set, ok)
@@ -210,7 +210,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 		plant(t, store)
 		write := store.write
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
-		store.rename = func(from, to string) (string, error) {
+		store.rename = func(from, to string) error {
 			if err := os.Remove(from); err != nil {
 				t.Fatalf("remove tabs.json before the rename: %v", err)
 			}
@@ -266,7 +266,7 @@ func TestTabStore_keptFileRefusesTheClose(t *testing.T) {
 	planted := mustReadFile(t, path)
 	b := bootWith(t, configDir, t.TempDir(), t.TempDir(), func(s *tabStore) {
 		s.write = func(context.Context, string, []byte) error { return os.ErrPermission }
-		s.rename = func(string, string) (string, error) { return "", os.ErrPermission }
+		s.rename = func(string, string) error { return os.ErrPermission }
 	})
 	b.lastSaveFails = true
 	if !b.restore || !b.pending.Load() {

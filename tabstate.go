@@ -40,7 +40,7 @@ type tabStore struct {
 	// write is filesafe.WriteFile with the store's options, and rename renameNoReplace;
 	// a test replaces them.
 	write     func(ctx context.Context, path string, data []byte) error
-	rename    func(from, to string) (string, error)
+	rename    func(from, to string) error
 	dir, path string
 	// last is the bytes last written or read, nil after a failed write, so a save writes
 	// only on change. The engine calls save one at a time, and load runs before the
@@ -196,55 +196,29 @@ func (s *tabStore) moveAsideName() (string, error) {
 		if i > 0 {
 			aside = fmt.Sprintf("%s.%d", base, i)
 		}
-		landed, err := s.rename(s.path, aside)
+		err := s.rename(s.path, aside)
+		if err == nil {
+			return aside, nil
+		}
 		if !errors.Is(err, fs.ErrExist) {
-			return landed, err
+			return "", err
 		}
 	}
 	return "", fmt.Errorf("%s through %s.%d all exist", base, base, tabsAsideLimit-1)
 }
 
-// renameNoReplace renames from to to, failing with fs.ErrExist when to exists, and
-// returns the path from now has. A filesystem without RENAME_NOREPLACE (renameat2(2):
-// EINVAL) gets a hard link and an unlink instead, which link(2) also never lets replace
-// to; one without hard links has from moved into a new directory to.
-func renameNoReplace(from, to string) (string, error) {
-	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
-	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
-		return linkThenRemove(os.Link, from, to)
-	}
-	if err != nil {
-		return "", &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
-	}
-	return to, nil
-}
+// renameat2 is unix.Renameat2; a test replaces it.
+var renameat2 = unix.Renameat2
 
-// linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
-// the link itself moves. A filesystem without hard links gets reserveThenRename.
-func linkThenRemove(link func(oldname, newname string) error, from, to string) (string, error) {
-	err := link(from, to)
-	if err == nil {
-		return to, os.Remove(from)
+// renameNoReplace renames from to to, failing with fs.ErrExist when to exists. A
+// filesystem without RENAME_NOREPLACE (renameat2(2): EINVAL) fails the move, so the
+// caller keeps the file where it is: no other move is safe from a writer that creates or
+// repairs either name meanwhile.
+func renameNoReplace(from, to string) error {
+	if err := renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE); err != nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
-	if errors.Is(err, fs.ErrExist) {
-		return "", err
-	}
-	return reserveThenRename(from, to)
-}
-
-// reserveThenRename creates the directory to and moves from into it under its own base
-// name. A name another process created first fails with fs.ErrExist, and once to is a
-// directory no writer can put a file there (EISDIR), so nothing it writes is renamed over.
-func reserveThenRename(from, to string) (string, error) {
-	if err := os.Mkdir(to, 0o700); err != nil {
-		return "", err
-	}
-	landed := filepath.Join(to, filepath.Base(from))
-	if err := os.Rename(from, landed); err != nil {
-		_ = os.Remove(to) // removes only a still-empty reservation; the error is the rename's
-		return "", err
-	}
-	return landed, nil
+	return nil
 }
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load
