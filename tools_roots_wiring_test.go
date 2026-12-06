@@ -107,5 +107,5 @@ func TestEntrypointSecuresEveryRootTheEngineJudges(t *testing.T) {
 		}
 		t.Fatalf("toolbelt.New after tightening: %v", err)
 	}
-	eng.Close()
+	stopEngine(t, eng)()
 }

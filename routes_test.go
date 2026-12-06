@@ -1197,7 +1197,7 @@ func newToolsDeps(t *testing.T) *routeDeps {
 	if err != nil {
 		t.Fatalf("toolbelt.New: %v", err)
 	}
-	t.Cleanup(eng.Close)
+	t.Cleanup(stopEngine(t, eng))
 	var ready atomic.Bool
 	ready.Store(true)
 	staticSrv, _ := testStaticSurface()

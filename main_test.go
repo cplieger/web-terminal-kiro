@@ -837,7 +837,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if err != nil {
 			t.Fatalf("toolbelt.New: %v", err)
 		}
-		t.Cleanup(eng.Close)
+		t.Cleanup(stopEngine(t, eng))
 		return eng, manifestPath
 	}
 	t.Run("enabled catalog-marked LSP silences the warn", func(t *testing.T) {
@@ -1080,7 +1080,7 @@ func TestAwaitBootConvergence_waitFailureLiftsGateDegraded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toolbelt.New: %v", err)
 	}
-	t.Cleanup(eng.Close)
+	t.Cleanup(stopEngine(t, eng))
 
 	var verdicts []string
 	awaitBootConvergence(t.Context(), eng, "no-such-job-id", func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
@@ -2149,9 +2149,9 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	}
 	job, _, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
 	if rerr != nil || job == nil {
-		t.Fatalf("Reconcile = %v, %v; want an enqueued job for Close to cancel", job, rerr)
+		t.Fatalf("Reconcile = %v, %v; want an enqueued job for Shutdown to cancel", job, rerr)
 	}
-	eng.Close() // the SIGTERM shape: Engine.Close cancels the active job
+	stopEngine(t, eng)() // the SIGTERM shape: Engine.Shutdown cancels the active job
 
 	var verdicts []string
 	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
@@ -2208,7 +2208,7 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toolbelt.New: %v", err)
 	}
-	t.Cleanup(eng.Close)
+	t.Cleanup(stopEngine(t, eng))
 	job, _, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
 	if rerr != nil || job == nil {
 		t.Fatalf("Reconcile = %v, %v; want an enqueued job still running when the ctx is cancelled", job, rerr)

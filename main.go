@@ -1199,14 +1199,27 @@ func degradedRuntime() toolsRuntime {
 	}
 }
 
-// close stops the runtime's goroutines and waits for them, then closes the engine,
-// so none of them logs or calls the engine after close returns.
+// toolsShutdownGrace bounds the tools engine's stop, which runs after the
+// session teardown's shutdownGrace: the two together stay under Docker's default
+// 10 s stop timeout. An install still running then has its commands killed, and
+// an apt install it interrupted reports dpkg as interrupted on the next attempt.
+const toolsShutdownGrace = 3 * time.Second
+
+// close stops the runtime's goroutines and waits for them, then shuts the engine
+// down within toolsShutdownGrace, so none of them logs or calls the engine after
+// close returns.
 func (t *toolsRuntime) close() {
 	if t.stop != nil {
 		t.stop()
 	}
-	if t.engine != nil {
-		t.engine.Close()
+	if t.engine == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), toolsShutdownGrace)
+	defer cancel()
+	if err := t.engine.Shutdown(ctx); err != nil {
+		slog.Warn("tools engine did not stop within its grace; the commands it still ran were killed",
+			"grace", toolsShutdownGrace, "error", err)
 	}
 }
 
