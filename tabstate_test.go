@@ -232,6 +232,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if n := strings.Count(logs.String(), tabsKeptMsg); n != 1 {
 			t.Errorf("could-not-move Errors = %d, want 1", n)
 		}
+		wantKeptHint(t, logs, store.path)
 		if opts := store.managerOptions(nil); opts != nil {
 			t.Errorf("managerOptions = %d options, want none so the unmovable file is never saved over", len(opts))
 		}
@@ -313,8 +314,18 @@ func TestTabStore_noRenameNoReplaceKeepsTheFile(t *testing.T) {
 	if n := strings.Count(logs.String(), tabsKeptMsg); n != 1 {
 		t.Errorf("could-not-move Errors = %d, want 1", n)
 	}
+	wantKeptHint(t, logs, store.path)
 	if opts := store.managerOptions(nil); opts != nil {
 		t.Errorf("managerOptions = %d options, want none so the kept file is never saved over", len(opts))
+	}
+}
+
+// wantKeptHint checks the log tells the operator how to end a keep, which a restart alone
+// does not where the move fails at every start.
+func wantKeptHint(t *testing.T, logs *strings.Builder, path string) {
+	t.Helper()
+	if want := "move " + path + " aside by hand, then restart"; !strings.Contains(logs.String(), want) {
+		t.Errorf("log does not say %q:\n%s", want, logs)
 	}
 }
 

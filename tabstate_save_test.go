@@ -264,10 +264,12 @@ func TestTabStore_keptFileRefusesTheClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	planted := mustReadFile(t, path)
+	logs := capturedLog(t)
 	b := bootWith(t, configDir, t.TempDir(), t.TempDir(), func(s *tabStore) {
 		s.write = func(context.Context, string, []byte) error { return os.ErrPermission }
 		s.rename = func(string, string) error { return os.ErrPermission }
 	})
+	wantKeptHint(t, logs, path)
 	b.lastSaveFails = true
 	if !b.restore || !b.pending.Load() {
 		t.Fatalf("restore = %v pending = %v, want the kept file's tab pending", b.restore, b.pending.Load())

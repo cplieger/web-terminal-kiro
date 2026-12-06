@@ -137,7 +137,7 @@ func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.Session
 		s.keepFile = true
 		slog.Error("tabs.json could not be rewritten without its records nor moved aside; tabs restored, but nothing is saved this run",
 			"path", s.path, "error", err, "rename_error", rerr,
-			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; fix /config and restart")
+			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; "+keptRemedy(s.path))
 		return nil
 	}
 	slog.Warn("tabs.json could not be rewritten without its records; moved aside",
@@ -176,12 +176,18 @@ func (s *tabStore) moveAside(readErr error) {
 	if err != nil {
 		s.keepFile = true
 		slog.Error("tabs.json unreadable and could not be moved aside; tabs are not saved this run",
-			"path", s.path, "error", readErr, "rename_error", err)
+			"path", s.path, "error", readErr, "rename_error", err, "hint", keptRemedy(s.path))
 		return
 	}
 	slog.Warn("tabs.json unreadable; no tabs restored",
 		"path", s.path, "error", readErr, "aside", aside,
 		"hint", "the file was moved to "+aside+" and the next save writes a fresh "+tabsFileName)
+}
+
+// keptRemedy is the way out of a kept file: a restart alone repeats a move that fails at every start,
+// as on NFS, which has no RENAME_NOREPLACE.
+func keptRemedy(path string) string {
+	return "nothing is saved until you move " + path + " aside by hand, then restart"
 }
 
 // moveAsideName renames tabs.json to the first free tabs.json.unreadable name, never
