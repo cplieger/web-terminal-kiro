@@ -222,6 +222,17 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	if r.verdict == nil {
 		r.elect(ctx)
 	}
+	// The engine checked Expires before this call; elect's store scan can outlast what was
+	// left, and a claim on an ended record would take the conversation from a live duplicate.
+	// An exited entry was kept only for its record, so it goes as the engine would drop it.
+	if end := e.ProgramResume.Expires; !end.IsZero() && time.Now().After(end) {
+		if e.Exited {
+			slog.Info("tab restore: stored record of a quit kiro-cli ended during the restore; not restored", "index", i)
+			return terminal.CreateSpec{}, false
+		}
+		slog.Info("tab restore: stored record ended during the restore; restored with a fresh chat", "index", i)
+		return fresh, true
+	}
 	switch r.verdict[i] {
 	case verdictFresh:
 		return fresh, true
@@ -231,8 +242,10 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 	}
 	resume, alias := r.claim(i, conv)
 	if !resume {
-		// kiro-cli 3.6.0+ exits a second TUI on a conversation open in another tab, so a
-		// duplicate would come back crashed.
+		// kiro-cli 3.6.0+ exits a second TUI on a local conversation another tab holds the
+		// session lock of, so a local duplicate would come back crashed. A cloud conversation
+		// takes no local lock (tui.js YI), so its duplicate is dropped only to keep one tab
+		// per conversation.
 		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
 	}

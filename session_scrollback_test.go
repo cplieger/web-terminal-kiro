@@ -116,9 +116,8 @@ func TestSessionScrollbackHonoursTheSharedEnvVar(t *testing.T) {
 //     line on every boot forever;
 //   - a malformed value falls through with exactly ONE Warn, which names the key
 //     and carries no copy of the raw value in its message or in any attribute;
-//   - a value the ENGINE clamps keeps the engine's own warning, which does quote
-//     the number — deliberately, because it already parsed as an integer and so
-//     cannot be the secret this rule protects;
+//   - a value the ENGINE clamps gets the engine's own warning, which names the
+//     key and never the number: a numeric credential parses as an integer too;
 //   - the returned depth is the engine's verdict, never a local copy of the
 //     threshold.
 //
@@ -133,8 +132,8 @@ func TestResolveScrollback(t *testing.T) {
 		want      *int // nil = the option is omitted and the engine default applies
 		wantWarns int
 		// rawMustStayOut asks for the confidentiality assertion. It is set only
-		// for values distinctive enough that finding one in the log PROVES a
-		// leak; a bare number occurs in these warnings by design.
+		// for values whose text cannot occur in the warning's fixed wording, so
+		// finding one in the log proves a leak.
 		rawMustStayOut bool
 	}{
 		{name: "absent falls through to the engine default in silence", absent: true, want: nil},
@@ -151,13 +150,12 @@ func TestResolveScrollback(t *testing.T) {
 		{name: "zero disables history and is passed through", raw: "0", want: new(0)},
 		// The awkward middle: honoured by the ring, too shallow for the engine to
 		// offer paging, and the browser's fallback then retains MORE than the
-		// operator asked to save. Clamped up by the ENGINE, whose warning quotes
-		// the number it was given.
-		{name: "below the paging floor clamps up and the engine says so", raw: "2000", want: new(terminal.MinPagingCapacity), wantWarns: 1},
+		// operator asked to save. Clamped up by the ENGINE, which says so.
+		{name: "below the paging floor clamps up and the engine says so", raw: "7", want: new(terminal.MinPagingCapacity), wantWarns: 1, rawMustStayOut: true},
 		// No upper bound: an absurd number is how this family spells "never
 		// truncate", and the engine's ring allocates only what it fills.
 		{name: "an absurd depth is honoured as given", raw: "50000000", want: new(50_000_000)},
-		{name: "negative is not reachable via the ring and reads as disabled", raw: "-5", want: new(0), wantWarns: 1},
+		{name: "negative is not reachable via the ring and reads as disabled", raw: "-7039187", want: new(0), wantWarns: 1, rawMustStayOut: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

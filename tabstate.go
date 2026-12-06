@@ -94,21 +94,18 @@ func (s *tabStore) load(ctx context.Context) (terminal.SessionSet, bool) {
 		s.moveAside(err)
 		return terminal.SessionSet{}, false
 	}
-	if !private || set.UID == nil || *set.UID != processUID() {
-		if err := s.scrub(ctx, data, &set, private); err != nil {
-			return terminal.SessionSet{}, false
-		}
-		return set, true
+	if err := s.scrub(ctx, data, &set, private); err != nil {
+		return terminal.SessionSet{}, false
 	}
-	s.last = data
 	return set, true
 }
 
-// scrub rewrites a file whose records were dropped, set being what is left, so a later
-// chmod, chown or user change cannot resume them while no restore has saved yet. A scrub
-// that cannot be written moves the file aside instead, and one that can do neither keeps
-// it, restoring the tabs with saves refused. Its error is ctx's when ctx ended first: the
-// file is then kept and nothing restored.
+// scrub keeps a private file that encodes exactly set and otherwise rewrites it as set,
+// which is what the parse kept: the engine drops every record it will not trust, so a
+// later chmod, chown or user change cannot resume them while no restore has saved yet.
+// A scrub that cannot be written moves the file aside instead, and one that can do
+// neither keeps it, restoring the tabs with saves refused. Its error is ctx's when ctx
+// ended first: the file is then kept and nothing restored.
 func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.SessionSet, private bool) error {
 	if !private {
 		slog.Warn("tabs.json is not private to this user; tabs restored with fresh chats",
@@ -140,7 +137,7 @@ func (s *tabStore) scrub(ctx context.Context, data []byte, set *terminal.Session
 		s.keepFile = true
 		slog.Error("tabs.json could not be rewritten without its records nor moved aside; tabs restored, but nothing is saved this run",
 			"path", s.path, "error", err, "rename_error", rerr,
-			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; fix /config and restart")
+			"hint", "closing a tab answers 503; a tab restored from the file returns at the next start, one opened this run does not; "+keptRemedy(s.path))
 		return nil
 	}
 	slog.Warn("tabs.json could not be rewritten without its records; moved aside",
@@ -179,12 +176,18 @@ func (s *tabStore) moveAside(readErr error) {
 	if err != nil {
 		s.keepFile = true
 		slog.Error("tabs.json unreadable and could not be moved aside; tabs are not saved this run",
-			"path", s.path, "error", readErr, "rename_error", err)
+			"path", s.path, "error", readErr, "rename_error", err, "hint", keptRemedy(s.path))
 		return
 	}
 	slog.Warn("tabs.json unreadable; no tabs restored",
 		"path", s.path, "error", readErr, "aside", aside,
 		"hint", "the file was moved to "+aside+" and the next save writes a fresh "+tabsFileName)
+}
+
+// keptRemedy is the way out of a kept file: a restart alone repeats a move that fails at every start,
+// as on NFS, which has no RENAME_NOREPLACE.
+func keptRemedy(path string) string {
+	return "nothing is saved until you move " + path + " aside by hand, then restart"
 }
 
 // moveAsideName renames tabs.json to the first free tabs.json.unreadable name, never
@@ -197,45 +200,28 @@ func (s *tabStore) moveAsideName() (string, error) {
 			aside = fmt.Sprintf("%s.%d", base, i)
 		}
 		err := s.rename(s.path, aside)
+		if err == nil {
+			return aside, nil
+		}
 		if !errors.Is(err, fs.ErrExist) {
-			return aside, err
+			return "", err
 		}
 	}
 	return "", fmt.Errorf("%s through %s.%d all exist", base, base, tabsAsideLimit-1)
 }
 
+// renameat2 is unix.Renameat2; a test replaces it.
+var renameat2 = unix.Renameat2
+
 // renameNoReplace renames from to to, failing with fs.ErrExist when to exists. A
-// filesystem without RENAME_NOREPLACE (renameat2(2): EINVAL) gets a hard link and an
-// unlink instead, which link(2) also never lets replace to.
+// filesystem without RENAME_NOREPLACE (renameat2(2): EINVAL) fails the move, so the
+// caller keeps the file where it is: no other move is safe from a writer that creates or
+// repairs either name meanwhile.
 func renameNoReplace(from, to string) error {
-	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
-	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
-		return linkThenRemove(os.Link, from, to)
-	}
-	if err != nil {
+	if err := renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE); err != nil {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
 	return nil
-}
-
-// linkThenRemove is renameNoReplace's fallback: link(2) does not follow a symlink, so
-// the link itself moves. A filesystem without hard links gets a check then a rename,
-// safe because only one server runs against /config.
-func linkThenRemove(link func(oldname, newname string) error, from, to string) error {
-	err := link(from, to)
-	if err == nil {
-		return os.Remove(from)
-	}
-	if errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if _, lerr := os.Lstat(to); !errors.Is(lerr, fs.ErrNotExist) {
-		if lerr == nil {
-			return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
-		}
-		return lerr
-	}
-	return os.Rename(from, to)
 }
 
 // managerOptions has the session manager keep tabs.json saved, with pending, the set load

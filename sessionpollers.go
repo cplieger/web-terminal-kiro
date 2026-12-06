@@ -21,8 +21,11 @@ type sessionPollers struct {
 	workflows *workflowWatch
 }
 
-func newSessionPollers(home string) *sessionPollers {
+// newSessionPollers builds the sweeps over home; restoring, when set, holds alias changes
+// while it reports true.
+func newSessionPollers(home string, restoring func() bool) *sessionPollers {
 	titles := newSessionTitleSync(home)
+	titles.restoring = restoring
 	return &sessionPollers{
 		titles:    titles,
 		workflows: newWorkflowWatch(home, titles.mappedSessions),

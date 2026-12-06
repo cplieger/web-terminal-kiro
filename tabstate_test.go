@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -233,6 +232,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 		if n := strings.Count(logs.String(), tabsKeptMsg); n != 1 {
 			t.Errorf("could-not-move Errors = %d, want 1", n)
 		}
+		wantKeptHint(t, logs, store.path)
 		if opts := store.managerOptions(nil); opts != nil {
 			t.Errorf("managerOptions = %d options, want none so the unmovable file is never saved over", len(opts))
 		}
@@ -291,50 +291,41 @@ func TestTabStore_moveAsideKeepsEarlierCopies(t *testing.T) {
 	}
 }
 
-// The no-replace rename's fallback, with or without hard links, refuses an existing name
-// and moves a symlink itself.
-func TestLinkThenRemove(t *testing.T) {
-	dir := t.TempDir()
-	target, link, taken := filepath.Join(dir, "target"), filepath.Join(dir, "link"), filepath.Join(dir, "taken")
-	for _, p := range []string{target, taken} {
-		if err := os.WriteFile(p, []byte(p), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(target, link); err != nil {
+// A filesystem without RENAME_NOREPLACE leaves the unreadable file where it is, unlinked
+// by nothing and never saved over.
+func TestTabStore_noRenameNoReplaceKeepsTheFile(t *testing.T) {
+	renameat2 = func(int, string, int, string, uint) error { return unix.EINVAL }
+	t.Cleanup(func() { renameat2 = unix.Renameat2 })
+	logs := capturedLog(t)
+	store := newTabStore(t.TempDir())
+	planted := []byte("{bad boot")
+	if err := os.WriteFile(store.path, planted, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	noLinks := func(oldname, newname string) error {
-		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	if _, ok := store.load(t.Context()); ok {
+		t.Fatal("load = ok, want nothing restored")
 	}
-	for _, tc := range []struct {
-		name string
-		link func(oldname, newname string) error
-	}{
-		{"hard links", os.Link},
-		{"no hard links", noLinks},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := linkThenRemove(tc.link, link, taken); !errors.Is(err, fs.ErrExist) {
-				t.Errorf("onto an existing name = %v, want fs.ErrExist", err)
-			}
-			if got := mustReadFile(t, taken); string(got) != taken {
-				t.Errorf("the existing name now holds %q", got)
-			}
-			moved := filepath.Join(t.TempDir(), "moved")
-			if err := linkThenRemove(tc.link, link, moved); err != nil {
-				t.Fatal(err)
-			}
-			if fi, err := os.Lstat(moved); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-				t.Errorf("moved is not the link (%v)", err)
-			}
-			if _, err := os.Lstat(link); !os.IsNotExist(err) {
-				t.Errorf("the old name is still there (%v)", err)
-			}
-			if err := os.Rename(moved, link); err != nil {
-				t.Fatal(err)
-			}
-		})
+	if got := mustReadFile(t, store.path); !bytes.Equal(got, planted) {
+		t.Errorf("tabs.json = %q, want the bad boot's bytes kept in place", got)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(store.path)); err != nil || len(entries) != 1 {
+		t.Errorf("config dir holds %v (%v), want tabs.json alone", entries, err)
+	}
+	if n := strings.Count(logs.String(), tabsKeptMsg); n != 1 {
+		t.Errorf("could-not-move Errors = %d, want 1", n)
+	}
+	wantKeptHint(t, logs, store.path)
+	if opts := store.managerOptions(nil); opts != nil {
+		t.Errorf("managerOptions = %d options, want none so the kept file is never saved over", len(opts))
+	}
+}
+
+// wantKeptHint checks the log tells the operator how to end a keep, which a restart alone
+// does not where the move fails at every start.
+func wantKeptHint(t *testing.T, logs *strings.Builder, path string) {
+	t.Helper()
+	if want := "move " + path + " aside by hand, then restart"; !strings.Contains(logs.String(), want) {
+		t.Errorf("log does not say %q:\n%s", want, logs)
 	}
 }
 

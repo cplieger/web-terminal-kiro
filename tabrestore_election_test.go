@@ -1,8 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,38 +20,113 @@ import (
 )
 
 // fakeKiroCLI is a kiro-cli whose chat resolves --resume-id as 3.8.0 does (tui.js Lgn): the
-// local record first, when it names the id, then the session list, switching to cloud mode when the id is a
-// remote session there. It prints what it opened, then waits.
+// local record first, when it names the id below a hash directory that is not a link, then
+// the session list, switching to cloud mode when the id is a remote session there. It prints what it opened, then echoes its input.
+// It is this test binary, run through TestMain.
 func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	list := filepath.Join(dir, "remote")
 	if err := os.WriteFile(list, []byte(joinLines(remote)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cli := filepath.Join(dir, "kiro-cli")
-	script := `#!/bin/sh
-case "$1" in whoami) exit 0 ;; esac
-shift
-id= cloud=0
-while [ $# -gt 0 ]; do
-	case $1 in --resume-id) id=$2; shift ;; --cloud) cloud=1 ;; --) break ;; esac
-	shift
-done
-if [ -z "$id" ]; then echo '[fresh]'; exec cat; fi
-if [ $cloud = 0 ]; then
-	for f in '` + home + `'/.kiro/sessions/*/"$id"/session.json; do
-		if [ -f "$f" ] && [ -r "$f" ] && grep -q "\"id\":\"$id\"" "$f"; then echo "[local:$id]"; exec cat; fi
-	done
-fi
-if grep -qx "$id" '` + list + `'; then echo "[cloud:$id]"; exec cat; fi
-echo '[not found]'
-exec cat
-`
+	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "='" + home + "' " + fakeKiroCLIListKey + "='" + list + "' '" + exe + "' " + fakeKiroCLIArg + " \"$@\"\n"
 	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}
 	return cli
+}
+
+const (
+	fakeKiroCLIArg     = "fake-kiro-cli"
+	fakeKiroCLIHomeKey = "WTK_TEST_FAKE_KIRO_CLI_HOME"
+	fakeKiroCLIListKey = "WTK_TEST_FAKE_KIRO_CLI_LIST"
+)
+
+// runFakeKiroCLI is fakeKiroCLI's body: args are kiro-cli's, after the program name. It
+// answers only the subcommands sessionCommand runs, so a stray invocation fails loudly.
+func runFakeKiroCLI(home, list string, args []string) int {
+	if len(args) == 0 || (args[0] != "whoami" && args[0] != "chat") {
+		fmt.Fprintf(os.Stderr, "fake kiro-cli: unknown command %q\n", args)
+		return 2
+	}
+	if args[0] == "whoami" {
+		return 0
+	}
+	id, cloud := "", false
+	for i := 1; i < len(args) && args[i] != "--"; i++ {
+		switch args[i] {
+		case "--resume-id":
+			if i+1 < len(args) {
+				i++
+				id = args[i]
+			}
+		case "--cloud":
+			cloud = true
+		}
+	}
+	fmt.Println(fakeKiroCLIOpens(home, list, id, cloud))
+	_, _ = io.Copy(os.Stdout, os.Stdin)
+	return 0
+}
+
+func fakeKiroCLIOpens(home, list, id string, cloud bool) string {
+	if id == "" {
+		return "[fresh]"
+	}
+	if !cloud {
+		records, _ := filepath.Glob(filepath.Join(home, ".kiro", "sessions", "*", id, "session.json"))
+		for _, path := range records {
+			if hd, err := os.Lstat(filepath.Dir(filepath.Dir(path))); err != nil || !hd.IsDir() {
+				continue
+			}
+			if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+				continue
+			}
+			if raw, err := os.ReadFile(path); err == nil && jsRecordID(raw) == id { // #nosec G304 -- a planted test record
+				return "[local:" + id + "]"
+			}
+		}
+	}
+	if raw, err := os.ReadFile(list); err == nil && slices.Contains(strings.Split(string(raw), "\n"), id) { // #nosec G304 -- the test's own list
+		return "[cloud:" + id + "]"
+	}
+	return "[not found]"
+}
+
+// jsRecordID is JSON.parse(raw).id when that is a string, "" otherwise. It walks tokens
+// rather than sharing readRecordID's decode, so the two can disagree.
+func jsRecordID(raw []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return ""
+	}
+	id := ""
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return ""
+		}
+		if key == "id" {
+			id, _ = v.(string)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return ""
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return ""
+	}
+	return id
 }
 
 func joinLines(lines []string) string {
@@ -54,6 +135,34 @@ func joinLines(lines []string) string {
 		s += l + "\n"
 	}
 	return s
+}
+
+// TestFakeKiroCLI_runsOnlyAsItsHelper: the fake's environment, inherited by a test run,
+// neither diverts that run nor skips its tests.
+func TestFakeKiroCLI_runsOnlyAsItsHelper(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), fakeKiroCLIHomeKey+"="+t.TempDir(), fakeKiroCLIListKey+"="+filepath.Join(t.TempDir(), "remote"))
+
+	t.Run("an inherited environment still runs the tests", func(t *testing.T) {
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^$")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "PASS") {
+			t.Fatalf("test binary run: %v, output %q; want the testing framework's PASS", err, out)
+		}
+	})
+
+	t.Run("an unknown command fails", func(t *testing.T) {
+		cmd := exec.CommandContext(t.Context(), exe, fakeKiroCLIArg, "version")
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 2 {
+			t.Fatalf("fake kiro-cli version: %v, output %q; want exit 2", err, out)
+		}
+	})
 }
 
 // TestTabRestorer_localRecordGoneBeforeLaunch: a local conversation whose record vanishes
@@ -96,6 +205,17 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitHandlerText(t, h, "[fresh]")
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			rec, ok := h.ProgramResume()
+			if !ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("ProgramResume() = %+v after the fresh chat started, want the gone conversation's record ended", rec)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	})
 
 	t.Run("the record is no longer a readable file", func(t *testing.T) {
@@ -118,6 +238,110 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 		}
 		awaitHandlerText(t, h, "[fresh]")
 	})
+
+	t.Run("the hash directory becomes a link", func(t *testing.T) {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		plantRecord(t, home, resumeA, resumeA, "t")
+		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		if !ok || spec.Defer {
+			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+		}
+		hash := filepath.Join(home, ".kiro", "sessions", "hash0")
+		moved := filepath.Join(t.TempDir(), "hash0")
+		if err := os.Rename(hash, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, hash); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(hash) })
+		h := spec.Build("tab")
+		t.Cleanup(func() { shutdownHandler(t, h) })
+		if err := h.StartEager(); err != nil {
+			t.Fatal(err)
+		}
+		awaitHandlerText(t, h, "[fresh]")
+	})
+
+	for _, tc := range []struct{ name, body string }{
+		{"the record names another conversation", `{"id":"` + resumeB + `","title":"t"}`},
+		{"the record is truncated", `{"id":"` + resumeA + `","title":"t`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+			if !ok || spec.Defer {
+				t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h := spec.Build("tab")
+			t.Cleanup(func() { shutdownHandler(t, h) })
+			if err := h.StartEager(); err != nil {
+				t.Fatal(err)
+			}
+			awaitHandlerText(t, h, "[fresh]")
+		})
+	}
+}
+
+// TestTabRestorer_localRecordGoneDuringSignIn: a conversation whose record vanishes while
+// its tab signs in opens a fresh chat and stops being saved, so a restart before the fresh
+// chat reports does not reopen it once the record is repaired.
+func TestTabRestorer_localRecordGoneDuringSignIn(t *testing.T) {
+	home := t.TempDir()
+	dir := plantRecord(t, home, resumeA, resumeA, "t")
+	cli := fakeKiroCLI(t, home, resumeA)
+	signIn := filepath.Join(t.TempDir(), "kiro-cli")
+	script := "#!/bin/sh\nif [ \"$1\" = whoami ]; then rm -rf '" + dir + "'; fi\nexec '" + cli + "' \"$@\"\n"
+	if err := os.WriteFile(signIn, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
+		t.Fatal(err)
+	}
+	store := newTabStore(t.TempDir())
+	if err := os.WriteFile(store.path, encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, ok := store.load(t.Context())
+	if !ok {
+		t.Fatal("load = not ok")
+	}
+	deps := newTestDeps(true)
+	deps.cmd = func() []string { return sessionCommand(signIn) }
+	deps.managerOptions = store.managerOptions(&set)
+	build := newSessionBuilder(deps)
+	mgr := registerRoutes(http.NewServeMux(), deps, build(nil))
+	var pending atomic.Bool
+	pending.Store(true)
+	newTabRestorer(newSessionTitleSync(home), "/work", &set, build, &pending).
+		run(t.Context(), mgr, func() bool { return true })
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := readSavedSet(t, store.path).Sessions
+		if len(got) == 1 && got[0].ProgramResume == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tabs.json holds %+v after the fresh chat started, want the tab without the gone conversation's record", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	shutdownManager(t, mgr)
+
+	plantRecord(t, home, resumeA, resumeA, "t")
+	next, ok := store.load(t.Context())
+	if !ok {
+		t.Fatal("next load = not ok")
+	}
+	if len(next.Sessions) != 1 || next.Sessions[0].ProgramResume != nil {
+		t.Errorf("next start loads %+v, want one tab with no record to resume", next.Sessions)
+	}
 }
 
 // TestTabRestorer_localAndCloudShareAnID: a local and a cloud conversation with one id are
@@ -435,4 +659,46 @@ func TestTabRestorer_inheritedResumeRecord(t *testing.T) {
 		}
 		awaitHandlerText(t, h, "[<>|")
 	})
+}
+
+// TestReadRecordID_kiroCLIProperty: the server pairs a tab with a record only when kiro-cli
+// would read the same id from it, its exact top-level "id" string (JSON.parse, last
+// duplicate wins), and the fake kiro-cli other tests launch agrees.
+func TestReadRecordID_kiroCLIProperty(t *testing.T) {
+	cases := []struct {
+		name, body, want string
+	}{
+		{"exact", `{"id":"` + resumeA + `","title":"t"}`, resumeA},
+		{"formatted", "{\n  \"id\" : \"" + resumeA + "\"\n}", resumeA},
+		{"last duplicate wins", `{"id":"other","id":"` + resumeA + `"}`, resumeA},
+		{"uppercase", `{"ID":"` + resumeA + `"}`, ""},
+		{"another case after the id", `{"id":"other","Id":"` + resumeA + `"}`, "other"},
+		{"nested", `{"meta":{"id":"` + resumeA + `"}}`, ""},
+		{"truncated", `{"id":"` + resumeA + `","title":"t`, ""},
+		{"trailing data", `{"id":"` + resumeA + `"} {}`, ""},
+		{"not a string", `{"id":7}`, ""},
+		{"null", `{"id":null}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := plantRecord(t, home, resumeA, resumeA, "t")
+			path := filepath.Join(dir, "session.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			id, err := readRecordID(t.Context(), path)
+			if id != tc.want || (tc.want == "") != (err != nil) {
+				t.Errorf("readRecordID = %q, %v; want %q", id, err, tc.want)
+			}
+			out, err := exec.CommandContext(t.Context(), fakeKiroCLI(t, home), "chat", "--resume-id", resumeA).Output()
+			want := "[not found]"
+			if tc.want == resumeA {
+				want = "[local:" + resumeA + "]"
+			}
+			if got := strings.TrimSpace(string(out)); err != nil || got != want {
+				t.Errorf("fake kiro-cli printed %q (%v); want %q", got, err, want)
+			}
+		})
+	}
 }

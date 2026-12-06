@@ -71,6 +71,10 @@ type sessionTitleSync struct {
 	// with no usable title yet is in mapped and absent from pushed. A cloud conversation is
 	// left out: its workflow runs are not in the local store, and a local one may share its id.
 	mapped atomic.Pointer[map[terminal.SessionID]string]
+	// restoring, when set, holds every alias change while it reports true: the restorer
+	// elects which tab takes each id, and a tab inserted before its same-id twin would
+	// otherwise take the twin's bookmarked address.
+	restoring func() bool
 	// sessionsRoot is $HOME/.kiro/sessions; titleRecord and sessionRecord scan its hash level.
 	sessionsRoot string
 }
@@ -177,6 +181,9 @@ func (s *sessionTitleSync) clearTitle(mgr sessionNamer, tabID terminal.SessionID
 // not already that. A refused alias is retried while the tab stays live and mapped, so a
 // second tab on one session takes the name once the holder closes.
 func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID, alias, kiroID string) {
+	if s.aliasesHeld() {
+		return
+	}
 	if alias == kiroID {
 		delete(s.aliasRefused, tabID)
 		return
@@ -200,10 +207,14 @@ func (s *sessionTitleSync) releaseAlias(mgr sessionNamer, tabID terminal.Session
 	if holds == "" {
 		delete(s.aliasRefused, tabID)
 	}
-	if alias == holds || !validKiroCloudID(alias) {
+	if alias == holds || !validKiroCloudID(alias) || s.aliasesHeld() {
 		return false
 	}
 	return mgr.ResetSessionAlias(tabID)
+}
+
+func (s *sessionTitleSync) aliasesHeld() bool {
+	return s.restoring != nil && s.restoring()
 }
 
 // prune forgets every tab that is not live.
@@ -236,13 +247,14 @@ const (
 	// recordUnknown: the store could not be listed, so the record may exist.
 	recordUnknown
 	// recordUnreadable: a session.json exists that kiro-cli cannot load either: not a regular
-	// file once links are followed, one this user cannot open, over maxRecordFileBytes, or
-	// not JSON naming an id.
+	// file once links are followed, one this user cannot open, over maxRecordFileBytes, not
+	// JSON naming an id, or below a linked hash directory.
 	recordUnreadable
 )
 
 // titleRecord returns the first of kiroID's session.json files this server reads as a
-// regular, non-symlink file within maxRecordFileBytes, nil when there is none.
+// regular, non-symlink file within maxRecordFileBytes whose own "id" is kiroID, nil when
+// there is none: a file naming another id is another conversation's.
 func (s *sessionTitleSync) titleRecord(ctx context.Context, kiroID string) []byte {
 	hashDirs, err := os.ReadDir(s.sessionsRoot)
 	if err != nil {
@@ -256,21 +268,26 @@ func (s *sessionTitleSync) titleRecord(ctx context.Context, kiroID string) []byt
 			continue
 		}
 		raw, err := readSmallFile(ctx, filepath.Join(s.sessionsRoot, hd.Name(), kiroID, "session.json"), maxRecordFileBytes)
+		var id string
 		if err == nil {
-			return raw
+			id, err = recordID(raw)
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		switch {
+		case err == nil && id == kiroID:
+			return raw
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			slog.Debug("session title: session.json unreadable", "kiro_session", kiroID, "error", err)
 		}
 	}
 	return nil
 }
 
-// sessionRecord looks kiroID's record up the way kiro-cli loads it, links followed, and
-// returns the directory of the first session.json whose own "id" is kiroID. A file naming
-// another id is another conversation's and is passed over. When none matches, a candidate
-// that exists but cannot be loaded makes the answer recordUnreadable, with its directory:
-// kiro-cli 3.8.0 resumes a remote session under an id whose local record fails (tui.js Lgn).
+// sessionRecord looks kiroID's record up the way kiro-cli loads it, links below the hash
+// directory followed, and returns the directory of the first session.json whose own "id" is
+// kiroID. A file naming another id is another conversation's and is passed over. When none
+// matches, a candidate that exists but cannot be loaded makes the answer recordUnreadable,
+// with its directory: kiro-cli 3.8.0 resumes a remote session under an id whose local record
+// fails (tui.js Lgn).
 func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (dir string, state recordState) {
 	hashDirs, err := os.ReadDir(s.sessionsRoot)
 	if err != nil {
@@ -283,10 +300,17 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (di
 	}
 	state = recordMissing
 	for _, hd := range hashDirs {
+		candidate := filepath.Join(s.sessionsRoot, hd.Name(), kiroID)
+		if hd.Type()&fs.ModeSymlink != 0 {
+			if state == recordMissing && linkedHashHolds(candidate) {
+				slog.Debug("session title: session record below a linked hash directory", "kiro_session", kiroID)
+				state, dir = recordUnreadable, candidate
+			}
+			continue
+		}
 		if !hd.IsDir() {
 			continue
 		}
-		candidate := filepath.Join(s.sessionsRoot, hd.Name(), kiroID)
 		id, err := readRecordID(ctx, filepath.Join(candidate, "session.json"))
 		switch {
 		case err == nil && id == kiroID:
@@ -302,6 +326,14 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (di
 	return dir, state
 }
 
+// linkedHashHolds reports whether a conversation directory may exist at candidate, below a
+// linked hash directory. kiro-cli 3.8.0 refuses such a hash directory (tui.js rwt) and reports
+// its lookup incomplete, so the record cannot be loaded locally; a miss or ENOTDIR is its absent.
+func linkedHashHolds(candidate string) bool {
+	_, err := os.Lstat(candidate)
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
+}
+
 // errNoRecordID is a session.json that decodes but names no id.
 var errNoRecordID = errors.New("session.json names no id")
 
@@ -309,9 +341,9 @@ var errNoRecordID = errors.New("session.json names no id")
 // fs.ErrNotExist means no entry at path; a link to nothing is an error of its own.
 // O_NONBLOCK keeps a FIFO from blocking the open.
 func readRecordID(ctx context.Context, path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- a session.json under the kiro session store
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 G703 -- a session.json under the kiro session store, picked by this server
 	if err != nil {
-		if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil {
+		if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil { // #nosec G703 -- the same path
 			return "", errors.New("session.json is a link to nothing")
 		}
 		return "", err
@@ -328,16 +360,22 @@ func readRecordID(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var rec struct {
-		ID string `json:"id"`
-	}
+	return recordID(raw)
+}
+
+// recordID decodes the "id" of one session.json.
+func recordID(raw []byte) (string, error) {
+	// kiro-cli reads the exact "id" property (JSON.parse, last duplicate wins); a struct
+	// decode would also take "ID" or "Id".
+	var rec map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return "", err
 	}
-	if rec.ID == "" {
+	var id string
+	if json.Unmarshal(rec["id"], &id) != nil || id == "" {
 		return "", errNoRecordID
 	}
-	return rec.ID, nil
+	return id, nil
 }
 
 // titleFromRecord extracts the title from one session.json, "" when it has none usable.

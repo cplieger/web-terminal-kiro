@@ -122,8 +122,9 @@ func (f *titleFixture) session(hash, kiroID, body string) {
 	}
 }
 
-func titleJSON(title string) string {
-	return `{"id":"x","title":` + quote(title) + `,"status":"in_progress"}`
+// titleJSON is a session.json for the conversation kiroID with the given title.
+func titleJSON(kiroID, title string) string {
+	return `{"id":` + quote(kiroID) + `,"title":` + quote(title) + `,"status":"in_progress"}`
 }
 
 func quote(s string) string {
@@ -139,7 +140,7 @@ const (
 func TestSessionTitlePushesKiroTitle(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("Kopia audit: landed, verified, cleaned"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "Kopia audit: landed, verified, cleaned"))
 
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
@@ -155,7 +156,7 @@ func TestSessionTitlePushesKiroTitle(t *testing.T) {
 func TestSessionTitlePushesOnlyOnChange(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("first message verbatim"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "first message verbatim"))
 
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
@@ -164,7 +165,7 @@ func TestSessionTitlePushesOnlyOnChange(t *testing.T) {
 		t.Fatalf("pushed %v, want one push for an unchanged title", set.calls)
 	}
 
-	f.session("hash0", titleThreadA, titleJSON("Fixing flaky CI checks"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "Fixing flaky CI checks"))
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 2 || set.calls[1] != "tab1=Fixing flaky CI checks" {
 		t.Errorf("pushed %v, want the updated title as a second push", set.calls)
@@ -173,13 +174,15 @@ func TestSessionTitlePushesOnlyOnChange(t *testing.T) {
 
 func TestSessionTitleSkipsUnusableTitles(t *testing.T) {
 	cases := map[string]string{
-		"kiro placeholder": titleJSON(placeholderTitle),
-		"empty title":      titleJSON(""),
-		"whitespace only":  titleJSON("   "),
-		"title key absent": `{"id":"x","status":"in_progress"}`,
-		"not json at all":  `this is not json`,
-		"truncated json":   `{`,
-		"over the bound":   `{"title":"` + strings.Repeat("a", maxRecordFileBytes) + `"}`,
+		"kiro placeholder":          titleJSON(titleThreadA, placeholderTitle),
+		"empty title":               titleJSON(titleThreadA, ""),
+		"whitespace only":           titleJSON(titleThreadA, "   "),
+		"title key absent":          `{"id":"` + titleThreadA + `","status":"in_progress"}`,
+		"another conversation's":    titleJSON(titleThreadB, "conversation B"),
+		"an id key in another case": `{"ID":"` + titleThreadA + `","title":"conversation A"}`,
+		"not json at all":           `this is not json`,
+		"truncated json":            `{`,
+		"over the bound":            `{"id":"` + titleThreadA + `","title":"` + strings.Repeat("a", maxRecordFileBytes) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -212,7 +215,7 @@ func TestSessionTitleMapsOnlyAKiroConversation(t *testing.T) {
 	for name, rec := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newTitleFixture(t)
-			f.session("hash0", titleThreadA, titleJSON("not this tab's"))
+			f.session("hash0", titleThreadA, titleJSON(titleThreadA, "not this tab's"))
 			f.records["tab1"] = rec
 
 			set := f.setter("tab1")
@@ -250,11 +253,12 @@ func TestSessionTitleScansEveryWorkspaceHashDir(t *testing.T) {
 	f := newTitleFixture(t)
 	id := "sess_abcdef01-2345-6789-abcd-ef0123456789"
 	f.mapping("tab1", id)
-	f.session("hash0", "sess_00000000-0000-0000-0000-000000000000", titleJSON("another workspace"))
+	other := "sess_00000000-0000-0000-0000-000000000000"
+	f.session("hash0", other, titleJSON(other, "another workspace"))
 	if err := os.MkdirAll(filepath.Join(f.home, ".kiro", "sessions", "hash1"), 0o750); err != nil {
 		t.Fatalf("mkdir a hash directory with no sessions in it: %v", err)
 	}
-	f.session("hash2", id, titleJSON("Kopia audit: landed, verified, cleaned"))
+	f.session("hash2", id, titleJSON(id, "Kopia audit: landed, verified, cleaned"))
 
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
@@ -265,11 +269,25 @@ func TestSessionTitleScansEveryWorkspaceHashDir(t *testing.T) {
 	}
 }
 
+// A session.json naming another id is another conversation's record, wherever it sorts.
+func TestSessionTitleSkipsAnotherConversationsRecord(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON(titleThreadB, "conversation B"))
+	f.session("hash1", titleThreadA, titleJSON(titleThreadA, "conversation A"))
+
+	set := f.setter("tab1")
+	f.sync.pass(t.Context(), set)
+	if want := "tab1=conversation A"; len(set.calls) != 1 || set.calls[0] != want {
+		t.Errorf("pushed %v, want exactly [%q]", set.calls, want)
+	}
+}
+
 // The engine's rung drops only C0 and DEL, so bidi, C1 and line controls are the syncer's.
 func TestSessionTitleSanitizesUntrustedTitle(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, `{"title":"alpha\u202ebeta\nline\u0085tail"}`)
+	f.session("hash0", titleThreadA, `{"id":"`+titleThreadA+`","title":"alpha\u202ebeta\nline\u0085tail"}`)
 
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
@@ -286,7 +304,7 @@ func TestSessionTitleSanitizesUntrustedTitle(t *testing.T) {
 func TestSessionTitleClearsTheRungWhenTheTabIsRepointed(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("the first conversation"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "the first conversation"))
 
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
@@ -295,13 +313,13 @@ func TestSessionTitleClearsTheRungWhenTheTabIsRepointed(t *testing.T) {
 	}
 
 	f.mapping("tab1", titleThreadB)
-	f.session("hash0", titleThreadB, titleJSON(placeholderTitle))
+	f.session("hash0", titleThreadB, titleJSON(titleThreadB, placeholderTitle))
 	f.sync.pass(t.Context(), set)
 	if want := "tab1="; len(set.calls) != 2 || set.calls[1] != want {
 		t.Fatalf("after the re-point pushed %v, want a clearing %q", set.calls, want)
 	}
 
-	f.session("hash0", titleThreadB, titleJSON("the second conversation"))
+	f.session("hash0", titleThreadB, titleJSON(titleThreadB, "the second conversation"))
 	f.sync.pass(t.Context(), set)
 	if want := "tab1=the second conversation"; len(set.calls) != 3 || set.calls[2] != want {
 		t.Errorf("after the new session gained a title pushed %v, want %q", set.calls, want)
@@ -313,26 +331,26 @@ func TestSessionTitleClearsTheRungWhenTheTabIsRepointed(t *testing.T) {
 func TestSessionTitleRepointWithATitleReplacesWithoutClearing(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("the first conversation"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "the first conversation"))
 	set := f.setter("tab1")
 	f.sync.pass(t.Context(), set)
 
 	f.mapping("tab1", titleThreadB)
-	f.session("hash0", titleThreadB, titleJSON("the second conversation"))
+	f.session("hash0", titleThreadB, titleJSON(titleThreadB, "the second conversation"))
 	f.sync.pass(t.Context(), set)
 	if want := []string{"tab1=the first conversation", "tab1=the second conversation"}; !slices.Equal(set.calls, want) {
 		t.Fatalf("pushed %v, want %v", set.calls, want)
 	}
 
 	f.mapping("tab1", titleThreadC)
-	f.session("hash0", titleThreadC, titleJSON("the second conversation"))
+	f.session("hash0", titleThreadC, titleJSON(titleThreadC, "the second conversation"))
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 3 || set.calls[2] != "tab1=the second conversation" {
 		t.Errorf("pushed %v, want a third push: a re-point is a change even when the title text is unchanged", set.calls)
 	}
 
 	// The memo now names titleThreadC: renaming titleThreadB must not reach the tab.
-	f.session("hash0", titleThreadB, titleJSON("renamed elsewhere"))
+	f.session("hash0", titleThreadB, titleJSON(titleThreadB, "renamed elsewhere"))
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 3 {
 		t.Errorf("pushed %v, want no push for a conversation the tab left", set.calls)
@@ -349,7 +367,7 @@ func TestSessionTitleUnmappedTabLosesItsTitle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newTitleFixture(t)
 			f.mapping("tab1", titleThreadA)
-			f.session("hash0", titleThreadA, titleJSON("a conversation"))
+			f.session("hash0", titleThreadA, titleJSON(titleThreadA, "a conversation"))
 			set := f.setter("tab1")
 			f.sync.pass(t.Context(), set)
 
@@ -379,7 +397,7 @@ func TestSessionTitleUnmappedTabLosesItsTitle(t *testing.T) {
 func TestSessionTitleSameIDSourceSwitch(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("tab1", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("the local conversation"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "the local conversation"))
 	raw, err := os.ReadFile(filepath.Join("testdata", "workflow-state", "running.json"))
 	if err != nil {
 		t.Fatalf("read the running fixture: %v", err)
@@ -434,7 +452,7 @@ func TestSessionTitleSameIDSourceSwitch(t *testing.T) {
 func TestSessionTitleForgetsATabThatClosedMidSweep(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("gonetab", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("a real title"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "a real title"))
 
 	set := f.setter("gonetab")
 	set.missing = map[terminal.SessionID]bool{"gonetab": true}
@@ -450,7 +468,7 @@ func TestSessionTitleForgetsATabThatClosedMidSweep(t *testing.T) {
 func TestSessionTitleForgetsAClosedTab(t *testing.T) {
 	f := newTitleFixture(t)
 	f.mapping("closedtab", titleThreadA)
-	f.session("hash0", titleThreadA, titleJSON("a real title"))
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "a real title"))
 	set := f.setter("closedtab")
 	f.sync.pass(t.Context(), set)
 	if len(set.calls) != 1 {
@@ -576,7 +594,7 @@ func TestSessionTitlePublishesTheMappingItResolved(t *testing.T) {
 		f.mapping("tab1", titleThreadA)
 		f.mapping("tab2", titleThreadB)
 		f.records["tab3"] = &terminal.ProgramResume{Argv: kiroCloudArgv(titleThreadC)}
-		f.session("hash0", titleThreadA, titleJSON(placeholderTitle))
+		f.session("hash0", titleThreadA, titleJSON(titleThreadA, placeholderTitle))
 
 		f.sync.pass(t.Context(), f.setter("tab1", "tab2", "tab3", "tab4"))
 
