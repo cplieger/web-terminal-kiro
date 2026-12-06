@@ -27,7 +27,7 @@ func resumeCheckMain() int {
 	return resumeCheck(os.Stdout, os.Getenv(resumeRecordKey), os.Getenv(programResumeTokenEnv), os.Getppid(), time.Now())
 }
 
-// resumeCheck exits 0 when the session.json at record still names, as kiro-cli reads it, the
+// resumeCheck returns 0 when the session.json at record still names, as kiro-cli reads it, the
 // conversation its directory is named for. Otherwise it writes to w an OSC 7577 clear signed
 // with token for pid, so the tab stops saving the conversation, and returns resumeCheckFresh;
 // it returns 1 when it cannot write that clear.

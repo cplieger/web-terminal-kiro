@@ -182,10 +182,10 @@ func parseTrustedInstallUIDs() []int {
 // sessionCommand builds the per-session PTY command: `kiro-cli chat` behind a sign-in
 // guard that runs `kiro-cli login --use-device-flow` in the terminal first when `whoami`
 // exits non-zero. The device flow is the only sign-in that works here: kiro-cli's
-// default flow opens a browser on THIS host, a headless container. Only the final chat and
-// resumeCheck, this binary at an absolute path, get the tab's OSC7577_TOKEN. The script never interpolates cliPath or chatArgs
-// ($0 and the positional params), so shell metacharacters cannot inject into it. Called
-// once per SESSION, because cliPath is the manager's ACTIVE version directory.
+// default flow opens a browser on THIS host, a headless container. Only the final chat
+// and resumeCheck get the tab's OSC7577_TOKEN. The script never interpolates cliPath or
+// chatArgs ($0 and the positional params), so shell metacharacters cannot inject into
+// it. Called once per SESSION, because cliPath is the manager's ACTIVE version directory.
 func sessionCommand(cliPath string, chatArgs ...string) []string {
 	const script = `if ! command -v "$0" >/dev/null 2>&1; then
 printf '%s\n' 'kiro-cli is not installed or not on PATH. The first-boot install may have failed. Check the container logs and /healthz.'
