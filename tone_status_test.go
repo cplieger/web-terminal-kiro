@@ -172,6 +172,12 @@ func TestSoundThroughTitle(t *testing.T) {
 		},
 		{name: "an object-shaped sound", stream: sync + `data: {"id":"s","title":"","sound":{"a":{"volume":3,"duration":5,"note":13}},"soundSeq":1}` + "\n\n" + end, wantErr: true},
 		{name: "an empty sound", stream: sync + `data: {"id":"s","title":"","sound":[],"soundSeq":1}` + "\n\n" + end, wantErr: true},
+		{
+			name: "seventeen notes", wantErr: true,
+			stream: sync + `data: {"id":"s","title":"","sound":[` + strings.Repeat(`{"volume":3,"duration":5,"note":1},`, 16) +
+				`{"volume":3,"duration":5,"note":1}],"soundSeq":1}` + "\n\n" + end,
+		},
+		{name: "an unsafe soundSeq", stream: sync + strings.Replace(chime, `"soundSeq":1`, `"soundSeq":9007199254740992`, 1) + end, wantErr: true},
 		{name: "a soundSeq with no sound", stream: sync + `data: {"id":"s","title":"","soundSeq":1}` + "\n\n" + end, wantErr: true},
 		{name: "a repeated soundSeq", stream: sync + chime + chime + end, wantErr: true},
 		{name: "a fractional soundSeq", stream: sync + strings.Replace(chime, `"soundSeq":1`, `"soundSeq":1.5`, 1) + end, wantErr: true},

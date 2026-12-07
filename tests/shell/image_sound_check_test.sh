@@ -76,12 +76,20 @@ verdict 0 "another session's frames are not judged" "$sync" "${extra/\"s\"/\"t\"
 verdict 0 "a note after the end title is not judged" "$sync" "$chime" "$end" "$extra"
 verdict 1 "an extra note in a later batch fails" "$sync" "$chime" "$extra" "$end"
 verdict 1 "an object-shaped sound fails" "$sync" "$object" "$end"
-verdict 1 "an empty sound fails" "$sync" "${chime/\"sound\":\[*\],/\"sound\":[],}" "$end"
+verdict 1 "an empty sound before the chime fails" "$sync" "${chime/\"sound\":\[*\],/\"sound\":[],}" "${chime/\"soundSeq\":1/\"soundSeq\":2}" "$end"
 verdict 1 "a soundSeq with no sound fails" "$sync" 'data: {"id":"s","title":"","soundSeq":1}' "$chime" "$end"
 verdict 1 "batches in note order with a falling soundSeq fail" "$sync" "${c1/\"soundSeq\":1/\"soundSeq\":2}" "${c23/\"soundSeq\":2/\"soundSeq\":1}" "$end"
 verdict 1 "a repeated soundSeq fails" "$sync" "$c1" "${c23/\"soundSeq\":2/\"soundSeq\":1}" "$end"
 verdict 1 "a fractional soundSeq fails" "$sync" "${chime/\"soundSeq\":1/\"soundSeq\":1.5}" "$end"
 verdict 1 "a zero soundSeq fails" "$sync" "${chime/\"soundSeq\":1/\"soundSeq\":0}" "$end"
+verdict 1 "an unsafe soundSeq fails" "$sync" "${chime/\"soundSeq\":1/\"soundSeq\":9007199254740992}" "$end"
 verdict 1 "no end title fails" "$sync" "$chime"
+
+note='{"volume":3,"duration":5,"note":1}'
+notes17=$(printf "$note,%.0s" {1..16})$note
+printf '%s\n\n' "$sync" "data: {\"id\":\"s\",\"title\":\"\",\"sound\":[$notes17],\"soundSeq\":1}" "$end" \
+  | sound_verdict s end "[$notes17]"
+rc=$?
+[ "$rc" -eq 1 ] && ok "seventeen notes in one batch fail" || no "seventeen notes in one batch fail" "sound_verdict returned $rc, want 1"
 
 report
