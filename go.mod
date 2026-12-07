@@ -8,12 +8,12 @@ require (
 	github.com/cplieger/go/filesafe v1.2.0
 	github.com/cplieger/go/health/v2 v2.0.0
 	github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16
-	github.com/cplieger/go/httpwire v1.0.0-dev.19
+	github.com/cplieger/go/httpwire v1.0.0-dev.20
 	github.com/cplieger/go/masked v1.0.0
 	github.com/cplieger/go/pathinside v1.1.0
 	github.com/cplieger/go/slogx v1.1.0
 	github.com/cplieger/go/textsafe v1.1.0
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.34
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.37
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.19
 	golang.org/x/sys v0.50.0
 )
