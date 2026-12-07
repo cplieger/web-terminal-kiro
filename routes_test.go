@@ -500,7 +500,7 @@ func TestSessionSeenRoute(t *testing.T) {
 	}
 }
 
-// TestAPICachePolicy_UnmatchedAPIPathCarriesNoDirective records the ONE thing
+// TestAPICachePolicy_UnmatchedAPIPath records the ONE thing
 // the /api/-wide wrapper used to do that nothing does now, as a decision rather
 // than an oversight: an /api/ path no route matches gets no Cache-Control.
 //
@@ -517,8 +517,10 @@ func TestSessionSeenRoute(t *testing.T) {
 // pinning — a GET on kiroRescanPath, which IS mounted but only for POST and so
 // answers the explicit 405 the method-agnostic mount beside it produces (the
 // catch-all "/" pattern would otherwise silence ServeMux's own 405 synthesis and
-// serve a bare static 404). None of them may carry a Cache-Control directive.
-func TestAPICachePolicy_UnmatchedAPIPathCarriesNoDirective(t *testing.T) {
+// serve a bare static 404). The two 404s carry no Cache-Control directive. The
+// 405 is written by errorResponder, and httpwire's Catalog.WriteError sets
+// no-store on every error it writes, so that row carries no-store.
+func TestAPICachePolicy_UnmatchedAPIPath(t *testing.T) {
 	deps := newToolsDeps(t)
 	deps.kiroRescan = func(context.Context) (bool, error) { return true, nil }
 	mux, _, csp := mustRegisterRoutes(t, deps)
@@ -528,10 +530,11 @@ func TestAPICachePolicy_UnmatchedAPIPathCarriesNoDirective(t *testing.T) {
 		name, method, path string
 		wantStatus         int
 		wantAllow          string
+		wantCacheControl   string
 	}{
-		{"no such route", http.MethodGet, apiPrefix + "nope", http.StatusNotFound, ""},
-		{"bare api prefix", http.MethodGet, apiPrefix, http.StatusNotFound, ""},
-		{"mounted for POST only, reached by GET", http.MethodGet, kiroRescanPath, http.StatusMethodNotAllowed, http.MethodPost},
+		{"no such route", http.MethodGet, apiPrefix + "nope", http.StatusNotFound, "", ""},
+		{"bare api prefix", http.MethodGet, apiPrefix, http.StatusNotFound, "", ""},
+		{"mounted for POST only, reached by GET", http.MethodGet, kiroRescanPath, http.StatusMethodNotAllowed, http.MethodPost, "no-store"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, http.NoBody)
@@ -543,9 +546,9 @@ func TestAPICachePolicy_UnmatchedAPIPathCarriesNoDirective(t *testing.T) {
 				t.Fatalf("%s %s: status = %d, want %d (this test is about the no-directive property of a request no route body answers)",
 					tc.method, tc.path, rec.Code, tc.wantStatus)
 			}
-			if got := rec.Header().Get("Cache-Control"); got != "" {
-				t.Errorf("%s %s: Cache-Control = %q, want none — an unmatched /api/ 404 carrying a directive means something re-grew the /api/-wide wrapper; if that was deliberate, this test is the place to say so",
-					tc.method, tc.path, got)
+			if got := rec.Header().Get("Cache-Control"); got != tc.wantCacheControl {
+				t.Errorf("%s %s: Cache-Control = %q, want %q — an unmatched /api/ 404 carrying a directive means something re-grew the /api/-wide wrapper, and a 405 without no-store means errorResponder no longer answers it; if that was deliberate, this test is the place to say so",
+					tc.method, tc.path, got, tc.wantCacheControl)
 			}
 			// Allow is the ACTIONABLE half of a 405 (RFC 9110 requires it): dropping
 			// the header leaves the status correct and an in-container agent knowing

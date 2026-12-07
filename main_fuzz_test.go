@@ -1,9 +1,11 @@
 package main
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/toolbelt/v3"
 )
 
@@ -57,23 +59,45 @@ func FuzzSessionCommandNeverSplices(f *testing.F) {
 	})
 }
 
-// FuzzParseCatalogRefreshIsOutcomeTransparent asserts the outcome-transparency
-// invariant over arbitrary bytes, so a vocabulary change upstream is caught even
-// for a spelling no hand-written case anticipated. The unit-test twin and the
-// full rationale for the invariant (the settled catalog-refresh redaction
-// decision) live beside TestParseCatalogRefreshIsOutcomeTransparent in
-// main_test.go.
-func FuzzParseCatalogRefreshIsOutcomeTransparent(f *testing.F) {
+// FuzzParseCatalogRefresh asserts, for arbitrary bytes, that no supplied
+// TOOL_CATALOG_REFRESH value reaches a log record and that the result is 0 (the
+// schedule off) or inside [toolbelt.MinCatalogRefresh, toolbelt.MaxCatalogRefresh].
+// The table of exact outcomes is TestParseCatalogRefreshOutcomes in main_test.go.
+// Serial: capture.Default mutates the process-global default logger.
+func FuzzParseCatalogRefresh(f *testing.F) {
 	for _, seed := range []string{
 		"", "off", "disabled", "24h", "24H", "0", "0s", "-5m", "5min", "abc",
-		" 90m ", "OFF", "1h30m", "\x00", "1e3s",
+		" 90m ", "OFF", "1h30m", "\x00", "1e3s", "30m", "721h", "d\u0130sabled",
 	} {
 		f.Add(seed)
 	}
+	// Every record the parser may write, message and attribute values alike, is
+	// fixed text, so a record outside this set is one a supplied value reached.
+	allowed := map[string]bool{
+		"unusable " + catalogRefreshKey + "; using the built-in catalog refresh cadence": true,
+		catalogRefreshKey + " is below the minimum; using the minimum":                   true,
+		catalogRefreshKey + " is above the maximum; using the maximum":                   true,
+		`use a Go duration (e.g. 24h, 90m) or "off" to disable the schedule`:             true,
+		toolbelt.MinCatalogRefresh.String():                                              true,
+		toolbelt.MaxCatalogRefresh.String():                                              true,
+	}
 	f.Fuzz(func(t *testing.T, raw string) {
-		want := toolbelt.ParseCatalogRefresh(toolbelt.RefreshEnv(raw), catalogRefreshKey)
-		if got := parseCatalogRefresh(raw); got != want {
-			t.Fatalf("parseCatalogRefresh(%q) = %v, library returns %v — outcome divergence", raw, got, want)
+		records := capture.Default(t)
+		got := parseCatalogRefresh(raw)
+		if got != 0 && (got < toolbelt.MinCatalogRefresh || got > toolbelt.MaxCatalogRefresh) {
+			t.Fatalf("parseCatalogRefresh(%q) = %v, want 0 or within [%v, %v]",
+				raw, got, toolbelt.MinCatalogRefresh, toolbelt.MaxCatalogRefresh)
+		}
+		for _, r := range records.Records() {
+			if !allowed[r.Message] {
+				t.Fatalf("parseCatalogRefresh(%q) logged message %q, which is not fixed text", raw, r.Message)
+			}
+			r.Attrs(func(a slog.Attr) bool {
+				if !allowed[a.Value.Resolve().String()] {
+					t.Fatalf("parseCatalogRefresh(%q) logged %s=%q, which is not fixed text", raw, a.Key, a.Value)
+				}
+				return true
+			})
 		}
 	})
 }

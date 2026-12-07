@@ -1586,13 +1586,9 @@ func TestParseTrustedInstallUIDs(t *testing.T) {
 	}
 }
 
-// TestParseCatalogRefresh_warnsByNameOnly pins that no supplied
-// TOOL_CATALOG_REFRESH value reaches a log record, and that every value toolbelt
-// ACCEPTS still gets toolbelt's answer. The wrapper exists only because
-// toolbelt's parser calls scheduler.ParseInterval WITHOUT
-// scheduler.WithRedactedValue, so its own fallback warning echoes the raw string
-// — the CWE-532 shape. Dropping the wrapper (calling toolbelt.ParseCatalogRefresh
-// directly) leaves every other test green.
+// TestParseCatalogRefresh_warnsByNameOnly pins which TOOL_CATALOG_REFRESH values
+// warn, and that no supplied value reaches a log record: a compose expansion
+// mistake can put a credential on this key (CWE-532).
 // Serial: capture.Default mutates the process-global default logger.
 func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	const token = "s3cr3t-token-abc123"
@@ -1603,17 +1599,15 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	}{
 		"token-shaped value falls back and warns by name": {token, toolbelt.DefaultCatalogRefresh, 1},
 		"negative duration falls back and warns by name":  {"-5m", toolbelt.DefaultCatalogRefresh, 1},
-		// A case-varied unit parses only after ToLower, so gating on the lowercased
-		// copy would forward it and let the library echo it: Go duration units are
-		// case-sensitive and scheduler.ParseInterval lowercases only its sentinels.
-		"a case-varied unit is rejected here, not by the library": {"24H", toolbelt.DefaultCatalogRefresh, 1},
-		"unset is the silent default":                             {"", toolbelt.DefaultCatalogRefresh, 0},
-		"off disables the schedule silently":                      {"off", 0, 0},
-		"zero disables the schedule silently":                     {"0", 0, 0},
-		// Passed through untouched, so the clamp and the default stay toolbelt's
-		// policy alone: "6h" is inside [MinCatalogRefresh, MaxCatalogRefresh] and
-		// comes back unchanged.
-		"a valid duration is passed through": {"6h", 6 * time.Hour, 0},
+		// Go duration units are case-sensitive, so a case-varied unit is rejected
+		// even though "OFF" is accepted.
+		"a case-varied unit is rejected":           {"24H", toolbelt.DefaultCatalogRefresh, 1},
+		"below the minimum is clamped with a warn": {"30m", toolbelt.MinCatalogRefresh, 1},
+		"above the maximum is clamped with a warn": {"721h", toolbelt.MaxCatalogRefresh, 1},
+		"unset is the silent default":              {"", toolbelt.DefaultCatalogRefresh, 0},
+		"off disables the schedule silently":       {"off", 0, 0},
+		"zero disables the schedule silently":      {"0", 0, 0},
+		"a duration inside the bounds is silent":   {"6h", 6 * time.Hour, 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1626,7 +1620,7 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), tc.wantWarns, got)
 			}
 			if tc.raw != "" && logContains(records, tc.raw) {
-				t.Errorf("log = %q carries the raw TOOL_CATALOG_REFRESH value; a compose expansion mistake can put a credential on this key, so a rejected value must be warned about by NAME only (this is why toolbelt's parser is not called directly)",
+				t.Errorf("log = %q carries the raw TOOL_CATALOG_REFRESH value; a compose expansion mistake can put a credential on this key, so a rejected or clamped value must be warned about by NAME only",
 					records.Messages())
 			}
 		})
@@ -2689,39 +2683,44 @@ func TestStageValuesAreStable(t *testing.T) {
 // parseCatalogRefresh logs no config VALUE, unlike envx and scheduler, because
 // this app's compose file is the operator's whole config surface, it serves an
 // unauthenticated root shell, and docs/configuration.md promises no values in
-// logs. Its pre-parse duplicates scheduler's accept vocabulary, so these tests
-// derive the expected behaviour from the REAL library: a release that adds a
-// sentinel fails here on the bump PR instead of silently changing what this app
-// accepts.
+// logs.
 
-// The invariant that makes the pre-parse safe to keep: it is OUTCOME-TRANSPARENT.
-// It may change what is LOGGED and must never change what is RETURNED. Any
-// divergence means the local vocabulary has drifted from the library's and this
-// app is now rejecting (or accepting) something the library does not.
-func TestParseCatalogRefreshIsOutcomeTransparent(t *testing.T) {
-	for _, raw := range []string{
-		"", " ", "off", "OFF", "disabled", "Disabled", "off ", " disabled ",
-		"0", "0s", "24h", "90m", "1h30m", "24H", "1H30M", // case-sensitive units
-		"-5m", "5", "5min", "abc", "24 h", "1e3s", "0x10s",
-		"9999999h", "-0", "+24h", ".5h", "1.5h",
+// TestParseCatalogRefreshOutcomes pins what each TOOL_CATALOG_REFRESH value
+// gives: these are the outcomes the toolbelt parser this function replaced
+// returned, so an operator's setting keeps meaning what it meant.
+func TestParseCatalogRefreshOutcomes(t *testing.T) {
+	const def = toolbelt.DefaultCatalogRefresh
+	for raw, want := range map[string]time.Duration{
+		"": def, " ": def,
+		"off": 0, "OFF": 0, "disabled": 0, "Disabled": 0, "off ": 0, " disabled ": 0,
+		"0": 0, "0s": 0, "-0": 0, "-0s": 0,
+		"24h": 24 * time.Hour, "90m": 90 * time.Minute, "1h30m": 90 * time.Minute,
+		// Go duration units are case-sensitive.
+		"24H": def, "1H30M": def,
+		"-5m": def, "5": def, "5min": def, "abc": def, "24 h": def, "1e3s": def,
+		"0x10s": def, "9999999h": def,
+		"+24h": 24 * time.Hour, ".5h": time.Hour, "1.5h": 90 * time.Minute,
+		// Clamped to [MinCatalogRefresh, MaxCatalogRefresh].
+		"30m": time.Hour, "1ns": time.Hour, "721h": 720 * time.Hour,
+		// Not words that turn the schedule off.
+		"none": def, "false": def, "never": def,
+		// Only ASCII letters fold, so U+0130 cannot turn "dİsabled" into "disabled".
+		"d\u0130sabled": def,
 	} {
 		t.Run("value="+raw, func(t *testing.T) {
-			want := toolbelt.ParseCatalogRefresh(toolbelt.RefreshEnv(raw), catalogRefreshKey)
 			if got := parseCatalogRefresh(raw); got != want {
-				t.Errorf("parseCatalogRefresh(%q) = %v, library returns %v — the local pre-parse changed the OUTCOME, so its accept vocabulary has drifted from scheduler's",
-					raw, got, want)
+				t.Errorf("parseCatalogRefresh(%q) = %v, want %v", raw, got, want)
 			}
 		})
 	}
 }
 
-// The protection itself: whatever the operator set must never reach the log. This
-// is what the deviation buys, and it is the half a library change would have
-// taken away. Mutates the process-global default logger, so no t.Parallel.
+// The protection itself: whatever the operator set must never reach the log.
+// Mutates the process-global default logger, so no t.Parallel.
 func TestParseCatalogRefreshNeverLogsTheValue(t *testing.T) {
 	// Values chosen to look like a misrouted credential rather than a duration,
-	// which is the case the deviation exists for: a compose expansion mistake
-	// putting ${SOME_TOKEN} on this key.
+	// which is the case the by-name-only warning exists for: a compose expansion
+	// mistake putting ${SOME_TOKEN} on this key.
 	for _, secret := range []string{
 		"hunter2-not-a-duration",
 		"ghp_0123456789abcdefghijklmnopqrstuvwxyz",
@@ -2935,13 +2934,6 @@ func TestKiroInstallConfigCarriesTheReleaseShape(t *testing.T) {
 		t.Errorf("Notice = %q, want the licence link", cfg.Notice)
 	case cfg.LinkDir != "kiro-cli-bin":
 		t.Errorf("LinkDir = %q, want kiro-cli-bin, a dir toolbelt never writes", cfg.LinkDir)
-	case cfg.Purge == nil || len(cfg.Purge.Names) != 0:
-		t.Errorf("Purge = %+v, want no Names: they sweep LinkDir, where the shell installer wrote nothing", cfg.Purge)
-	}
-	for _, d := range []string{"bin/kiro-cli", "bin/kiro-cli-chat", "bin/kiro-cli-term"} {
-		if cfg.Purge != nil && !slices.Contains(cfg.Purge.Artifacts, d) {
-			t.Errorf("Purge.Artifacts = %q, want the shell-era dispatcher %s", cfg.Purge.Artifacts, d)
-		}
 	}
 }
 

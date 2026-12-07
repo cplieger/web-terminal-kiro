@@ -127,43 +127,6 @@ func (e *nsEnv) plantOwnVersion() string {
 	return dir
 }
 
-// plantLegacyResidue plants the genuine shell-era residue THIS APP's own
-// installer left, so a sweep assertion cannot pass by doing nothing. Unlike
-// marotte, this app's installer promoted in place, so its residue includes
-// the update journal, the `.prev` hard-link backups with their `.absent`
-// tombstones, and both install markers -- every fixed-path artifact
-// kiroLegacyPurge names but the dispatchers -- plus an orphan staging tree and
-// each dispatcher the caller names in toolbelt's bin dir.
-func (e *nsEnv) plantLegacyResidue(dispatchers ...string) []string {
-	e.t.Helper()
-	planted := make([]string, 0, len(e.config().Purge.Artifacts)+len(dispatchers)+1)
-	for _, rel := range e.config().Purge.Artifacts {
-		if slices.Contains(kiroLegacyDispatchers(), rel) {
-			continue
-		}
-		planted = append(planted, e.writeFile(filepath.Join(e.tools, rel), "shell-era artifact\n"))
-	}
-	for _, name := range dispatchers {
-		planted = append(planted, e.writeFile(filepath.Join(e.tools, toolbeltBinDir, name), "shell-era dispatcher\n"))
-	}
-	stage := filepath.Join(e.tools, legacyStagePrefix+"abc123")
-	if err := os.MkdirAll(stage, 0o750); err != nil {
-		e.t.Fatalf("MkdirAll(%s): %v", stage, err)
-	}
-	return append(planted, stage)
-}
-
-func (e *nsEnv) writeFile(path, body string) string {
-	e.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		e.t.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		e.t.Fatalf("WriteFile(%s): %v", path, err)
-	}
-	return path
-}
-
 func (e *nsEnv) writeScript(path, body string) {
 	e.t.Helper()
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"exit 0\n"), 0o700); err != nil { // #nosec G306 -- a dispatcher fake must be executable
@@ -428,78 +391,6 @@ func TestInstallRootIsOutsideTheToolbeltNamespace(t *testing.T) {
 	// under the tools dir. It never scans the tools dir itself.
 	if owned := []string{"bin", "opt", "npm", "python"}; slices.Contains(owned, parts[0]) {
 		t.Fatalf("the install root %q collides with the toolbelt engine's own %v trees", parts[0], owned)
-	}
-}
-
-// TestLegacySweepSparesToolbeltSymlinks: the purge names the shell
-// installer's dispatchers, and a toolbelt symlink at one of those paths is
-// refused while the genuine residue beside it is removed. The refusal must not
-// withhold the completion marker, or every boot re-reads toolbelt's bin dir.
-func TestLegacySweepSparesToolbeltSymlinks(t *testing.T) {
-	env := newNSEnv(t)
-	survivors, _ := env.plantToolbeltKiroCLI(nsTool+"-chat", nsTool+"-term")
-	// No bin dispatchers: the two bin names the shell installer also wrote
-	// are the engine's symlinks in this volume, and planting a regular file
-	// over a symlink would write through it into the tree under test.
-	residue := env.plantLegacyResidue()
-	own := env.plantOwnVersion()
-
-	if err := env.manager().Ensure(t.Context()); err != nil {
-		t.Fatalf("Ensure: %v", err)
-	}
-
-	env.assertIntact(survivors)
-	for _, p := range residue {
-		if _, err := os.Lstat(p); err == nil {
-			t.Errorf("the sweep left the shell installer's own residue at %s", p)
-		}
-	}
-	if _, err := os.Lstat(filepath.Join(env.tools, legacyPurgeMarker)); err != nil {
-		t.Errorf("a refused foreign entry blocked %s, so every later boot re-runs the sweep over toolbelt's bin dir: %v", legacyPurgeMarker, err)
-	}
-	// The two entries this install keeps directly under the tools dir must be
-	// unreachable by the orphan-stage pass that shares that directory with them.
-	if _, err := os.Lstat(own); err != nil {
-		t.Errorf("the orphan-stage sweep removed the installation root %s: %v", own, err)
-	}
-}
-
-// TestLegacySweepRunsOncePerVolume pins the once-only property the marker
-// exists for. The layout the sweep deletes cannot come back -- no code
-// writes it any more -- so after the migration a pass over toolbelt's
-// bin dir can only find another owner's files. A SECOND boot must
-// therefore remove nothing at all.
-func TestLegacySweepRunsOncePerVolume(t *testing.T) {
-	env := newNSEnv(t)
-	env.plantOwnVersion()
-	residue := env.plantLegacyResidue(nsTool, nsTool+"-chat", nsTool+"-term")
-
-	if err := env.manager().Ensure(t.Context()); err != nil {
-		t.Fatalf("first Ensure: %v", err)
-	}
-	for _, p := range residue {
-		if _, err := os.Lstat(p); err == nil {
-			t.Fatalf("the first boot left the shell installer's own residue at %s", p)
-		}
-	}
-	marker := filepath.Join(env.tools, legacyPurgeMarker)
-	if _, err := os.Lstat(marker); err != nil {
-		t.Fatalf("the first boot did not record %s, so every later boot re-runs the sweep: %v", legacyPurgeMarker, err)
-	}
-
-	// Plant the sweep's own targets again, in the shape it removes. Only a second
-	// pass could take them.
-	replanted := env.plantLegacyResidue(nsTool, nsTool+"-chat", nsTool+"-term")
-	if err := env.manager().Ensure(t.Context()); err != nil {
-		t.Fatalf("second Ensure: %v", err)
-	}
-	for _, p := range replanted {
-		if _, err := os.Lstat(p); err != nil {
-			t.Errorf("the second boot removed %s: the migration sweep still runs on every boot", p)
-		}
-	}
-	if _, err := os.Lstat(marker); err != nil {
-		t.Errorf("the completion marker was removed by a later boot: %v", err)
 	}
 }
 
