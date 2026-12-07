@@ -20,11 +20,11 @@ require (
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/cplieger/go/httpclient v1.2.0 // indirect
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.1 // indirect
 	github.com/cplieger/go/keyenc v1.3.0 // indirect
 	github.com/cplieger/go/scheduler/v2 v2.0.0 // indirect
 	github.com/cplieger/go/sealed v1.0.0-dev.6 // indirect
-	github.com/cplieger/go/ssrf v1.1.0 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.1 // indirect
 	github.com/cplieger/go/urlform v1.2.0 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/expr-lang/expr v1.18.1 // indirect
