@@ -324,9 +324,9 @@ warn_if_tools_noexec() {
 # is on PATH -- an UNPINNED BINARY REACHABLE BY BARE NAME, not merely wasted
 # disk. The install manager stages under a private HOME and publishes by
 # rename, so it never writes there; this sweep covers pre-existing volumes and
-# an installer resolving its prefix via getpwuid rather than $HOME. The
-# manager owns the matching sweep of $TOOLS/bin and publishes its convenience
-# symlink in $TOOLS/kiro-cli-bin, so this script must not touch either dir.
+# an installer resolving its prefix via getpwuid rather than $HOME. $TOOLS/bin
+# belongs to the tools engine and $TOOLS/kiro-cli-bin to the install manager,
+# so this script must not touch either dir.
 #
 # rm -rf, not rm -f: `rm -f` fails on a directory, which would turn a hygiene
 # step into a boot failure at any caller that checked the status. The return
@@ -336,7 +336,7 @@ warn_if_tools_noexec() {
 # PATH with the active version's own directory), not because this sweep ran.
 #
 # Takes ONE directory, deliberately: the only residue dir in this script's
-# remit is $HOME/.local/bin, since the manager sweeps $TOOLS/bin.
+# remit is $HOME/.local/bin.
 sweep_legacy_dispatchers() {
   local dir=${1:-}
   # Never expand to /kiro-cli* on an unset/empty argument.
@@ -657,10 +657,9 @@ fi
 # private directory.
 warn_legacy_tool_metadata /config "$TOOLS"
 
-# Hygiene for the one residue class the manager's own purge does not reach:
-# binaries an EARLIER image version staged into $HOME/.local/bin (that
-# install ran with the real HOME; the manager stages under a private HOME
-# beneath $TOOLS). Warn, don't exit: every session leads PATH with the active
+# Hygiene for binaries an EARLIER image version staged into $HOME/.local/bin
+# (that install ran with the real HOME; the manager stages under a private
+# HOME beneath $TOOLS). Warn, don't exit: every session leads PATH with the active
 # version's directory, so nothing here can shadow the pinned CLI.
 sweep_legacy_dispatchers "$HOME/.local/bin"
 

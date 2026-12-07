@@ -137,28 +137,55 @@ func resolveScrollback() *int {
 // the key has one home.
 const catalogRefreshKey = "TOOL_CATALOG_REFRESH"
 
-// parseCatalogRefresh reads TOOL_CATALOG_REFRESH and delegates to toolbelt's
-// canonical parser — but only for values that parser ACCEPTS. toolbelt calls
-// scheduler.ParseInterval without WithRedactedValue, so its fallback warning
-// echoes the RAW value, and a compose expansion mistake could put a credential on
-// this key. A value the library would reject is warned about HERE by name only and
-// replaced with "" so the library applies its documented default silently.
-// Accepted values pass through untouched, so the disable words and the clamp stay
-// toolbelt's policy alone.
+// parseCatalogRefresh turns TOOL_CATALOG_REFRESH into the tools catalog's refresh
+// interval. Unset or blank gives toolbelt.DefaultCatalogRefresh, "off" or
+// "disabled" (any case) gives 0, which turns the schedule off, and anything else is
+// a Go duration: 0 also turns the schedule off, and a positive value is kept
+// between toolbelt.MinCatalogRefresh and toolbelt.MaxCatalogRefresh. A value that
+// does not parse, or is negative, gives the default. A rejected or clamped value is
+// warned about by the variable's name only, never its value, because a compose
+// expansion mistake could put a credential in it.
 func parseCatalogRefresh(raw string) time.Duration {
 	trimmed := strings.TrimSpace(raw)
-	switch strings.ToLower(trimmed) {
-	case "", "off", "disabled":
-	default:
-		// Trimmed, not lowercased: time.ParseDuration units are case-sensitive, and a
-		// lowercased "24H" would pass into the library's value-echoing warning.
-		if d, err := time.ParseDuration(trimmed); err != nil || d < 0 {
-			slog.Warn("unusable "+catalogRefreshKey+"; using the built-in catalog refresh cadence",
-				"hint", `use a Go duration (e.g. 24h, 90m) or "off" to disable the schedule`)
-			raw = ""
+	switch lowerASCII(trimmed) {
+	case "":
+		return toolbelt.DefaultCatalogRefresh
+	case "off", "disabled":
+		return 0
+	}
+	// Trimmed, not lower-cased: time.ParseDuration units are case-sensitive, so
+	// "24H" is rejected.
+	d, err := time.ParseDuration(trimmed)
+	switch {
+	case err != nil || d < 0:
+		slog.Warn("unusable "+catalogRefreshKey+"; using the built-in catalog refresh cadence",
+			"hint", `use a Go duration (e.g. 24h, 90m) or "off" to disable the schedule`)
+		return toolbelt.DefaultCatalogRefresh
+	case d == 0:
+		return 0
+	case d < toolbelt.MinCatalogRefresh:
+		slog.Warn(catalogRefreshKey+" is below the minimum; using the minimum",
+			"minimum", toolbelt.MinCatalogRefresh)
+		return toolbelt.MinCatalogRefresh
+	case d > toolbelt.MaxCatalogRefresh:
+		slog.Warn(catalogRefreshKey+" is above the maximum; using the maximum",
+			"maximum", toolbelt.MaxCatalogRefresh)
+		return toolbelt.MaxCatalogRefresh
+	}
+	return d
+}
+
+// lowerASCII lower-cases only the ASCII letters in s. strings.ToLower is not used
+// because Unicode folding maps U+0130 (capital I with dot above) onto "i", which
+// would turn "dİsabled" into "disabled" and silently switch the schedule off.
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
 		}
 	}
-	return toolbelt.ParseCatalogRefresh(toolbelt.RefreshEnv(raw), catalogRefreshKey)
+	return string(b)
 }
 
 // parseTrustedInstallUIDs decodes TRUSTED_INSTALL_UIDS, a comma-separated list of
@@ -591,28 +618,16 @@ func run() error {
 }
 
 // The layout facts this app brings to the kiro-cli install: where the convenience
-// symlink goes, and what its own SHELL-era installer left on the volume.
+// symlink goes, and where the manager's former links sit.
 const (
 	// kiroLinkDir holds the convenience symlink a `docker exec` shell resolves
 	// kiro-cli through. The install manager is its only writer, and the image PATH
 	// lists it before toolbeltBinDir, so a toolbelt tool named kiro-cli cannot
 	// take the bare name from the pinned binary.
 	kiroLinkDir = "kiro-cli-bin"
-	// toolbeltBinDir is the toolbelt engine's link dir. Legacy dispatchers can sit here,
-	// and so can the manager's former kiro-cli links, which the manager retracts
-	// (FormerLinkDirs).
+	// toolbeltBinDir is the toolbelt engine's link dir. The manager's former
+	// kiro-cli links can sit here, and the manager retracts them (FormerLinkDirs).
 	toolbeltBinDir = "bin"
-	// legacyStagePrefix prefixed the shell installer's staging trees directly under
-	// the tools dir, so anything matching this is an orphan its EXIT trap missed on
-	// a SIGKILL. It ends in a dot so it cannot match the install root or the marker
-	// below.
-	legacyStagePrefix = ".kiro-cli-stage."
-	// legacyPurgeMarker records that the one-time migration sweep completed, so it
-	// runs ONCE rather than reading toolbelt's bin directory every boot.
-	// Dot-prefixed and directly under the tools dir, where the toolbelt engine never
-	// looks and where neither the stage sweep nor the entrypoint's write-probe
-	// cleanup can match it.
-	legacyPurgeMarker = ".kiro-cli-legacy-purged"
 )
 
 // baseKiro carries startKiroCLI's inputs: the three Renovate-pinned literals the
@@ -837,8 +852,7 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 		FormerLinkDirs: []string{toolbeltBinDir},
 		Assertions:     kiroSettings(),
 		// The probe and the assertions run before app.disableAutoupdates is set, and under any HOME.
-		Env:   kiroSpawnEnv(nil),
-		Purge: kiroLegacyPurge(),
+		Env: kiroSpawnEnv(nil),
 		// With the taint set, no pre-existing version directory may be activated at
 		// all: a forgeable sentinel is worthless evidence on a tree another host
 		// user could write. marotte deliberately leaves this UNSET — it has no
@@ -871,43 +885,6 @@ func kiroSettings() []pin.Assertion {
 // kiroSetting is the assertion `kiro-cli settings <key> <value>`, named after its key.
 func kiroSetting(key, value string) pin.Assertion {
 	return pin.Assertion{Name: key, Args: []string{"settings", key, value}}
-}
-
-// kiroLegacyPurge describes the layout THIS APP's shell installer left on the tools
-// volume — caller data, since the residue is a fact about this app's history rather
-// than about the release. Nothing in the list is read by anything any more.
-//
-// Larger than marotte's on purpose (this installer promoted in place, so it wrote a
-// journal, `.prev` backups and three markers), so do not copy it there. The
-// dispatchers in toolbelt's bin dir are named exactly, and the purge removes only a
-// regular file, so toolbelt's symlink at one of those names is spared.
-func kiroLegacyPurge() *pin.Purge {
-	return &pin.Purge{
-		Artifacts: append([]string{
-			".kiro-cli-update-in-progress",
-			".kiro-cli-installed",
-			".kiro-cli-installed.prev",
-			".kiro-cli-ready",
-			toolbeltBinDir + "/.kiro-cli.prev",
-			toolbeltBinDir + "/.kiro-cli.prev.absent",
-			toolbeltBinDir + "/.kiro-cli-chat.prev",
-			toolbeltBinDir + "/.kiro-cli-chat.prev.absent",
-			toolbeltBinDir + "/.kiro-cli-term.prev",
-			toolbeltBinDir + "/.kiro-cli-term.prev.absent",
-		}, kiroLegacyDispatchers()...),
-		StagePrefix: legacyStagePrefix,
-		Marker:      legacyPurgeMarker,
-	}
-}
-
-// kiroLegacyDispatchers are the dispatchers the shell installer wrote into
-// toolbelt's bin dir, kiro-cli 2.x's sidecars included.
-func kiroLegacyDispatchers() []string {
-	return []string{
-		toolbeltBinDir + "/" + kiroName,
-		toolbeltBinDir + "/" + kiroName + "-chat",
-		toolbeltBinDir + "/" + kiroName + "-term",
-	}
 }
 
 // configMountDir is the persistent bind mount every deployment gives this
