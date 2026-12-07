@@ -12,8 +12,8 @@ github.com/cplieger/go/httpclient v1.2.0 h1:E+lbIpiNkUkcq3fxdMDYn116cwx6tU1XWmn4
 github.com/cplieger/go/httpclient v1.2.0/go.mod h1:couTQSCNdgNwOotbaQREGcM4CjUKZJ4Bdb7FSkNwL8U=
 github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16 h1:cY0c40shHSwzcNFfA/WSATVvnwyLWjCJGRD2ro6qiCs=
 github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16/go.mod h1:9hLy9zR2SLEC/2SNIjcJNbqDFlS54THthyUQ5gIB3rk=
-github.com/cplieger/go/httpwire v1.0.0-dev.19 h1:a4GoExfUjJpD923zTy42nZa5hDYR8FWCbrkjSPdJxKg=
-github.com/cplieger/go/httpwire v1.0.0-dev.19/go.mod h1:JmgLkmMZ+lCa1PRi2ZqXuUE722XQCYF7hhyo23ZG8Wo=
+github.com/cplieger/go/httpwire v1.0.0-dev.20 h1:0d/S7H+50s1hhVAN1vS7S2kXS4gRJQ7kef5BJ3/0cig=
+github.com/cplieger/go/httpwire v1.0.0-dev.20/go.mod h1:JmgLkmMZ+lCa1PRi2ZqXuUE722XQCYF7hhyo23ZG8Wo=
 github.com/cplieger/go/keyenc v1.3.0 h1:v0zvHSY4ZOZapGNYGAkghEXPz1SeifT/Trg0b9A8IBU=
 github.com/cplieger/go/keyenc v1.3.0/go.mod h1:EI1v4Q6FU1Y9hUWTE6kp1n3Mozrm0ws5GOT+Vt/x1+w=
 github.com/cplieger/go/masked v1.0.0 h1:CwTyrN8Vwak5nrHPAT65WNVOZw/PwrwT8VPFlclOgoA=
@@ -32,8 +32,8 @@ github.com/cplieger/go/textsafe v1.1.0 h1:D+p7ZDBQmABv/empI2TNMZfvhMXNlfii8E2e5V
 github.com/cplieger/go/textsafe v1.1.0/go.mod h1:x29RmZpMO2yjPt1zRbjtcXWVdkekukl+jA5FN1wXUlI=
 github.com/cplieger/go/urlform v1.2.0 h1:AQkwiRasHq1e57dzpFyrSRZWgp503XNPJ0DikXQLt1E=
 github.com/cplieger/go/urlform v1.2.0/go.mod h1:o7cRPRmslS3o05jpTJHqGKebD4eawAV7rIOB4AdGLao=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.34 h1:dAGaKOv4tpmSlWMsV4s4/GsxnmQFlxO2Zdj1lT/EbE0=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.34/go.mod h1:m5GzpWl3UZ1COUIRmAVfo5t1ldWsBaQINO/wI9l0IAA=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.37 h1:XvAWdlezwAhg+LL37QWLbTS3iD22K13vQkAo1JVqIUw=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.37/go.mod h1:m5GzpWl3UZ1COUIRmAVfo5t1ldWsBaQINO/wI9l0IAA=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.19 h1:rq4L0A7xJAfWlN8A6dZAGoiGWGVuAugqfbxyDRzuHyM=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.19/go.mod h1:4ZnEXdV+zIU8JkykbIHz1ZohPzhnPMylrhUWNO8UPfE=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
