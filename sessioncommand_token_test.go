@@ -17,7 +17,7 @@ func TestSessionCommand_tokenReachesOnlyChat(t *testing.T) {
 	cliPath := filepath.Join(dir, "fake kiro-cli")
 	seen := filepath.Join(dir, "seen")
 	stub := `#!/bin/sh
-printf '%s=%s\n' "$1" "${OSC7577_TOKEN-unset}" >> '` + seen + `'
+printf '%s=%s\n' "$1" "${OSC7577_TOKEN-unset}" >> ` + shellQuote(seen) + `
 case "$1" in
 whoami) exit 1 ;;
 esac
@@ -90,7 +90,7 @@ func TestSessionCommand_freshClearSignedInProcess(t *testing.T) {
 	planted := t.TempDir()
 	ran := filepath.Join(planted, "ran")
 	for _, name := range []string{"sha256sum", "date", "cut"} {
-		stub := "#!/bin/sh\necho " + name + " >> '" + ran + "'\ncat >/dev/null\n"
+		stub := "#!/bin/sh\necho " + name + " >> " + shellQuote(ran) + "\ncat >/dev/null\n"
 		if err := os.WriteFile(filepath.Join(planted, name), []byte(stub), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 			t.Fatal(err)
 		}

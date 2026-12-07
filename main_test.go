@@ -43,8 +43,8 @@ func fakeCLI(t *testing.T, dir string, whoamiRC int) (cliPath, loginMarker, chat
 	stub := `#!/bin/sh
 case "$1" in
 whoami) exit ` + strconv.Itoa(whoamiRC) + ` ;;
-login) shift; printf '%s' "$*" > ` + "'" + loginMarker + "'" + `; exit 0 ;;
-chat) shift; printf '%s\n' "$@" > ` + "'" + chatMarker + "'" + `; echo CHAT_STARTED ;;
+login) shift; printf '%s' "$*" > ` + shellQuote(loginMarker) + `; exit 0 ;;
+chat) shift; printf '%s\n' "$@" > ` + shellQuote(chatMarker) + `; echo CHAT_STARTED ;;
 esac
 `
 	if err := os.WriteFile(cliPath, []byte(stub), 0o755); err != nil { // #nosec G306 -- test stub must be executable

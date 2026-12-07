@@ -1071,6 +1071,12 @@ func staticCmd(argv ...string) func() []string {
 	return func() []string { return argv }
 }
 
+// shellQuote quotes s as one shell word, so a test script names a temporary path whatever
+// bytes TMPDIR holds.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // unreadyDepsWithTools is an UNREADY handler with a tools engine wired: the
 // combination that proves the informational tools field survives the 503 path,
 // which newTestDeps(false) alone cannot show (its toolsState reports "", the

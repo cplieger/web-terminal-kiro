@@ -38,7 +38,7 @@ func TestSessionEnv_reachesSpawnedPTY(t *testing.T) {
 	// the engine's own entries. Composing it is the library's rule, owned by
 	// the library's own tests -- production reads mgr.PathEnv.
 	deps.sessionEnv = func() []string { return []string{"PATH=" + versionDir} }
-	deps.cmd = staticCmd("/bin/sh", "-c", `printf '%s' "$PATH" > '`+marker+`'; exec cat`)
+	deps.cmd = staticCmd("/bin/sh", "-c", `printf '%s' "$PATH" > `+shellQuote(marker)+`; exec cat`)
 	mustStartSession(t, deps)
 
 	got := strings.TrimSpace(string(readMarkerWithin(t, marker, 1,

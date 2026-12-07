@@ -550,7 +550,7 @@ func TestSandboxShim_execsBwrapWithTheNamespacesKiroCLIOmits(t *testing.T) {
 	fake := filepath.Join(dir, "bwrap-real")
 	writeExecutable(t, fake, []byte("#!/bin/sh\necho \"pid=$$\"\nfor a; do printf '[%s]\\n' \"$a\"; done\n"))
 	shimPath := filepath.Join(dir, "bwrap")
-	writeExecutable(t, shimPath, []byte(strings.Replace(string(shim), libexecBwrap, fake, 1)))
+	writeExecutable(t, shimPath, []byte(strings.Replace(string(shim), libexecBwrap, shellQuote(fake), 1)))
 
 	args := append(slices.Clone(kasProbeArgs), "two words", "")
 	cmd := exec.CommandContext(t.Context(), shimPath, args...)
