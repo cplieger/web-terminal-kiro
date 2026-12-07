@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# The command sandbox on a built image: "available" with real sandboxed
-# commands under the shipped profiles; "unavailable" under Docker's defaults
-# (tabs find only the refusing bwrap), a renamed AppArmor profile, AppArmor off
-# and Docker's default seccomp; "off" without KIRO_CLI_SANDBOX; and each added
-# allowance red-checked. Needs Docker on an AppArmor host with passwordless sudo
-# that has not loaded the shipped profile (the CI runner); elsewhere it prints
-# SKIP, and under GITHUB_ACTIONS a missing prerequisite fails.
+# Two checks on a built image. Sound: a tab that runs the image's paplay puts
+# the chime's DECPS notes on the status stream (needs Docker and jq). Sandbox:
+# "available" with real sandboxed commands under the shipped profiles;
+# "unavailable" under Docker's defaults (tabs find only the refusing bwrap), a
+# renamed AppArmor profile, AppArmor off and Docker's default seccomp; "off"
+# without KIRO_CLI_SANDBOX; each added allowance red-checked (needs an AppArmor
+# host with passwordless sudo that has not loaded the shipped profile). Each
+# check prints SKIP without its prerequisites, and fails under GITHUB_ACTIONS.
 set -euo pipefail
 
 image=${1:-ci-smoke:latest}
@@ -19,6 +20,139 @@ aa_public=web-terminal-kiro-sandbox
 aa_name="$aa_public-test-$$-$RANDOM"
 shim=/opt/web-terminal-kiro/sandbox/bin/bwrap
 refuser=/opt/web-terminal-kiro/sandbox/unavailable/bwrap
+
+# sound_check runs a tab whose stand-in kiro-cli plays a tone the way kiro-cli
+# does: paplay by bare name, so the image's /usr/bin/paplay link and the
+# server's own dispatch both run, with stdin, stdout and stderr on /dev/null
+# (kiro-cli's stdio "ignore"), so only the controlling terminal reaches the
+# tab. After paplay exits the stand-in titles the tab with a per-run marker,
+# so the check judges every note paplay wrote. It comes before the sandbox
+# prerequisites, which skip on a host without AppArmor.
+sound_check() {
+  local missing="" image_path i id="" events want marker status
+  docker info >/dev/null 2>&1 || missing="a Docker daemon"
+  if [ -z "$missing" ] && ! command -v jq >/dev/null 2>&1; then
+    missing=jq
+  fi
+  if [ -n "$missing" ]; then
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+      printf 'FAIL: image sound check needs %s\n' "$missing" >&2
+      exit 1
+    fi
+    printf 'SKIP: image sound check needs %s\n' "$missing"
+    return 0
+  fi
+  trap sound_cleanup EXIT
+  sound_dir=$(mktemp -d)
+  cat >"$sound_dir/kiro-cli" <<'EOF'
+#!/bin/sh
+if [ "$1" = chat ]; then
+  while [ ! -e /tmp/sound-barrier ]; do sleep 0.05; done
+  paplay /tmp/kiro-tone-ab12/chime.wav </dev/null >/dev/null 2>&1
+  echo $? >/tmp/sound-status.tmp && mv /tmp/sound-status.tmp /tmp/sound-status
+  printf '\033]2;%s\007' "$(cat /opt/sound/marker)"
+  exec sleep 60
+fi
+exit 0
+EOF
+  marker="sound-check-$$-$RANDOM$RANDOM"
+  printf '%s' "$marker" >"$sound_dir/marker"
+  chmod 755 "$sound_dir" "$sound_dir/kiro-cli"
+  chmod 644 "$sound_dir/marker"
+  image_path=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^PATH=//p')
+  [ -n "$image_path" ] || sound_fail "" "could not read the image's PATH"
+  # No entrypoint and no pins: the server resolves kiro-cli by bare name.
+  # Docker names the container, so a concurrent run on the same daemon never
+  # shares it, and the trap removes only the container this run created.
+  # Create and start are split because docker run -d can fail its start
+  # before printing the id, leaving the container behind.
+  sound_cid=$(docker create --entrypoint /app/web-terminal-kiro -v "$sound_dir:/opt/sound:ro" \
+    -e PATH="/opt/sound:$image_path" "$image") || sound_fail "" "docker create failed"
+  docker start "$sound_cid" >/dev/null || sound_fail "$sound_cid" "docker start failed"
+  for i in $(seq 1 60); do
+    docker exec "$sound_cid" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz && break
+    [ "$i" -lt 60 ] || sound_fail "$sound_cid" "the server never answered /healthz"
+    sleep 1
+  done
+  docker exec -d "$sound_cid" sh -c 'curl -sN http://127.0.0.1:9848/api/sessions/events >/tmp/sound-events'
+  for i in $(seq 1 60); do
+    id=$(docker exec "$sound_cid" curl -sf --max-time 5 -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
+    [ -n "$id" ] && break
+    [ "$i" -lt 60 ] || sound_fail "$sound_cid" "POST /api/sessions was refused for 60s"
+    sleep 1
+  done
+  for i in $(seq 1 20); do
+    events=$(docker exec "$sound_cid" cat /tmp/sound-events) || sound_fail "$sound_cid" "could not read the status stream"
+    sound_batches "$id" <<<"$events" | jq -e 'length > 0' >/dev/null && break
+    [ "$i" -lt 20 ] || sound_fail "$sound_cid" "the status stream never carried session $id"
+    sleep 0.5
+  done
+  docker exec "$sound_cid" touch /tmp/sound-barrier
+  want='[{"volume":3,"duration":5,"note":13},{"volume":3,"duration":5,"note":17},{"volume":3,"duration":13,"note":20}]'
+  for i in $(seq 1 20); do
+    sleep 0.5
+    events=$(docker exec "$sound_cid" cat /tmp/sound-events) || sound_fail "$sound_cid" "could not read the status stream"
+    sound_batches "$id" <<<"$events" | jq -e --arg title "$marker" 'any(.[]; .title == $title)' >/dev/null && break
+    [ "$i" -lt 20 ] || sound_fail "$sound_cid" "the status stream never carried the end title within 10s"
+  done
+  sound_verdict "$id" "$marker" "$want" <<<"$events" \
+    || sound_fail "$sound_cid" "the status stream carried sound batches $(sound_batches "$id" <<<"$events" | jq -c 'map(select(has("sound") or has("soundSeq")) | {soundSeq, sound})') before the end title, want the chime's $want in rising soundSeq order"
+  # The stand-in writes the status before the title, so it is in place now.
+  status=$(docker exec "$sound_cid" cat /tmp/sound-status) || sound_fail "$sound_cid" "paplay's exit status is missing"
+  [ "$status" = 0 ] || sound_fail "$sound_cid" "paplay exited $status, want 0"
+  sound_cleanup
+  trap - EXIT
+  printf 'PASS: image sound check\n'
+}
+
+# The sound check's container and directory, global so the EXIT trap reads
+# them when it fires: sound_cleanup quotes them then, never as trap source.
+sound_dir=""
+sound_cid=""
+
+sound_cleanup() {
+  if [ -n "$sound_cid" ]; then
+    docker rm -f "$sound_cid" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$sound_dir" ]; then
+    rm -rf "$sound_dir"
+  fi
+  sound_cid=""
+  sound_dir=""
+}
+
+# sound_batches reads a status stream on stdin and prints, as one JSON array
+# in arrival order, the events for session $1.
+sound_batches() {
+  jq -nR --arg id "$1" '[inputs | select(startswith("data: ")) | ltrimstr("data: ") | fromjson? | select(type == "object" and .id == $id)]'
+}
+
+# sound_verdict reads a status stream on stdin and succeeds when session $1's
+# events up to the first one titled $2 carry exactly the notes $3, judged as
+# the UI player judges them: every event with either sound field holds a sound
+# array of 1 to 16 notes and a positive safe-integer soundSeq above the last.
+sound_verdict() {
+  sound_batches "$1" | jq -e --arg title "$2" --argjson want "$3" '
+    (first(range(length) as $i | select(.[$i].title == $title) | $i) // null) as $end
+    | if $end == null then false else
+      (.[0:$end + 1] | map(select(has("sound") or has("soundSeq")))) as $b
+      | ($b | all(.sound | type == "array" and length >= 1 and length <= 16))
+        and ($b | all(.soundSeq | type == "number" and . > 0 and . == floor and . <= 9007199254740991))
+        and ([range(1; $b | length) as $i | $b[$i].soundSeq > $b[$i - 1].soundSeq] | all)
+        and (($b | map(.sound[])) == $want)
+      end' >/dev/null
+}
+
+sound_fail() {
+  if [ -n "$1" ]; then
+    printf -- '--- docker logs %s (tail) ---\n' "$1" >&2
+    docker logs "$1" 2>&1 | tail -40 >&2 || true
+  fi
+  printf 'FAIL: image sound check: %s\n' "$2" >&2
+  exit 1
+}
+
+sound_check
 
 # loaded_profile_blocker prints why the suite must not load the shipped
 # profile, or nothing. The list is captured, not piped into grep -q: under

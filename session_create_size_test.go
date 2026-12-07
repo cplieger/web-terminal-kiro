@@ -33,7 +33,7 @@ func TestCreatedSessionSpawnsAtItsFirstClientsSize(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "size")
 			deps := newTestDeps(true)
-			deps.cmd = staticCmd("/bin/sh", "-c", `stty size > '`+marker+`'; exec cat`)
+			deps.cmd = staticCmd("/bin/sh", "-c", `stty size > `+shellQuote(marker)+`; exec cat`)
 			mux := http.NewServeMux()
 			_, csp := testStaticSurface()
 			build := newSessionBuilder(deps)(nil)

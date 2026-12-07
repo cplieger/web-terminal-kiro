@@ -41,7 +41,7 @@ func TestEverySessionShapeSpawnsKiroCLIWithSelfUpdateOff(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "seen")
 			deps := newTestDeps(true)
 			deps.sessionEnv = rt.env
-			deps.cmd = staticCmd("/bin/sh", "-c", `printf '%s\n' "${KIRO_NO_AUTO_UPDATE-unset}" > '`+marker+`'; exec /bin/cat`)
+			deps.cmd = staticCmd("/bin/sh", "-c", `printf '%s\n' "${KIRO_NO_AUTO_UPDATE-unset}" > `+shellQuote(marker)+`; exec /bin/cat`)
 			mustStartSession(t, deps)
 			got := strings.TrimSpace(string(readMarkerWithin(t, marker, 2, "record KIRO_NO_AUTO_UPDATE")))
 			if got != "1" {
@@ -57,7 +57,7 @@ func TestKiroInstallRunsEveryCommandWithSelfUpdateOff(t *testing.T) {
 	fixture := newNSEnv(t)
 	dir := fixture.plantOwnVersion()
 	log := filepath.Join(t.TempDir(), "runs.log")
-	writeExecutable(t, filepath.Join(dir, nsTool), []byte("#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"${KIRO_NO_AUTO_UPDATE-unset}\" >>'"+log+"'\n"+
+	writeExecutable(t, filepath.Join(dir, nsTool), []byte("#!/bin/sh\nprintf '%s %s\\n' \"$1\" \"${KIRO_NO_AUTO_UPDATE-unset}\" >>"+shellQuote(log)+"\n"+
 		"[ \"$1\" = --version ] && printf 'kiro-cli "+nsVersion+"\\n'\nexit 0\n"))
 	emptyEnv(t)
 	mgr := fixture.manager()

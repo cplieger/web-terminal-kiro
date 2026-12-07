@@ -35,7 +35,7 @@ func fakeKiroCLI(t *testing.T, home string, remote ...string) string {
 		t.Fatal(err)
 	}
 	cli := filepath.Join(dir, "kiro-cli")
-	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "='" + home + "' " + fakeKiroCLIListKey + "='" + list + "' '" + exe + "' " + fakeKiroCLIArg + " \"$@\"\n"
+	script := "#!/bin/sh\nexec env " + fakeKiroCLIHomeKey + "=" + shellQuote(home) + " " + fakeKiroCLIListKey + "=" + shellQuote(list) + " " + shellQuote(exe) + " " + fakeKiroCLIArg + " \"$@\"\n"
 	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestTabRestorer_localRecordGoneDuringSignIn(t *testing.T) {
 	dir := plantRecord(t, home, resumeA, resumeA, "t")
 	cli := fakeKiroCLI(t, home, resumeA)
 	signIn := filepath.Join(t.TempDir(), "kiro-cli")
-	script := "#!/bin/sh\nif [ \"$1\" = whoami ]; then rm -rf '" + dir + "'; fi\nexec '" + cli + "' \"$@\"\n"
+	script := "#!/bin/sh\nif [ \"$1\" = whoami ]; then rm -rf " + shellQuote(dir) + "; fi\nexec " + shellQuote(cli) + " \"$@\"\n"
 	if err := os.WriteFile(signIn, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}

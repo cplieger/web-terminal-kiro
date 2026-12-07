@@ -739,15 +739,15 @@ func TestChildEnvComposesBothOverlays(t *testing.T) {
 			sessionEnv: func() []string { return []string{"PATH=/pinned"} },
 			engineEnv:  func() []string { return []string{kasNodePathKey + "=" + kasNodeLauncher} },
 		}
-		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, noAutoUpdateVar + "=1", noSoundVar + "=1"}
+		want := []string{"PATH=/pinned", kasNodePathKey + "=" + kasNodeLauncher, noAutoUpdateVar + "=1"}
 		if got := d.childEnv(); !slices.Equal(got, want) {
 			t.Errorf("childEnv = %v, want %v", got, want)
 		}
 	})
 	t.Run("nil engine env is harmless", func(t *testing.T) {
 		d := &routeDeps{sessionEnv: func() []string { return []string{"PATH=/pinned"} }}
-		if got := d.childEnv(); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1", noSoundVar + "=1"}) {
-			t.Errorf("childEnv = %v, want the PATH overlay and the kiroSpawnEnv switches alone", got)
+		if got := d.childEnv(); !slices.Equal(got, []string{"PATH=/pinned", noAutoUpdateVar + "=1"}) {
+			t.Errorf("childEnv = %v, want the PATH overlay and the kiroSpawnEnv switch alone", got)
 		}
 	})
 	t.Run("one session's overlay cannot alias another's", func(t *testing.T) {
@@ -1069,6 +1069,12 @@ func newTestDeps(ready bool) *routeDeps {
 // resolves the active kiro-cli version per session.
 func staticCmd(argv ...string) func() []string {
 	return func() []string { return argv }
+}
+
+// shellQuote quotes s as one shell word, so a test script names a temporary path whatever
+// bytes TMPDIR holds.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // unreadyDepsWithTools is an UNREADY handler with a tools engine wired: the

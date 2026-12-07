@@ -96,7 +96,7 @@ func (e *nsEnv) plantToolbeltKiroCLI(linked ...string) (survivors []string, tree
 	// The primary is executable AND self-reporting, so it is a viable probe
 	// candidate rather than one excluded for being non-executable.
 	foreign := filepath.Join(tree, nsTool)
-	e.writeScript(foreign, "printf 'was-run\\n' >>"+nsShellQuote(e.witness)+"\nprintf 'kiro-cli "+nsVersion+"\\n'\n")
+	e.writeScript(foreign, "printf 'was-run\\n' >>"+shellQuote(e.witness)+"\nprintf 'kiro-cli "+nsVersion+"\\n'\n")
 	for _, name := range linked {
 		survivors = append(survivors, e.symlink(filepath.Join(tree, name), filepath.Join(binDir, name)))
 	}
@@ -131,6 +131,10 @@ func (e *nsEnv) writeScript(path, body string) {
 	e.t.Helper()
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"exit 0\n"), 0o700); err != nil { // #nosec G306 -- a dispatcher fake must be executable
 		e.t.Fatalf("WriteFile(%s): %v", path, err)
+	}
+	// WriteFile keeps an existing file's mode, and the path may hold a planted 0600 file.
+	if err := os.Chmod(path, 0o700); err != nil { // #nosec G302 -- a dispatcher fake must be executable
+		e.t.Fatalf("Chmod(%s): %v", path, err)
 	}
 }
 
@@ -392,14 +396,6 @@ func TestInstallRootIsOutsideTheToolbeltNamespace(t *testing.T) {
 	if owned := []string{"bin", "opt", "npm", "python"}; slices.Contains(owned, parts[0]) {
 		t.Fatalf("the install root %q collides with the toolbelt engine's own %v trees", parts[0], owned)
 	}
-}
-
-// nsShellQuote wraps s in single quotes for the fake dispatcher's script
-// body. The only inputs are t.TempDir paths, so a path holding a quote
-// would break the script loudly rather than silently misdirect the witness
-// write.
-func nsShellQuote(s string) string {
-	return "'" + s + "'"
 }
 
 // TestKiroInstallConfig_activatesTheSingleBinary: since 3.0.0 the archive

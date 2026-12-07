@@ -483,7 +483,7 @@ func TestSandboxRuntime_sessionEnv(t *testing.T) {
 	t.Run("the tab overlay carries the shim directory first", func(t *testing.T) {
 		d := &routeDeps{sessionEnv: available.sessionEnv(func() []string { return []string{"PATH=/v:/usr/bin"} })}
 		got := d.childEnv()
-		want := []string{"PATH=" + sandboxBinDir + ":/v:/usr/bin", noAutoUpdateVar + "=1", noSoundVar + "=1"}
+		want := []string{"PATH=" + sandboxBinDir + ":/v:/usr/bin", noAutoUpdateVar + "=1"}
 		if !slices.Equal(got, want) {
 			t.Errorf("childEnv = %q, want %q", got, want)
 		}
@@ -550,7 +550,7 @@ func TestSandboxShim_execsBwrapWithTheNamespacesKiroCLIOmits(t *testing.T) {
 	fake := filepath.Join(dir, "bwrap-real")
 	writeExecutable(t, fake, []byte("#!/bin/sh\necho \"pid=$$\"\nfor a; do printf '[%s]\\n' \"$a\"; done\n"))
 	shimPath := filepath.Join(dir, "bwrap")
-	writeExecutable(t, shimPath, []byte(strings.Replace(string(shim), libexecBwrap, fake, 1)))
+	writeExecutable(t, shimPath, []byte(strings.Replace(string(shim), libexecBwrap, shellQuote(fake), 1)))
 
 	args := append(slices.Clone(kasProbeArgs), "two words", "")
 	cmd := exec.CommandContext(t.Context(), shimPath, args...)

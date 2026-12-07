@@ -285,6 +285,11 @@ func main() {
 	if slices.Contains(osc52copy.Names(), filepath.Base(os.Args[0])) {
 		os.Exit(clipboardCopy())
 	}
+	// Started through the image's paplay link, this binary is the player kiro-cli
+	// plays its notification tones with.
+	if slices.Contains(toneStandinNames, filepath.Base(os.Args[0])) {
+		os.Exit(toneMain(os.Args[1:], openControllingTTY, os.Stderr))
+	}
 	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
 		os.Exit(resumeCheckMain())
 	}
@@ -411,6 +416,8 @@ func run() error {
 			"addr", addr,
 			"hint", "any client that can reach this port gets a kiro-cli PTY with filesystem access to /workspace and the /config home (auth tokens, ssh keys, gitconfig)")
 	}
+	// First side effect outside the process: TestPaplayToneReachesStatusStream relies on a
+	// missing WORK_DIR exiting here before anything under /config is touched.
 	workDir := cmp.Or(envx.String("WORK_DIR"), "/workspace")
 	if err := checkWorkDir(workDir); err != nil {
 		return err
@@ -810,17 +817,13 @@ const (
 	// app.disableAutoupdates, the updater replaces the executable the process ran from when it
 	// exits, a pinned version directory included.
 	noAutoUpdateVar = "KIRO_NO_AUTO_UPDATE"
-	// noSoundVar stops kiro-cli 3.6.0+ from spawning a sound player (paplay, pw-play, aplay,
-	// ffplay) per notification on the server, which has no audio device and no listener. kiro-cli
-	// skips sound the same way in an SSH session (tui.js 3.8.0 `E3o`).
-	noSoundVar = "KIRO_DISABLE_SOUND"
 )
 
-// kiroSpawnEnv is env with kiro-cli's self-updater and notification sound turned off as its last
-// entries, which win over an earlier value because os/exec keeps a key's last one. Every kiro-cli
-// process this server starts takes its environment overlay from here. env is not modified.
+// kiroSpawnEnv is env with kiro-cli's self-updater turned off as its last entry, which wins over
+// an earlier value because os/exec keeps a key's last one. Every kiro-cli process this server
+// starts takes its environment overlay from here. env is not modified.
 func kiroSpawnEnv(env []string) []string {
-	return append(slices.Clip(env), noAutoUpdateVar+"=1", noSoundVar+"=1")
+	return append(slices.Clip(env), noAutoUpdateVar+"=1")
 }
 
 // kiroInstallConfig is this app's install of the kiro-cli release: the profile, the
