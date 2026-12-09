@@ -72,23 +72,26 @@ type engineTuning struct {
 	// engineBinary returns the active kiro-cli, the binary that embeds the agent
 	// engine and its Node.js, or "" while none is installed.
 	engineBinary func() string
-	reported     map[string]bool
-	key          nodeCheckKey
-	node         string
-	validated    string
-	launcher     string
-	verdict      string
-	mu           sync.Mutex
+	// engineVersion returns the active kiro-cli's version, which names its
+	// runtime folder, or "" while none is active.
+	engineVersion func() string
+	reported      map[string]bool
+	key           nodeCheckKey
+	runtimeDir    string
+	validated     string
+	launcher      string
+	verdict       string
+	mu            sync.Mutex
 }
 
 // nodeCheckKey identifies the files one verdict was computed from.
 type nodeCheckKey struct {
-	node, sum, engine os.FileInfo
-	enginePath        string
+	node, engine         os.FileInfo
+	nodePath, enginePath string
 }
 
 func (k nodeCheckKey) same(o nodeCheckKey) bool {
-	return k.enginePath == o.enginePath && sameFile(k.node, o.node) && sameFile(k.sum, o.sum) && sameFile(k.engine, o.engine)
+	return k.nodePath == o.nodePath && k.enginePath == o.enginePath && sameFile(k.node, o.node) && sameFile(k.engine, o.engine)
 }
 
 func sameFile(a, b os.FileInfo) bool {
@@ -107,8 +110,8 @@ func parseHighThroughput() bool {
 }
 
 // newEngineTuning returns nil when the setting is off or cannot apply, logging why
-// in the second case. dataDir is kiro-cli's data dir (kiroDataDir).
-func newEngineTuning(on bool, validated, dataDir string, engineBinary func() string) *engineTuning {
+// in the second case. runtimeDir is kiroRuntimeDir.
+func newEngineTuning(on bool, validated, runtimeDir string, engineBinary, engineVersion func() string) *engineTuning {
 	if !on {
 		return nil
 	}
@@ -122,7 +125,7 @@ func newEngineTuning(on bool, validated, dataDir string, engineBinary func() str
 		slog.Warn(highThroughputKey+" is on but "+kasNodePathKey+" is already set in the container; leaving it alone, so tabs start without the high-throughput flags",
 			"hint", "unset "+kasNodePathKey+" to let "+highThroughputKey+" choose kiro-cli's agent engine node")
 		return nil
-	case dataDir == "":
+	case runtimeDir == "":
 		slog.Warn(highThroughputKey + " is on but neither XDG_DATA_HOME nor HOME is set, so kiro-cli's Node.js cannot be found; tabs start without the high-throughput flags")
 		return nil
 	}
@@ -135,19 +138,19 @@ func newEngineTuning(on bool, validated, dataDir string, engineBinary func() str
 	}
 	slog.Info("high-throughput flags on for kiro-cli's agent engine", "validated_node", validated)
 	return &engineTuning{
-		engineBinary: engineBinary,
-		node:         filepath.Join(dataDir, "node"),
-		validated:    validated,
-		launcher:     kasNodeLauncher,
-		reported:     map[string]bool{},
+		engineBinary:  engineBinary,
+		engineVersion: engineVersion,
+		runtimeDir:    runtimeDir,
+		validated:     validated,
+		launcher:      kasNodeLauncher,
+		reported:      map[string]bool{},
 	}
 }
 
 // env is one tab's overlay: the launcher as kiro-cli's agent-engine node when
-// kiro-cli's unpacked Node.js is intact, is the one the active kiro-cli
-// embeds, and is the validated version; else nil, so the tab starts as stock
-// kiro-cli. kiro-cli skips its Node.js unpack while KIRO_KAS_NODE_PATH is set, so
-// a stock start is also what repairs a missing or stale file for the next tab.
+// the node in the active version's runtime folder is one the active kiro-cli
+// embeds and is the validated version; else nil, so the tab starts as stock
+// kiro-cli, whose start unpacks a missing folder for the next tab.
 func (t *engineTuning) env() []string {
 	if t == nil {
 		return nil
@@ -160,34 +163,42 @@ func (t *engineTuning) env() []string {
 		return nil
 	}
 	if !key.same(t.key) {
-		t.key, t.verdict = key, t.check(key.enginePath)
+		t.key, t.verdict = key, t.check(key.nodePath, key.enginePath)
 	}
 	if t.verdict != "" {
 		t.report(t.verdict)
 		return nil
 	}
-	return []string{kasNodePathKey + "=" + t.launcher, kasRealNodeKey + "=" + t.node}
+	return []string{kasNodePathKey + "=" + t.launcher, kasRealNodeKey + "=" + key.nodePath}
 }
 
-// stat reads the identity of the three files a verdict depends on.
+// stat finds the active version's node and reads the identity of the two files
+// a verdict depends on.
 func (t *engineTuning) stat() (key nodeCheckKey, why string) {
-	engine := ""
+	engine, version := "", ""
 	if t.engineBinary != nil {
 		engine = t.engineBinary()
 	}
-	if engine == "" {
+	if t.engineVersion != nil {
+		version = t.engineVersion()
+	}
+	if engine == "" || version == "" {
 		return nodeCheckKey{}, "no active kiro-cli to check its Node.js against"
 	}
-	var err error
 	key.enginePath = engine
-	if key.node, err = os.Stat(t.node); err != nil {
+	node, err := runtimeNode(t.runtimeDir, version)
+	if errors.Is(err, fs.ErrNotExist) {
+		return key, "missing"
+	}
+	if err != nil {
+		return key, err.Error()
+	}
+	key.nodePath = node
+	if key.node, err = os.Stat(node); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return key, "missing"
 		}
-		return key, fmt.Sprintf("cannot read %s: %v", t.node, err)
-	}
-	if key.sum, err = os.Stat(t.node + ".sha256"); err != nil {
-		return key, fmt.Sprintf("cannot read %s.sha256: %v", t.node, err)
+		return key, fmt.Sprintf("cannot read %s: %v", node, err)
 	}
 	if key.engine, err = os.Stat(engine); err != nil {
 		return key, fmt.Sprintf("cannot read %s: %v", engine, err)
@@ -195,32 +206,51 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	return key, ""
 }
 
+// runtimeNode returns the node in version's unpacked runtime folder under dir,
+// fs.ErrNotExist when version has none. A folder holds .complete once kiro-cli
+// finished unpacking it, and kiro-cli prunes every other folder when it starts,
+// so two finished folders for one version are a start in flight.
+func runtimeNode(dir, version string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("cannot read %s: %w", dir, err)
+	}
+	var found []string
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), version+"-") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), ".complete")); err == nil {
+			found = append(found, e.Name())
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", fs.ErrNotExist
+	case 1:
+		return filepath.Join(dir, found[0], "node"), nil
+	}
+	return "", fmt.Errorf("%d runtime folders for kiro-cli %s in %s", len(found), version, dir)
+}
+
 // check returns "" when the flags apply, else why not.
-func (t *engineTuning) check(engine string) string {
-	raw, err := os.ReadFile(t.node + ".sha256")
+func (t *engineTuning) check(node, engine string) string {
+	sum, err := fileSHA256(node)
 	if err != nil {
-		return fmt.Sprintf("cannot read %s.sha256: %v", t.node, err)
+		return fmt.Sprintf("cannot hash %s: %v", node, err)
 	}
-	want := strings.ToLower(strings.TrimSpace(string(raw)))
-	got, err := fileSHA256(t.node)
-	if err != nil {
-		return fmt.Sprintf("cannot hash %s: %v", t.node, err)
-	}
-	if got != want {
-		return "the unpacked Node.js does not match its node.sha256 (a partial or altered unpack)"
-	}
-	embedded, err := fileContains(engine, []byte(want))
+	embedded, err := fileContains(engine, []byte(sum))
 	if err != nil {
 		return fmt.Sprintf("cannot read %s: %v", engine, err)
 	}
 	if !embedded {
-		return "the unpacked Node.js is not the one the active kiro-cli embeds (left by another kiro-cli version)"
+		return "the unpacked Node.js is not one the active kiro-cli embeds (a partial or altered unpack, or another kiro-cli's)"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nodeVersionTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, t.node, "--version").Output() //nolint:gosec // G204: kiro-cli's node, already hash-checked above
+	out, err := exec.CommandContext(ctx, node, "--version").Output() //nolint:gosec // G204: kiro-cli's node, already hash-checked above
 	if err != nil {
-		return fmt.Sprintf("%s --version failed: %v", t.node, err)
+		return fmt.Sprintf("%s --version failed: %v", node, err)
 	}
 	if version := strings.TrimPrefix(strings.TrimSpace(string(out)), "v"); version != t.validated {
 		return "node_version " + version
@@ -236,7 +266,7 @@ func (t *engineTuning) report(why string) {
 	}
 	t.reported[why] = true
 	if why == "missing" {
-		slog.Info("kiro-cli has not unpacked its Node.js yet; this tab starts without the high-throughput flags and unpacks it", "path", t.node)
+		slog.Info("kiro-cli has not unpacked its Node.js yet; this tab starts without the high-throughput flags and unpacks it", "runtime_dir", t.runtimeDir)
 		return
 	}
 	if version, ok := strings.CutPrefix(why, "node_version "); ok {
