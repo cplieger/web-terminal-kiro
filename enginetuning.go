@@ -37,6 +37,9 @@ const (
 	kasNodeLauncherName = "kas-node"
 	// nodeVersionTimeout bounds one `node --version` probe.
 	nodeVersionTimeout = 5 * time.Second
+	// nodeMissing is the reason a tab starts stock before kiro-cli unpacked its
+	// runtime folder; report logs it at Info, every other reason at Warn.
+	nodeMissing = "missing"
 )
 
 // kasNodeLauncher is the image's link to this binary; a var so tests can point it
@@ -188,7 +191,7 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	key.enginePath = engine
 	node, err := runtimeNode(t.runtimeDir, version)
 	if errors.Is(err, fs.ErrNotExist) {
-		return key, "missing"
+		return key, nodeMissing
 	}
 	if err != nil {
 		return key, err.Error()
@@ -196,7 +199,7 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	key.nodePath = node
 	if key.node, err = os.Stat(node); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return key, "missing"
+			return key, nodeMissing
 		}
 		return key, fmt.Sprintf("cannot read %s: %v", node, err)
 	}
@@ -248,7 +251,7 @@ func (t *engineTuning) check(node, engine string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nodeVersionTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, node, "--version").Output() //nolint:gosec // G204: kiro-cli's node, already hash-checked above
+	out, err := exec.CommandContext(ctx, node, "--version").Output()
 	if err != nil {
 		return fmt.Sprintf("%s --version failed: %v", node, err)
 	}
@@ -265,7 +268,7 @@ func (t *engineTuning) report(why string) {
 		return
 	}
 	t.reported[why] = true
-	if why == "missing" {
+	if why == nodeMissing {
 		slog.Info("kiro-cli has not unpacked its Node.js yet; this tab starts without the high-throughput flags and unpacks it", "runtime_dir", t.runtimeDir)
 		return
 	}
