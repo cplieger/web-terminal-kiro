@@ -37,9 +37,10 @@ const (
 	kasNodeLauncherName = "kas-node"
 	// nodeVersionTimeout bounds one `node --version` probe.
 	nodeVersionTimeout = 5 * time.Second
-	// nodeMissing is the reason a tab starts stock before kiro-cli unpacked its
-	// runtime folder; report logs it at Info, every other reason at Warn.
-	nodeMissing = "missing"
+	// nodeMissing, followed by the version, is the reason a tab starts stock
+	// while that version has no runtime folder; report logs it at Info, every
+	// other reason at Warn.
+	nodeMissing = "missing "
 )
 
 // kasNodeLauncher is the image's link to this binary; a var so tests can point it
@@ -53,7 +54,10 @@ var kasNodeLauncher = "/opt/web-terminal-kiro/engine/" + kasNodeLauncherName
 var kasNodeFlags = []string{"--max-semi-space-size=64", "--experimental-async-context-frame"}
 
 // nodeNotValidatedMsg is the one Warn logged per reason a tab starts without the flags.
-const nodeNotValidatedMsg = "kiro-cli's Node.js is not the one the high-throughput flags were validated on; tabs start without them"
+const nodeNotValidatedMsg = "kiro-cli's Node.js did not pass the high-throughput flags' checks; tabs start without them"
+
+// nodeMissingMsg is the Info logged once per version with no runtime folder.
+const nodeMissingMsg = "the active kiro-cli has no unpacked runtime folder; this tab starts without the high-throughput flags"
 
 // execKasNode replaces the process with node, kasNodeFlags and args. It returns
 // only when the exec failed.
@@ -185,13 +189,16 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	if t.engineVersion != nil {
 		version = t.engineVersion()
 	}
-	if engine == "" || version == "" {
+	switch {
+	case engine == "":
 		return nodeCheckKey{}, "no active kiro-cli to check its Node.js against"
+	case version == "":
+		return nodeCheckKey{}, "the active kiro-cli's version is unknown (not installed by this app)"
 	}
 	key.enginePath = engine
 	node, err := runtimeNode(t.runtimeDir, version)
 	if errors.Is(err, fs.ErrNotExist) {
-		return key, nodeMissing
+		return key, nodeMissing + version
 	}
 	if err != nil {
 		return key, err.Error()
@@ -199,7 +206,7 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	key.nodePath = node
 	if key.node, err = os.Stat(node); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return key, nodeMissing
+			return key, nodeMissing + version
 		}
 		return key, fmt.Sprintf("cannot read %s: %v", node, err)
 	}
@@ -261,15 +268,16 @@ func (t *engineTuning) check(node, engine string) string {
 	return ""
 }
 
-// report logs why once per distinct reason. A missing file is a first boot,
-// logged at Info; the version case names both versions as attributes.
+// report logs why once per distinct reason. A missing runtime folder, usually a
+// first boot, is logged at Info; the version case names both versions as
+// attributes.
 func (t *engineTuning) report(why string) {
 	if t.reported[why] {
 		return
 	}
 	t.reported[why] = true
-	if why == nodeMissing {
-		slog.Info("kiro-cli has not unpacked its Node.js yet; this tab starts without the high-throughput flags and unpacks it", "runtime_dir", t.runtimeDir)
+	if version, ok := strings.CutPrefix(why, nodeMissing); ok {
+		slog.Info(nodeMissingMsg, "version", version, "runtime_dir", t.runtimeDir)
 		return
 	}
 	if version, ok := strings.CutPrefix(why, "node_version "); ok {

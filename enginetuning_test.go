@@ -232,6 +232,9 @@ func TestEngineTuning_followsTheFilesKiroCLIUnpacks(t *testing.T) {
 	if n := records.CountLevel(slog.LevelWarn, ""); n != 0 {
 		t.Errorf("log = %q, want no Warn for a first boot", records.Messages())
 	}
+	if !records.HasAttr(nodeMissingMsg, "version", activeVersion) {
+		t.Errorf("log = %q, want the Info to name version %s", records.Messages(), activeVersion)
+	}
 	in.unpack(t, "v"+validatedNode, true)
 	if got := tuning.env(); len(got) == 0 {
 		t.Error("env() after the unpack = nothing, want the overlay")
@@ -281,15 +284,21 @@ func TestEngineTuning_usesOnlyTheActiveVersionsRuntimeFolder(t *testing.T) {
 
 func TestEngineTuning_noActiveKiroCLIStartsStock(t *testing.T) {
 	noPresetKasNode(t)
-	capture.Default(t)
+	records := capture.Default(t)
 	in := newKiroInstall(t)
 	in.unpack(t, "v"+validatedNode, true)
-	for name, tuning := range map[string]*engineTuning{
-		"no binary":  in.tuningFor(validatedNode, func() string { return "" }, func() string { return activeVersion }),
-		"no version": in.tuningFor(validatedNode, func() string { return in.engine }, func() string { return "" }),
+	for name, tc := range map[string]struct {
+		tuning     *engineTuning
+		wantReason string
+	}{
+		"no binary":  {in.tuningFor(validatedNode, func() string { return "" }, func() string { return activeVersion }), "no active kiro-cli"},
+		"no version": {in.tuningFor(validatedNode, func() string { return in.engine }, func() string { return "" }), "version is unknown"},
 	} {
-		if got := tuning.env(); got != nil {
+		if got := tc.tuning.env(); got != nil {
 			t.Errorf("%s: env() with no active kiro-cli = %q, want nothing", name, got)
+		}
+		if !logContains(records, tc.wantReason) {
+			t.Errorf("%s: log = %q, want the reason %q", name, records.Messages(), tc.wantReason)
 		}
 	}
 }

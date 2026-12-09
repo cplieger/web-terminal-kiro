@@ -29,8 +29,8 @@ var (
 	// runtime tree <version>-<hash> and its sibling <version>-<hash>.lock.
 	versionKeyed = regexp.MustCompile(`^\d+\.\d+\.\d+-`)
 	pinnedCopy   = regexp.MustCompile(`^(chat-cli-\d.*|\.chat-cli-\d.*\.heartbeat)$`)
-	// flatNode is the Node.js kiro-cli before 3.10 unpacked at its data dir's
-	// root; 3.10 and later unpack it into their runtime folder instead.
+	// flatNode is the Node.js kiro-cli unpacks at its data dir's root: every
+	// version before 3.10, and 3.10 when its runtime root is unwritable.
 	flatNode = []string{"node", "node.sha256"}
 )
 
@@ -66,7 +66,7 @@ const activationPoll = 100 * time.Millisecond
 
 // kiroDataCleanup removes what kiro-cli leaves in its data dir for versions
 // that no longer run: each version's ~240 MB agent-server runtime under kas/,
-// the flat Node.js older versions unpacked, and the pinned chat binaries under
+// the flat Node.js at the data dir's root, and the pinned chat binaries under
 // run/ when binary pinning is off. Runtime folders it leaves to kiro-cli,
 // which prunes every other version's when it starts.
 type kiroDataCleanup struct {
@@ -186,8 +186,9 @@ func pruneRuntimes(data *os.Root, path, active string) {
 	}
 }
 
-// removeFlatNode removes the regular files of flatNode from the data dir. An
-// active pre-3.10 fallback version unpacks them again on its first tab.
+// removeFlatNode removes the regular files of flatNode from the data dir; a
+// kiro-cli still on that layout unpacks them again on its first tab. kiro-cli
+// 3.10 removes them itself only on a first start, with no data.sqlite3 yet.
 func removeFlatNode(data *os.Root, dir string) {
 	for _, name := range flatNode {
 		info, err := data.Lstat(name)
