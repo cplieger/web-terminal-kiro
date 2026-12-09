@@ -282,9 +282,9 @@ ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.23
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
 ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=e5e45f3681f41b555610be45823ef0d7c87a15fd15a7c63f38dcef2f385becbd
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.9
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.10
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=3106067d8813ce31f1dede9064471e676b8a36e4729480c74f83b7d362f6121b
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=2a09f4ee1bca3863dced4ebd5688b20b956f06aee4ed1037cde62bae7e985845
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
