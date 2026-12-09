@@ -44,46 +44,57 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-const validatedNode = "22.23.4"
+const (
+	validatedNode = "22.23.4"
+	activeVersion = "3.10.0"
+	// activeFolder is the runtime folder kiro-cli 3.10.0 unpacks.
+	activeFolder = activeVersion + "-684e1e0685aebdae"
+)
 
-// kiroInstall is a fake kiro-cli data dir and active kiro-cli.
+// kiroInstall is a fake kiro-cli runtime dir and active kiro-cli.
 type kiroInstall struct {
-	dataDir string
-	engine  string
-	node    string
+	runtimeDir string
+	engine     string
+	node       string
 }
 
 func newKiroInstall(t *testing.T) *kiroInstall {
 	t.Helper()
 	dir := t.TempDir()
-	in := &kiroInstall{dataDir: filepath.Join(dir, "share", "kiro-cli"), engine: filepath.Join(dir, "kiro-cli")}
-	in.node = filepath.Join(in.dataDir, "node")
-	if err := os.MkdirAll(filepath.Dir(in.node), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	in := &kiroInstall{runtimeDir: filepath.Join(dir, "share", "kiro-cli", "runtime"), engine: filepath.Join(dir, "kiro-cli")}
+	in.node = filepath.Join(in.runtimeDir, activeFolder, "node")
 	return in
 }
 
-// unpack writes a node answering --version with version, its node.sha256, and,
-// when embedded, a kiro-cli carrying that hash the way the real one does.
-// The node is renamed into place so a replacement is a new file, as kiro-cli's
-// own unpack makes it.
+// unpack writes the active runtime folder with a node answering --version with
+// version and, when embedded, a kiro-cli carrying that node's hash the way the
+// real one does. The node is renamed into place so a replacement is a new file.
 func (in *kiroInstall) unpack(t *testing.T, version string, embedded bool) {
 	t.Helper()
+	in.unpackFolder(t, activeFolder, version, embedded)
+}
+
+// unpackFolder is unpack into the runtime folder named folder.
+func (in *kiroInstall) unpackFolder(t *testing.T, folder, version string, embedded bool) {
+	t.Helper()
+	dir := filepath.Join(in.runtimeDir, folder)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	body := []byte("#!/bin/sh\nprintf '%s\\n' '" + version + "'\n")
 	sum := sha256.Sum256(body)
 	hexSum := hex.EncodeToString(sum[:])
-	tmp := in.node + ".new"
-	writeExecutable(t, tmp, body)
-	if err := os.Rename(tmp, in.node); err != nil {
+	node := filepath.Join(dir, "node")
+	writeExecutable(t, node+".new", body)
+	if err := os.Rename(node+".new", node); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(in.node+".sha256", []byte(hexSum), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".complete"), []byte(folder), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	engine := []byte("\x7fELF..." + strings.Repeat("x", 4096))
 	if embedded {
-		engine = append(engine, hexSum+"KIRO_KAS_NODE_PATHKIRO_KAS_SERVER_PATH"...)
+		engine = append(engine, hexSum+"KIRO_KAS_NODE_PATHKIRO_RUNTIME_DIR"...)
 	}
 	if err := os.WriteFile(in.engine, engine, 0o755); err != nil {
 		t.Fatal(err)
@@ -91,7 +102,11 @@ func (in *kiroInstall) unpack(t *testing.T, version string, embedded bool) {
 }
 
 func (in *kiroInstall) tuning() *engineTuning {
-	return newEngineTuning(true, validatedNode, in.dataDir, func() string { return in.engine })
+	return in.tuningFor(validatedNode, func() string { return in.engine }, func() string { return activeVersion })
+}
+
+func (in *kiroInstall) tuningFor(validated string, engine, version func() string) *engineTuning {
+	return newEngineTuning(true, validated, in.runtimeDir, engine, version)
 }
 
 // noPresetKasNode clears an inherited KIRO_KAS_NODE_PATH and points the launcher
@@ -109,7 +124,7 @@ func noPresetKasNode(t *testing.T) {
 
 func TestEngineTuning_offAddsNothingAndLogsNothing(t *testing.T) {
 	records := capture.Default(t)
-	tuning := newEngineTuning(false, validatedNode, t.TempDir(), func() string { return "/bin/sh" })
+	tuning := newEngineTuning(false, validatedNode, t.TempDir(), func() string { return "/bin/sh" }, func() string { return activeVersion })
 	if tuning != nil {
 		t.Fatalf("newEngineTuning(off) = %+v, want nil", tuning)
 	}
@@ -151,17 +166,25 @@ func TestEngineTuning_eachGuardStartsStockAndWarnsOnce(t *testing.T) {
 			wantReason: "",
 		},
 		{
-			name: "a node that does not match node.sha256",
+			name: "an altered node",
 			arrange: func(t *testing.T, in *kiroInstall) {
 				in.unpack(t, "v"+validatedNode, true)
 				writeExecutable(t, in.node, []byte("#!/bin/sh\necho v"+validatedNode+"\n# altered\n"))
 			},
-			wantReason: "does not match its node.sha256",
+			wantReason: "not one the active kiro-cli embeds",
 		},
 		{
 			name:       "a node the active kiro-cli does not embed",
 			arrange:    func(t *testing.T, in *kiroInstall) { in.unpack(t, "v"+validatedNode, false) },
-			wantReason: "not the one the active kiro-cli embeds",
+			wantReason: "not one the active kiro-cli embeds",
+		},
+		{
+			name: "two runtime folders for the active version",
+			arrange: func(t *testing.T, in *kiroInstall) {
+				in.unpackFolder(t, activeVersion+"-0123456789abcdef", "v"+validatedNode, true)
+				in.unpack(t, "v"+validatedNode, true)
+			},
+			wantReason: "2 runtime folders",
 		},
 	}
 	for _, tc := range cases {
@@ -209,6 +232,9 @@ func TestEngineTuning_followsTheFilesKiroCLIUnpacks(t *testing.T) {
 	if n := records.CountLevel(slog.LevelWarn, ""); n != 0 {
 		t.Errorf("log = %q, want no Warn for a first boot", records.Messages())
 	}
+	if !records.HasAttr(nodeMissingMsg, "version", activeVersion) {
+		t.Errorf("log = %q, want the Info to name version %s", records.Messages(), activeVersion)
+	}
 	in.unpack(t, "v"+validatedNode, true)
 	if got := tuning.env(); len(got) == 0 {
 		t.Error("env() after the unpack = nothing, want the overlay")
@@ -222,23 +248,68 @@ func TestEngineTuning_followsTheFilesKiroCLIUnpacks(t *testing.T) {
 	}
 }
 
+func TestEngineTuning_usesOnlyTheActiveVersionsRuntimeFolder(t *testing.T) {
+	cases := []struct {
+		name    string
+		arrange func(t *testing.T, in *kiroInstall)
+	}{
+		{"another version's folder", func(t *testing.T, in *kiroInstall) {
+			in.unpackFolder(t, "3.9.0-965522ca20defcba", "v"+validatedNode, true)
+		}},
+		{"a version the active one prefixes", func(t *testing.T, in *kiroInstall) {
+			in.unpackFolder(t, activeVersion+"1-965522ca20defcba", "v"+validatedNode, true)
+		}},
+		{"an unfinished unpack", func(t *testing.T, in *kiroInstall) {
+			in.unpack(t, "v"+validatedNode, true)
+			if err := os.Remove(filepath.Join(in.runtimeDir, activeFolder, ".complete")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			noPresetKasNode(t)
+			records := capture.Default(t)
+			in := newKiroInstall(t)
+			tc.arrange(t, in)
+			if got := in.tuning().env(); got != nil {
+				t.Errorf("env() = %q, want nothing so this tab unpacks the active version's runtime", got)
+			}
+			if n := records.CountLevel(slog.LevelWarn, ""); n != 0 {
+				t.Errorf("log = %q, want no Warn: the active version has not unpacked yet", records.Messages())
+			}
+		})
+	}
+}
+
 func TestEngineTuning_noActiveKiroCLIStartsStock(t *testing.T) {
 	noPresetKasNode(t)
-	capture.Default(t)
+	records := capture.Default(t)
 	in := newKiroInstall(t)
 	in.unpack(t, "v"+validatedNode, true)
-	tuning := newEngineTuning(true, validatedNode, in.dataDir, func() string { return "" })
-	if got := tuning.env(); got != nil {
-		t.Errorf("env() with no active kiro-cli = %q, want nothing", got)
+	for name, tc := range map[string]struct {
+		tuning     *engineTuning
+		wantReason string
+	}{
+		"no binary":  {in.tuningFor(validatedNode, func() string { return "" }, func() string { return activeVersion }), "no active kiro-cli"},
+		"no version": {in.tuningFor(validatedNode, func() string { return in.engine }, func() string { return "" }), "version is unknown"},
+	} {
+		if got := tc.tuning.env(); got != nil {
+			t.Errorf("%s: env() with no active kiro-cli = %q, want nothing", name, got)
+		}
+		if !logContains(records, tc.wantReason) {
+			t.Errorf("%s: log = %q, want the reason %q", name, records.Messages(), tc.wantReason)
+		}
 	}
 }
 
 func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 	engine := func() string { return "/bin/sh" }
+	version := func() string { return activeVersion }
 	t.Run("an operator's own KIRO_KAS_NODE_PATH", func(t *testing.T) {
 		t.Setenv(kasNodePathKey, "/usr/local/bin/node")
 		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine); got != nil {
+		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil so the operator's override stays", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -248,7 +319,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 	t.Run("no validated version exported", func(t *testing.T) {
 		noPresetKasNode(t)
 		records := capture.Default(t)
-		if got := newEngineTuning(true, " ", t.TempDir(), engine); got != nil {
+		if got := newEngineTuning(true, " ", t.TempDir(), engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -259,7 +330,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 		noPresetKasNode(t)
 		kasNodeLauncher = filepath.Join(t.TempDir(), "absent")
 		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine); got != nil {
+		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil: a KIRO_KAS_NODE_PATH naming nothing stops the agent engine", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -269,7 +340,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 	t.Run("no data home", func(t *testing.T) {
 		noPresetKasNode(t)
 		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, "", engine); got != nil {
+		if got := newEngineTuning(true, validatedNode, "", engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -281,7 +352,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 		capture.Default(t)
 		in := newKiroInstall(t)
 		in.unpack(t, "v"+validatedNode, true)
-		got := newEngineTuning(true, "v"+validatedNode, in.dataDir, func() string { return in.engine }).env()
+		got := in.tuningFor("v"+validatedNode, func() string { return in.engine }, func() string { return activeVersion }).env()
 		if len(got) == 0 {
 			t.Error("env() = nothing, want the overlay: v22.23.4 and 22.23.4 name one version")
 		}

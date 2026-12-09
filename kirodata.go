@@ -20,11 +20,18 @@ import (
 // from an image that ran with it off.
 const skipBinaryPinningKey = "KIRO_SKIP_BINARY_PINNING"
 
+// runtimeDirKey is kiro-cli's own override for where it unpacks each version's
+// runtime folder; kiro-cli ignores a value that is not an absolute path.
+const runtimeDirKey = "KIRO_RUNTIME_DIR"
+
 var (
 	// versionKeyed matches a kas/ entry kiro-cli names after a version: the
 	// runtime tree <version>-<hash> and its sibling <version>-<hash>.lock.
 	versionKeyed = regexp.MustCompile(`^\d+\.\d+\.\d+-`)
 	pinnedCopy   = regexp.MustCompile(`^(chat-cli-\d.*|\.chat-cli-\d.*\.heartbeat)$`)
+	// flatNode is the Node.js kiro-cli unpacks at its data dir's root: every
+	// version before 3.10, and 3.10 when its runtime root is unwritable.
+	flatNode = []string{"node", "node.sha256"}
 )
 
 // kiroDataDir is kiro-cli's data dir, resolved the way kiro-cli resolves it
@@ -40,13 +47,28 @@ func kiroDataDir() string {
 	return ""
 }
 
+// kiroRuntimeDir is where kiro-cli unpacks each version's runtime folder
+// (<version>-<hash>/, holding its node), resolved the way kiro-cli resolves
+// it, or "" when it cannot be resolved.
+func kiroRuntimeDir() string {
+	if d := envx.String(runtimeDirKey); filepath.IsAbs(d) {
+		return d
+	}
+	if d := kiroDataDir(); d != "" {
+		return filepath.Join(d, "runtime")
+	}
+	return ""
+}
+
 // activationPoll is how often the cleanup checks whether the install manager
 // has activated a version; the manager offers no activation callback.
 const activationPoll = 100 * time.Millisecond
 
 // kiroDataCleanup removes what kiro-cli leaves in its data dir for versions
 // that no longer run: each version's ~240 MB agent-server runtime under kas/,
-// and the pinned chat binaries under run/ when binary pinning is off.
+// the flat Node.js at the data dir's root, and the pinned chat binaries under
+// run/ when binary pinning is off. Runtime folders it leaves to kiro-cli,
+// which prunes every other version's when it starts.
 type kiroDataCleanup struct {
 	dir         string
 	skipPinning bool
@@ -102,6 +124,7 @@ func (c *kiroDataCleanup) run(active string) {
 	}
 	defer data.Close()
 	pruneRuntimes(data, filepath.Join(c.dir, "kas"), active)
+	removeFlatNode(data, c.dir)
 	if c.skipPinning {
 		purgePinnedCopies(data, filepath.Join(c.dir, "run"))
 	}
@@ -160,6 +183,29 @@ func pruneRuntimes(data *os.Root, path, active string) {
 			continue
 		}
 		slog.Info("pruned a superseded kiro-cli agent runtime", "entry", name, "keep", active)
+	}
+}
+
+// removeFlatNode removes the regular files of flatNode from the data dir; a
+// kiro-cli still on that layout unpacks them again on its first tab. kiro-cli
+// 3.10 removes them itself only on a first start, with no data.sqlite3 yet.
+func removeFlatNode(data *os.Root, dir string) {
+	for _, name := range flatNode {
+		info, err := data.Lstat(name)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			slog.Warn("cannot read an older kiro-cli's Node.js; leaving it", "file", filepath.Join(dir, name), "error", err)
+			continue
+		case !info.Mode().IsRegular():
+			continue
+		}
+		if err := data.Remove(name); err != nil {
+			slog.Warn("failed to remove an older kiro-cli's Node.js", "file", filepath.Join(dir, name), "error", err)
+			continue
+		}
+		slog.Info("removed an older kiro-cli's Node.js", "file", filepath.Join(dir, name))
 	}
 }
 

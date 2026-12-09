@@ -485,7 +485,7 @@ func run() error {
 		trustedInstallUIDs: trustedInstallUIDs,
 	})
 	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String("HOME"))
-	tuning := newEngineTuning(parseHighThroughput(), envx.String(nodeValidatedKey), kiroDataDir(), kiro.engineBinary)
+	tuning := newEngineTuning(parseHighThroughput(), envx.String(nodeValidatedKey), kiroRuntimeDir(), kiro.engineBinary, kiro.engineVersion)
 
 	mux := http.NewServeMux()
 	var ready atomic.Bool
@@ -667,6 +667,9 @@ type kiroRuntime struct {
 	// engineBinary is the active kiro-cli, the binary that embeds the agent
 	// engine and its Node.js, or "" while none is installed.
 	engineBinary func() string
+	// engineVersion is the active kiro-cli's version, or "" while none is
+	// active or, for a kiro-cli this app did not install, unknown.
+	engineVersion func() string
 	// ready is the /healthz and session-create verdict plus its 503 reason, or
 	// nil when this app does not own the install (a bare `go run` with no pins)
 	// and readiness stays pure-listener.
@@ -692,8 +695,9 @@ func unmanagedKiroRuntime(chatArgs []string) kiroRuntime {
 			p, _ := exec.LookPath(kiroName)
 			return p
 		},
-		ready: func() (bool, string) { return true, "" },
-		stop:  func() {},
+		engineVersion: func() string { return "" },
+		ready:         func() (bool, string) { return true, "" },
+		stop:          func() {},
 	}
 }
 
@@ -705,11 +709,12 @@ func unmanagedKiroRuntime(chatArgs []string) kiroRuntime {
 // repair path stay alive, per this app's failure posture.
 func unavailableKiroRuntime() kiroRuntime {
 	return kiroRuntime{
-		cmd:          func() []string { return sessionCommand(kiroName) },
-		env:          func() []string { return nil },
-		engineBinary: func() string { return "" },
-		ready:        func() (bool, string) { return false, reasonUnavailable },
-		stop:         func() {},
+		cmd:           func() []string { return sessionCommand(kiroName) },
+		env:           func() []string { return nil },
+		engineBinary:  func() string { return "" },
+		engineVersion: func() string { return "" },
+		ready:         func() (bool, string) { return false, reasonUnavailable },
+		stop:          func() {},
 	}
 }
 
@@ -786,12 +791,13 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 	// than a pointer into the composition root's config.
 	chatArgs := cfg.chatArgs
 	return kiroRuntime{
-		cmd:          func() []string { return sessionCommand(mgr.Path(), chatArgs...) },
-		env:          mgr.PathEnv,
-		engineBinary: mgr.Path,
-		ready:        managedReady(mgr.Ready, cleanup),
-		rescan:       mgr.Rescan,
-		stop:         cancel,
+		cmd:           func() []string { return sessionCommand(mgr.Path(), chatArgs...) },
+		env:           mgr.PathEnv,
+		engineBinary:  mgr.Path,
+		engineVersion: mgr.Version,
+		ready:         managedReady(mgr.Ready, cleanup),
+		rescan:        mgr.Rescan,
+		stop:          cancel,
 	}
 }
 

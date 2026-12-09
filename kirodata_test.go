@@ -115,6 +115,44 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 	})
 }
 
+func TestKiroDataCleanupRemovesTheFlatNode(t *testing.T) {
+	t.Run("the Node.js an older kiro-cli unpacked at the data dir's root goes", func(t *testing.T) {
+		dir := newDataDir(t)
+		plant(t, dir, nil, []string{"node", "node.sha256"})
+		cleanFor(t, dir, "3.10.0")
+		for _, gone := range []string{"node", "node.sha256"} {
+			if exists(t, filepath.Join(dir, gone)) {
+				t.Errorf("%s survived, want it removed", gone)
+			}
+		}
+	})
+	t.Run("a directory or symlink of that name stays", func(t *testing.T) {
+		dir := newDataDir(t)
+		victim := filepath.Join(t.TempDir(), "victim")
+		plant(t, victim, nil, []string{"."})
+		plant(t, dir, []string{"node"}, nil)
+		if err := os.Symlink(victim, filepath.Join(dir, "node.sha256")); err != nil {
+			t.Fatal(err)
+		}
+		cleanFor(t, dir, "3.10.0")
+		if !exists(t, filepath.Join(dir, "node")) || !exists(t, filepath.Join(dir, "node.sha256")) || !exists(t, victim) {
+			t.Error("the cleanup removed a node entry that is not a regular file, or its target")
+		}
+	})
+}
+
+func TestKiroDataCleanupLeavesRuntimeFolders(t *testing.T) {
+	dir := newDataDir(t)
+	runtime := filepath.Join(dir, "runtime")
+	plant(t, runtime, []string{"3.10.0-684e1e0685aebdae", "3.9.0-965522ca20defcba"}, []string{"3.10.0-684e1e0685aebdae/node", "3.10.0-684e1e0685aebdae.lock", "3.9.0-965522ca20defcba/node"})
+	cleanFor(t, dir, "3.10.0")
+	for _, kept := range []string{"3.10.0-684e1e0685aebdae/node", "3.10.0-684e1e0685aebdae.lock", "3.9.0-965522ca20defcba/node"} {
+		if !exists(t, filepath.Join(runtime, kept)) {
+			t.Errorf("%s was removed, want kiro-cli's runtime folders left to kiro-cli", kept)
+		}
+	}
+}
+
 func TestKiroDataCleanupRefusesARedirectedStore(t *testing.T) {
 	cases := []struct {
 		name string
@@ -309,4 +347,25 @@ func TestKiroDataDir(t *testing.T) {
 			t.Errorf("kiroDataDir() = %q, want \"\"", got)
 		}
 	})
+}
+
+func TestKiroRuntimeDir(t *testing.T) {
+	cases := []struct {
+		name, runtimeDir, xdg, home, want string
+	}{
+		{"an absolute KIRO_RUNTIME_DIR wins", "/srv/kiro-runtime", "/data", "/config/home", "/srv/kiro-runtime"},
+		{"a relative KIRO_RUNTIME_DIR is ignored, as kiro-cli ignores it", "rel/runtime", "", "/config/home", "/config/home/.local/share/kiro-cli/runtime"},
+		{"the data dir's runtime/ otherwise", "", "/data", "/config/home", "/data/kiro-cli/runtime"},
+		{"nothing to resolve from", "", "", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(runtimeDirKey, tc.runtimeDir)
+			t.Setenv("XDG_DATA_HOME", tc.xdg)
+			t.Setenv("HOME", tc.home)
+			if got := kiroRuntimeDir(); got != tc.want {
+				t.Errorf("kiroRuntimeDir() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
