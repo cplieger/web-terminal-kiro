@@ -10,12 +10,12 @@ require (
 	github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16
 	github.com/cplieger/go/httpwire v1.0.0-dev.25
 	github.com/cplieger/go/masked v1.1.0-dev.1
-	github.com/cplieger/go/pathinside v1.2.0-dev.2
+	github.com/cplieger/go/pathinside v1.2.0-dev.3
 	github.com/cplieger/go/slogx v1.2.0-dev.2
 	github.com/cplieger/go/textsafe v1.2.0-dev.1
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.47
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.25
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
