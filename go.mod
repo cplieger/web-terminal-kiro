@@ -13,7 +13,7 @@ require (
 	github.com/cplieger/go/pathinside v1.2.0-dev.1
 	github.com/cplieger/go/slogx v1.2.0-dev.2
 	github.com/cplieger/go/textsafe v1.2.0-dev.1
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.43
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.44
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.24
 	golang.org/x/sys v0.50.0
 )
@@ -22,7 +22,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.2 // indirect
 	github.com/cplieger/go/keyenc v1.4.0-dev.1 // indirect
-	github.com/cplieger/go/scheduler/v2 v2.0.0 // indirect
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.1 // indirect
 	github.com/cplieger/go/sealed v1.1.0-dev.2 // indirect
 	github.com/cplieger/go/ssrf v1.1.0 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.2 // indirect
