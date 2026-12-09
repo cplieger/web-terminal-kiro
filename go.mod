@@ -14,7 +14,7 @@ require (
 	github.com/cplieger/go/slogx v1.2.0-dev.2
 	github.com/cplieger/go/textsafe v1.2.0-dev.1
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.48
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.25
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.26
 	golang.org/x/sys v0.51.0
 )
 
@@ -31,8 +31,8 @@ require (
 	github.com/expr-lang/expr v1.18.1 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 )
 
 tool github.com/cplieger/toolbelt/v3/cmd/toolcatalog
