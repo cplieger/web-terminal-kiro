@@ -37,8 +37,8 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
-    "@cplieger/web-terminal-engine": "6.6.0-dev.23",
-    "@cplieger/web-terminal-ui": "9.1.0-dev.10"
+    "@cplieger/web-terminal-engine": "6.6.0-dev.28",
+    "@cplieger/web-terminal-ui": "9.1.0-dev.11"
   },
   "overrides": {
     "qs": "^6.15.2",
