@@ -31,7 +31,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/envx/v3"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/toolbelt/v3"

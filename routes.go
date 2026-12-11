@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/toolbelt/v3/httpapi"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
@@ -146,7 +146,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	mgrOpts := []terminal.ManagerOption{
 		terminal.WithManagerLogger(slog.Default()),
 		terminal.WithStatusClassifier(classifyNotification),
-		terminal.WithErrors(errorResponder),
+		terminal.WithErrors(terminal.ErrorResponder(errorResponder)),
 	}
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))
