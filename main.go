@@ -871,7 +871,8 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 // active binary on every boot so a user override cannot outlive a restart.
 // app.disableAutoupdates is the one Required entry: kiro-cli updating itself would
 // replace the binary whose digest was verified, so a failure withholds readiness.
-// The notification pair feeds classifyNotification, and the server owns tab titles.
+// The notification pair sends kiro-cli's alerts as OSC 9, which the page shows, and
+// the server owns tab titles.
 // Mere preferences live in kiro-cli-defaults.json instead (KIRO_DEFAULT_SETTINGS), so
 // a user's own value persists; no key may sit in both.
 func kiroSettings() []pin.Assertion {

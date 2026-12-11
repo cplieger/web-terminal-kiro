@@ -808,39 +808,6 @@ func TestChildEnvLeavesKiroResumeReportable(t *testing.T) {
 	}
 }
 
-// TestClassifyNotification pins kiro-cli's two OSC 9 ask wordings, exact and case-sensitive, bare or
-// after a member name, as the only text that classifies. "Response complete" must stay unclassified: it
-// also follows a turn OSC 7501 reports as error, and a done latch would mask that error.
-func TestClassifyNotification(t *testing.T) {
-	cases := []struct {
-		name      string
-		msg       string
-		want      string
-		wantLatch bool
-	}{
-		{name: "permission required latches input", msg: "Permission required", want: terminal.StatusInput, wantLatch: true},
-		{name: "input required latches input", msg: "Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "response complete is ignored", msg: "Response complete", want: "", wantLatch: false},
-		{name: "unknown message is ignored", msg: "Working on it", want: "", wantLatch: false},
-		{name: "empty message is ignored", msg: "", want: "", wantLatch: false},
-		{name: "case mismatch is ignored", msg: "permission required", want: "", wantLatch: false},
-		{name: "member permission ask latches input", msg: "m1: Permission required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member input ask latches input", msg: "m1: Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member name holding the separator", msg: "review: pass 2: Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member response complete is ignored", msg: "m1: Response complete", want: "", wantLatch: false},
-		{name: "ask before the separator is ignored", msg: "Permission required: m1", want: "", wantLatch: false},
-		{name: "separator without a space is ignored", msg: "m1:Permission required", want: "", wantLatch: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, latch := classifyNotification(tc.msg)
-			if got != tc.want || latch != tc.wantLatch {
-				t.Errorf("classifyNotification(%q) = (%q, %v), want (%q, %v)", tc.msg, got, latch, tc.want, tc.wantLatch)
-			}
-		})
-	}
-}
-
 // TestHealthEndpoint_reasonDistinguishesUnreadyCause pins the reasons of every
 // 503 path: the startup and kiro-cli faults must stay distinguishable, since an
 // operator reads them to tell "wait for startup" from "still installing" from

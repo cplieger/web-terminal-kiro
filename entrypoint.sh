@@ -396,10 +396,9 @@ warn_legacy_tool_metadata() {
 # wired by main.go's kiroInstallConfig). They stay shell literals here because
 # that is where Renovate's custom datasource finds them.
 # COUPLING (re-verify on every bump): the per-tab status dots come from
-# kiro-cli's OSC 7501 reports, and routes.go's classifyNotification matches its
-# EXACT OSC 9 strings "Permission required" and "Input required" -- a bump that
-# drops the reports or rewords either string silently changes the dots. Also
-# re-verify `kiro-cli settings app.disableAutoupdates true`
+# kiro-cli's OSC 7501 reports alone, a pending ask included -- a bump that
+# drops the reports, or reports an ask after an error as error again
+# (kirodotdev/Kiro#11987), silently changes the dots. Also re-verify `kiro-cli settings app.disableAutoupdates true`
 # still succeeds: it gates publication of a staged install AND readiness on a
 # boot that installs nothing, so a renamed key or subcommand makes every
 # container report kiro-cli unavailable.
