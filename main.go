@@ -31,7 +31,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/envx/v3"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/toolbelt/v3"
@@ -256,18 +256,6 @@ const chatArgsAt = 4
 // longer names the conversation: kiro-cli 3.8.0 resumes a remote session under an id it
 // cannot read locally (tui.js Lgn), and no option forbids that.
 const resumeRecordKey = "WT_RESUME_RECORD"
-
-// loopbackHint renders the address an in-container caller uses to reach this
-// server, for the loopback surfaces' refusal messages. Derived from LISTEN_ADDR so a
-// deployment that moved the port is not told to curl the default one — the 403 is
-// the whole of what a refused caller is told. A port-less or malformed addr
-// degrades to the bare host rather than to a broken URL.
-func loopbackHint(addr string) string {
-	if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
-		return "localhost:" + port
-	}
-	return "localhost"
-}
 
 // main is the process's ONLY exit site. Everything else lives in run, which
 // reports failure by returning an error, so no startup branch can exit past a
@@ -535,7 +523,6 @@ func run() error {
 	}
 	deps := &routeDeps{
 		static:          staticSrv,
-		listenHint:      loopbackHint(addr),
 		cmd:             kiro.cmd,
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,

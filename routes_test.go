@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -1219,34 +1219,6 @@ func newToolsDeps(t *testing.T) *routeDeps {
 	})
 }
 
-// TestLoopbackHint pins the LISTEN_ADDR -> "localhost[:port]" mapping the loopback
-// surfaces' refusals quote. The 403 is the whole of what a refused caller is told, so a
-// hint naming a port the deployment moved away from sends the operator to
-// connection-refused with nothing else to work from; the fallback arm must degrade to a
-// reachable host rather than to a broken URL like "localhost:" or ":9848".
-func TestLoopbackHint(t *testing.T) {
-	for name, tc := range map[string]struct{ addr, want string }{
-		"the default host-less form": {":9848", "localhost:9848"},
-		"a moved port":               {":8080", "localhost:8080"},
-		"an explicit bind address":   {"0.0.0.0:8080", "localhost:8080"},
-		"a loopback bind":            {"127.0.0.1:9848", "localhost:9848"},
-		"an IPv6 bind":               {"[::1]:9848", "localhost:9848"},
-		"no port at all":             {"localhost", "localhost"},
-		// net.SplitHostPort returns NO error for an empty port, so `port != ""` is
-		// the only thing standing between these two and the broken "localhost:"
-		// URL this test's comment promises to prevent.
-		"a host with an empty port": {"localhost:", "localhost"},
-		"a bare colon":              {":", "localhost"},
-		"empty":                     {"", "localhost"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := loopbackHint(tc.addr); got != tc.want {
-				t.Errorf("loopbackHint(%q) = %q, want %q", tc.addr, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestToolsAPI_LoopbackOnly pins the tools API's only boundary on this
 // unauthenticated port: the SOCKET PEER and the Host header must BOTH be
 // loopback. A remote peer gets 403 regardless of headers (forwarded headers
@@ -1257,9 +1229,6 @@ func TestLoopbackHint(t *testing.T) {
 func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	mux := http.NewServeMux()
 	deps := newToolsDeps(t)
-	// A non-default port, so the assertion below fails if the refusal goes back to a
-	// hardcoded address instead of this deployment's own.
-	deps.listenHint = loopbackHint(":8080")
 	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
 	t.Cleanup(func() { shutdownManager(t, mgr) })
 
@@ -1272,11 +1241,11 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("remote peer: status = %d, want 403 (body %s)", rec.Code, rec.Body.String())
 	}
-	// The refusal must be the httpserver.WriteError envelope with code
+	// The refusal must be the errorResponder envelope with code
 	// loopback_only (CONTRIBUTING "Rules"). An http.Error body would still be
 	// a 403 and pass every other assertion here.
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Errorf("remote peer: Content-Type = %q, want application/json (httpserver.WriteError envelope)", ct)
+		t.Errorf("remote peer: Content-Type = %q, want application/json (errorResponder envelope)", ct)
 	}
 	var denied httpserver.ErrorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &denied); err != nil {
@@ -1285,10 +1254,10 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	if !strings.Contains(denied.Message, "loopback-only") || denied.Code != "loopback_only" {
 		t.Errorf("remote peer: envelope = {message:%q code:%q}, want a loopback-only message and code %q", denied.Message, denied.Code, "loopback_only")
 	}
-	// The remedy the 403 names must be this deployment's address, not the default
-	// port: a refused caller sees nothing else.
-	if !strings.Contains(denied.Message, "curl localhost:8080") {
-		t.Errorf("remote peer: envelope message = %q, want it to name this deployment's address (curl localhost:8080)", denied.Message)
+	// The refusal carries no setting value: the listen port stays out of the
+	// message a non-loopback peer reads.
+	if strings.Contains(denied.Message, "localhost") || strings.Contains(denied.Message, "9848") {
+		t.Errorf("remote peer: envelope message = %q, want no listen address in it", denied.Message)
 	}
 
 	// Loopback peer AND loopback Host: served. The fresh engine has an empty
