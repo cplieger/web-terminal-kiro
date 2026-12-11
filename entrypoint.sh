@@ -386,22 +386,21 @@ warn_legacy_tool_metadata() {
 }
 
 # kiro-cli is pinned via Renovate against the public install manifest at
-# https://desktop-release.q.us-east-1.amazonaws.com/index.json. Auto-update inside
-# the binary is disabled so what runs always matches the version baked into
-# the image tag. KIRO_CLI_SHA256 (x86_64) and KIRO_CLI_SHA256_ARM64 (aarch64)
-# are the per-arch sha256 of the headless zip, both enforced at install; the
-# kiro-cli packageRule in cplieger/.github groups all three literals into one
-# Renovate PR so neither arch's gate can land stale.
-# Exported below and consumed by the server's install manager (cplieger/toolbelt's pin,
-# wired by main.go's kiroInstallConfig). They stay shell literals here because
-# that is where Renovate's custom datasource finds them.
-# COUPLING (re-verify on every bump): the per-tab status dots come from
-# kiro-cli's OSC 7501 reports alone, a pending ask included -- a bump that
-# drops the reports, or reports an ask after an error as error again
-# (kirodotdev/Kiro#11987), silently changes the dots. Also re-verify `kiro-cli settings app.disableAutoupdates true`
-# still succeeds: it gates publication of a staged install AND readiness on a
-# boot that installs nothing, so a renamed key or subcommand makes every
-# container report kiro-cli unavailable.
+# https://desktop-release.q.us-east-1.amazonaws.com/index.json, with auto-update
+# disabled so what runs matches the image tag. KIRO_CLI_SHA256 (x86_64) and
+# KIRO_CLI_SHA256_ARM64 (aarch64) are the per-arch headless-zip digests, enforced at
+# install; cplieger/.github's kiro-cli packageRule groups all three literals into one
+# PR so neither arch's gate lands stale. They stay shell literals for Renovate's custom
+# datasource; exported below for the server's install manager (main.go's
+# kiroInstallConfig).
+
+# COUPLING (re-verify on every bump): the per-tab status dots come from kiro-cli's
+# OSC 7501 reports alone, a pending ask included; a bump that drops the reports, or
+# reports an ask after an error as error again (kirodotdev/Kiro#11987), silently
+# changes the dots. Also re-verify `kiro-cli settings app.disableAutoupdates true`
+# succeeds: it gates publication of a staged install AND readiness on a boot that
+# installs nothing, so a renamed key or subcommand makes every container report
+# kiro-cli unavailable.
 # renovate: datasource=custom.kiro-cli depName=kiro-cli
 KIRO_CLI_VERSION="3.10.2"
 KIRO_CLI_SHA256="5247f4bbef326c63afdb97f333f46477f49cb3e746df85cf331c1aae741a5d59"

@@ -85,9 +85,7 @@ func parseTrustedProxies() []netip.Prefix {
 // parseAllowedHosts reads the comma-separated ALLOWED_HOSTS list of exact hostnames
 // / IPs this server answers for into a httpserver.HostPolicy. It closes the DNS-rebinding
 // hole an Origin check alone leaves open: rebinding makes Origin and Host AGREE
-// (CWE-346). The same policy is crossOrigin's Hosts, so a plain-HTTP write passes by its
-// own Origin only on a listed name. Unset yields an INACTIVE policy, which accepts any
-// Host and admits no plain-HTTP LAN write; warnIfNoAllowedHosts says so. Entries that are
+// (CWE-346). Unset yields an INACTIVE policy, which accepts any Host. Entries that are
 // ALL malformed yield an active EMPTY policy — deny-all but the loopback carve-out,
 // warned by name since every request would otherwise 403 unexplained.
 func parseAllowedHosts() *httpserver.HostPolicy {
@@ -111,8 +109,7 @@ func parseAllowedHosts() *httpserver.HostPolicy {
 // warnIfNoAllowedHosts warns when ALLOWED_HOSTS is unset or blank: any Host header is
 // then accepted, leaving DNS rebinding open even on a loopback or private bind (the
 // attack rides the victim's browser), and crossOrigin refuses every write over plain
-// HTTP to a LAN address or name, since such a write proves its origin only by an Origin
-// on a listed host. It names no operator value.
+// HTTP to a LAN address or name. It names no operator value.
 func warnIfNoAllowedHosts(hosts *httpserver.HostPolicy) {
 	if hosts.Active() {
 		return
@@ -1559,8 +1556,9 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 
 // crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
 // does not prove it came from the page's own origin: EveryWrite, since the credential
-// here is network position, never a cookie. A plain-HTTP write to a non-loopback address
-// carries no Sec-Fetch-Site, so it passes only by its own Origin on a Host hosts lists.
+// here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
+// except to localhost, so a browser write there passes only by its own Origin on a Host
+// hosts lists.
 // A loopbackExempt request skips the check: LoopbackOnly refuses any request carrying
 // Origin or Sec-Fetch-Site, and a browser sends Origin on every write.
 func crossOrigin(hosts *httpserver.HostPolicy) httpserver.Middleware {

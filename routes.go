@@ -634,8 +634,9 @@ func firstBlocked(checks []func() (bool, string)) (string, bool) {
 
 // loopbackRoutes are the routes httpserver.LoopbackOnly guards, each a path and, with
 // subtree, every path under it, named by the surface its refusal names. It is the one
-// list both mountLoopback and crossOrigin's exemption read, so a loopback route cannot
-// be mounted without the exemption, or exempted without the gate.
+// list both mountLoopback and crossOrigin's exemption read, so a mounted loopback route
+// always carries both; an unmounted one falls to the read-only static mount, which runs
+// no handler.
 var loopbackRoutes = []struct {
 	path, surface string
 	subtree       bool
