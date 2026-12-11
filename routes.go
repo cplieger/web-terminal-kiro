@@ -49,9 +49,6 @@ type routeDeps struct {
 	// together with the hash-pinned CSP the same tree produces.
 	static http.Handler
 	ready  *atomic.Bool
-	// listenHint is "localhost[:port]" for THIS deployment; loopback refusals quote
-	// it so the remedy works on a server that did not keep the default port.
-	listenHint string
 	// nil is reserved for the two MOUNTING decisions (tools, kiroRescan); every other
 	// policy function below is always non-nil, defaulted by the composition root's
 	// off-shape constructors. toolsMissing's second return distinguishes "none
@@ -178,7 +175,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// the Host header, never forwarded headers, so it cannot be spoofed through a
 	// proxy nor reached by a DNS-rebound page.
 	if deps.tools != nil {
-		toolsAPI := loopbackOnly("tools API", deps.listenHint, httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder)))
+		toolsAPI := loopbackOnly("tools API", httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder)))
 		mux.Handle(toolsPath, toolsAPI)
 		mux.Handle(toolsPath+"/", toolsAPI)
 	}
@@ -188,15 +185,14 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// answering 503 forever, and a repair made inside the container is invisible to
 	// it until recreated. Downloads nothing.
 	if deps.kiroRescan != nil {
-		mux.Handle("POST "+kiroRescanPath, loopbackOnly("kiro-cli rescan hook", deps.listenHint, handleKiroRescan(deps)))
+		mux.Handle("POST "+kiroRescanPath, loopbackOnly("kiro-cli rescan hook", handleKiroRescan(deps)))
 		// ServeMux synthesizes 405 only when NO pattern matches, and the "/" static mount
 		// matches every path — so without this mount a GET here gets a bare 404. Less
 		// specific than the POST pattern above, so POST still reaches the handler.
-		mux.Handle(kiroRescanPath, loopbackOnly("kiro-cli rescan hook", deps.listenHint,
+		mux.Handle(kiroRescanPath, loopbackOnly("kiro-cli rescan hook",
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Allow", http.MethodPost)
-				errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed",
-					"kiro-cli rescan is POST-only. Call it with curl -X POST "+deps.listenHint+kiroRescanPath)
+				errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "kiro-cli rescan is POST-only")
 			})))
 	}
 
@@ -658,11 +654,11 @@ func firstBlocked(checks []func() (bool, string)) (string, bool) {
 
 // loopbackOnly admits only requests whose SOCKET PEER and Host header are both loopback
 // and which carry no proxy/browser provenance header (mechanism: httpserver.LoopbackOnly).
-// What stays here is the refusal wording, which names the guarded surface and the
-// deployment's own listen hint — the 403 is the whole of what a refused caller is told.
-func loopbackOnly(surface, hint string, next http.Handler) http.Handler {
+// What stays here is the refusal wording, which names the guarded surface and no
+// setting value: the loopback_only remediation tells the caller where to call from.
+func loopbackOnly(surface string, next http.Handler) http.Handler {
 	return httpserver.LoopbackOnly(httpserver.WithLoopbackError("loopback_only",
-		surface+" is loopback-only. Call it from inside the container with curl "+hint),
+		surface+" is loopback-only"),
 		httpserver.WithLoopbackResponder(errorResponder))(next)
 }
 

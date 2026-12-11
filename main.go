@@ -257,18 +257,6 @@ const chatArgsAt = 4
 // cannot read locally (tui.js Lgn), and no option forbids that.
 const resumeRecordKey = "WT_RESUME_RECORD"
 
-// loopbackHint renders the address an in-container caller uses to reach this
-// server, for the loopback surfaces' refusal messages. Derived from LISTEN_ADDR so a
-// deployment that moved the port is not told to curl the default one — the 403 is
-// the whole of what a refused caller is told. A port-less or malformed addr
-// degrades to the bare host rather than to a broken URL.
-func loopbackHint(addr string) string {
-	if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
-		return "localhost:" + port
-	}
-	return "localhost"
-}
-
 // main is the process's ONLY exit site. Everything else lives in run, which
 // reports failure by returning an error, so no startup branch can exit past a
 // pending defer and skip the subsystem teardown.
@@ -535,7 +523,6 @@ func run() error {
 	}
 	deps := &routeDeps{
 		static:          staticSrv,
-		listenHint:      loopbackHint(addr),
 		cmd:             kiro.cmd,
 		sessionEnv:      sandbox.sessionEnv(kiro.env),
 		engineEnv:       tuning.env,

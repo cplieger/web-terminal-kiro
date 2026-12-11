@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -12,9 +11,7 @@ func TestToolsRuntimeCloseJoinsTheBootWaiter(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
 		`"probe":"sleepytool","install":"sleep 300"}}}`
-	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("write manifest: %v", err)
-	}
+	writeToolsManifest(t, dir, manifest)
 	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 	if rt.engine == nil {
 		t.Fatal("engine is nil for an existing config dir")
