@@ -175,9 +175,9 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// the Host header, never forwarded headers, so it cannot be spoofed through a
 	// proxy nor reached by a DNS-rebound page.
 	if deps.tools != nil {
-		toolsAPI := loopbackOnly("tools API", httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder)))
-		mux.Handle(toolsPath, toolsAPI)
-		mux.Handle(toolsPath+"/", toolsAPI)
+		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder))
+		mountLoopback(mux, toolsPath, toolsAPI)
+		mountLoopback(mux, toolsPath+"/", toolsAPI)
 	}
 
 	// kiro-cli repair hook, admitted the same way and for the same consumer: a
@@ -185,15 +185,14 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// answering 503 forever, and a repair made inside the container is invisible to
 	// it until recreated. Downloads nothing.
 	if deps.kiroRescan != nil {
-		mux.Handle("POST "+kiroRescanPath, loopbackOnly("kiro-cli rescan hook", handleKiroRescan(deps)))
+		mountLoopback(mux, "POST "+kiroRescanPath, handleKiroRescan(deps))
 		// ServeMux synthesizes 405 only when NO pattern matches, and the "/" static mount
 		// matches every path — so without this mount a GET here gets a bare 404. Less
 		// specific than the POST pattern above, so POST still reaches the handler.
-		mux.Handle(kiroRescanPath, loopbackOnly("kiro-cli rescan hook",
-			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Allow", http.MethodPost)
-				errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "kiro-cli rescan is POST-only")
-			})))
+		mountLoopback(mux, kiroRescanPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Allow", http.MethodPost)
+			errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "kiro-cli rescan is POST-only")
+		}))
 	}
 
 	// Browser-facing, so it sits behind the same host allowlist and cross-origin check as
@@ -652,14 +651,46 @@ func firstBlocked(checks []func() (bool, string)) (string, bool) {
 	return "", false
 }
 
-// loopbackOnly admits only requests whose SOCKET PEER and Host header are both loopback
-// and which carry no proxy/browser provenance header (mechanism: httpserver.LoopbackOnly).
-// What stays here is the refusal wording, which names the guarded surface and no
-// setting value: the loopback_only remediation tells the caller where to call from.
-func loopbackOnly(surface string, next http.Handler) http.Handler {
-	return httpserver.LoopbackOnly(httpserver.WithLoopbackError("loopback_only",
+// loopbackRoutes are the routes httpserver.LoopbackOnly guards, each a path and, with
+// subtree, every path under it, named by the surface its refusal names. It is the one
+// list both mountLoopback and crossOrigin's exemption read, so a loopback route cannot
+// be mounted without the exemption, or exempted without the gate.
+var loopbackRoutes = []struct {
+	path, surface string
+	subtree       bool
+}{
+	{toolsPath, "tools API", true},
+	{kiroRescanPath, "kiro-cli rescan hook", false},
+}
+
+// loopbackSurface reports the surface name of the loopback route path p falls under.
+func loopbackSurface(p string) (string, bool) {
+	for _, route := range loopbackRoutes {
+		if p == route.path || route.subtree && strings.HasPrefix(p, route.path+"/") {
+			return route.surface, true
+		}
+	}
+	return "", false
+}
+
+// mountLoopback mounts next at pattern behind httpserver.LoopbackOnly, which admits
+// only a request whose SOCKET PEER and Host header are both loopback and which carries
+// no proxy or browser provenance header. The refusal names the surface loopbackRoutes
+// gives the pattern's path and no setting value; the loopback_only remediation tells
+// the caller where to call from. A path loopbackRoutes does not list is a bug in this
+// file and panics at start.
+func mountLoopback(mux *http.ServeMux, pattern string, next http.Handler) {
+	route := pattern
+	if _, after, ok := strings.Cut(pattern, " "); ok {
+		route = after
+	}
+	surface, ok := loopbackSurface(route)
+	if !ok {
+		panic("mountLoopback: " + pattern + " is not in loopbackRoutes")
+	}
+	mux.Handle(pattern, httpserver.LoopbackOnly(httpserver.WithLoopbackError("loopback_only",
 		surface+" is loopback-only"),
-		httpserver.WithLoopbackResponder(errorResponder))(next)
+		httpserver.WithLoopbackResponder(errorResponder))(next))
 }
 
 // sessionCostInterval is how often a contained session logs what it is currently costing.

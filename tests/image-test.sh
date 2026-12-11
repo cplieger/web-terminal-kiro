@@ -76,7 +76,7 @@ EOF
   done
   docker exec -d "$sound_cid" sh -c 'curl -sN http://127.0.0.1:9848/api/sessions/events >/tmp/sound-events'
   for i in $(seq 1 60); do
-    id=$(docker exec "$sound_cid" curl -sf --max-time 5 -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
+    id=$(docker exec "$sound_cid" curl -sf --max-time 5 -H 'Sec-Fetch-Site: same-origin' -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
     [ -n "$id" ] && break
     [ "$i" -lt 60 ] || sound_fail "$sound_cid" "POST /api/sessions was refused for 60s"
     sleep 1
@@ -290,7 +290,7 @@ tab_path() {
   local i path="" opened=0
   # Session creation waits for the kiro-cli download and the tools sync.
   for i in $(seq 1 300); do
-    if docker exec "$1" curl -sf --max-time 5 -X POST -o /dev/null http://127.0.0.1:9848/api/sessions; then
+    if docker exec "$1" curl -sf --max-time 5 -H 'Sec-Fetch-Site: same-origin' -X POST -o /dev/null http://127.0.0.1:9848/api/sessions; then
       opened=1
       break
     fi

@@ -24,12 +24,13 @@ var codeSpecs = map[errcode.Code]errcode.Spec{
 
 // catalog is every code the listener answers, the tools API's and the engine's
 // session routes' included, with its status and remediation. The entries for
-// three of httpserver's codes restate the built-in status and flags NewCatalog
+// four of httpserver's codes restate the built-in status and flags NewCatalog
 // holds them to, with this app's words. Its codes are program data, so a
 // refusal is a bug in this file and stops the process at start.
 var catalog = func() *httpwire.Catalog {
 	app := httpwire.PlainSpecs(codeSpecs)
 	app["host_not_allowed"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Add the host name you browse to to ALLOWED_HOSTS, or browse to one it lists."}
+	app["cross_origin_refused"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Send the request from the web page itself. Over plain HTTP to a LAN address or name, add that address or name to ALLOWED_HOSTS; HTTPS and localhost need nothing. A script sends the header Sec-Fetch-Site: same-origin.", NoEffect: true, PreLookup: true}
 	app["rate_limited"] = httpwire.Spec{Status: http.StatusTooManyRequests, Remediation: "Wait for the Retry-After delay, then open the tab again.", NoEffect: true, PreLookup: true}
 	app["loopback_only"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address."}
 	c, err := httpwire.NewCatalog(httpwire.PlainSpecs(httpapi.CodeSpecs()), httpwire.PlainSpecs(terminal.CodeSpecs()), app)

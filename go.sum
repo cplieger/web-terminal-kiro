@@ -12,10 +12,10 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.5 h1:7AmdCUVCzEBJE9WHSoNElOzlqzV8iD+
 github.com/cplieger/go/health/v2 v2.1.0-dev.5/go.mod h1:X9I5HLjT+ENlg61hNPZWNDldiW3wXPG3anNmcBRNPPM=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.5 h1:CiE00hQAPEnebhk3h8T2sXqFYZH3XXTvQbrSsLaYJ8U=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.5/go.mod h1:u5OU6VgaHyrd1x5oxPoZLglqZ4HzGpg845Vz+Xbaxac=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.14 h1:QPt6x5dmMKhJvGrNAQn7jDYHC17zl3r0xhUz4UUDA1c=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.14/go.mod h1:IpxEO/3gzVw8hcCei/DZ1IcLrEJqim2xl4DXBilCKag=
-github.com/cplieger/go/httpwire v1.0.0-dev.31 h1:+hiay/5kPDlrdnCu48tVPdso30wrVNLoDupQIZk8jFU=
-github.com/cplieger/go/httpwire v1.0.0-dev.31/go.mod h1:2a2ThLTBQUwCEBIA9FOTyLEM+yNWIOFV2W3Rv3Z6lrc=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.16 h1:ciWKwWnwfRtTIaUqa0Zmujt6uOvyyUtpzTYbppMcIvg=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.16/go.mod h1:IpxEO/3gzVw8hcCei/DZ1IcLrEJqim2xl4DXBilCKag=
+github.com/cplieger/go/httpwire v1.0.0-dev.36 h1:EgZgR0YqmyuHsmlPSVJAPChsLvOr9TCnRxLxLxtppy4=
+github.com/cplieger/go/httpwire v1.0.0-dev.36/go.mod h1:xGitfmrxIW7NrbLEbY1L7KZm4Q1JnJhpT74O9VMmpzY=
 github.com/cplieger/go/jsonx v1.2.0-dev.3 h1:qSJFRkcIzopIBTIZNPCsTJS1EKC7fojfCRbLLd4bZGs=
 github.com/cplieger/go/jsonx v1.2.0-dev.3/go.mod h1:5+WTZAvX44GBtyJNydDCw28Jh7D8DzBBlVMgIeuYty4=
 github.com/cplieger/go/keyenc v1.4.0-dev.2 h1:LWaXJk/8fBH6Kf7fQtttydpIwkFquaJXX/FyGjbJ1wQ=
@@ -36,8 +36,8 @@ github.com/cplieger/go/textsafe v1.2.0-dev.2 h1:FikQwsu/ZiLL0h2xUoFFkE9r+hG3QDxx
 github.com/cplieger/go/textsafe v1.2.0-dev.2/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
 github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocvkBm5UPO1ug=
 github.com/cplieger/go/urlform v1.3.0-dev.2/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.59 h1:3T/iFTjTtF58Y8HyzYXSwHOCV7PvQNSKvPM3XCR+Kl4=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.59/go.mod h1:VPQjrvz1lVESX4Dcn9GdLTUfaG+eRZZaxVCjcw8i6oY=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.63 h1:HYHaJP1Lu7WOpzMv6IEVotH+1JT1hK+reumOl67qzCY=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.63/go.mod h1:3YF+5ZZiqVRWQA/74imwdE4IB2w3odW3Le/BKTWFAXA=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.35 h1:pevuhekN5ANBM0XDCcMOlL4paSlhXBDaBexZ35UKTpE=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.35/go.mod h1:flGi63f9CjLrPQ+1cx5B2Vw1EDa4S6sl4SQQuFIGmts=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=

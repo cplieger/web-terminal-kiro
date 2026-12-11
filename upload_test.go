@@ -64,7 +64,7 @@ func uploadRequest(t *testing.T, parts ...uploadPart) *http.Request {
 	body, ct := multipartBody(t, parts...)
 	req := httptest.NewRequest(http.MethodPost, uploadURL, body)
 	req.Header.Set("Content-Type", ct)
-	req.Header.Set("Origin", "http://localhost:9848")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	return req
 }
 
@@ -204,17 +204,20 @@ func TestUpload_refusesMalformedRequestsAsInvalidUpload(t *testing.T) {
 		{"not multipart", func(t *testing.T) *http.Request {
 			req := httptest.NewRequest(http.MethodPost, uploadURL, strings.NewReader(`{"files":[]}`))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
 			return req
 		}},
 		{"malformed part header", func(t *testing.T) *http.Request {
 			req := httptest.NewRequest(http.MethodPost, uploadURL, strings.NewReader("--b\r\nno colon here\r\n\r\nx\r\n--b--\r\n"))
 			req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
 			return req
 		}},
 		{"body ends inside a file", func(t *testing.T) *http.Request {
 			body := "--b\r\nContent-Disposition: form-data; name=\"files\"; filename=\"" + pastedPNG + "\"\r\n\r\nabc"
 			req := httptest.NewRequest(http.MethodPost, uploadURL, strings.NewReader(body))
 			req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
 			return req
 		}},
 	}
@@ -286,7 +289,6 @@ func TestUpload_inheritsTheCrossOriginAndHostGates(t *testing.T) {
 	t.Run("cross-site fetch metadata", func(t *testing.T) {
 		h, dir := uploadChain(t, nil)
 		req := uploadRequest(t, filePart(pastedPNG, []byte("x")))
-		req.Header.Del("Origin")
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
 		if rec := serve(h, req); rec.Code != http.StatusForbidden {
 			t.Errorf("cross-site POST = %d, want 403", rec.Code)
@@ -298,6 +300,7 @@ func TestUpload_inheritsTheCrossOriginAndHostGates(t *testing.T) {
 	t.Run("foreign Origin", func(t *testing.T) {
 		h, dir := uploadChain(t, nil)
 		req := uploadRequest(t, filePart(pastedPNG, []byte("x")))
+		req.Header.Del("Sec-Fetch-Site")
 		req.Header.Set("Origin", "http://evil.example")
 		if rec := serve(h, req); rec.Code != http.StatusForbidden {
 			t.Errorf("foreign-Origin POST = %d, want 403", rec.Code)

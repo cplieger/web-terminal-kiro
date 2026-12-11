@@ -85,7 +85,7 @@ func createSession(t *testing.T, srv *httptest.Server) string {
 	if err != nil {
 		t.Fatalf("new create request: %v", err)
 	}
-	req.Header.Set("Origin", srv.URL)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatalf("POST /api/sessions: %v", err)

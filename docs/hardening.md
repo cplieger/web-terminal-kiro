@@ -15,9 +15,9 @@ kiro-cli can also run the agent's commands in a sandbox that makes the system re
 
 ## DNS rebinding and ALLOWED_HOSTS
 
-Neither step above stops DNS rebinding. A malicious web page open in your own browser can point its own hostname at `127.0.0.1`, or at your LAN address, and drive even a terminal that listens on loopback only. The request then comes from your own machine, and its `Origin` matches, so the origin check admits it.
+Neither step above stops DNS rebinding. A malicious web page open in your own browser can point its own hostname at `127.0.0.1`, or at your LAN address, and drive even a terminal that listens on loopback only. The request then comes from your own machine, and its `Origin` matches the address it was sent to.
 
-Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request. Set it for any setup that runs for longer than a test.
+Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. Set it for any setup that runs for longer than a test. A page opened over plain HTTP at a LAN address cannot open a tab without it.
 
 ## Behind a reverse proxy
 

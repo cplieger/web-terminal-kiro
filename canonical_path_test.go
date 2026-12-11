@@ -27,6 +27,15 @@ func loopbackRequest(method, target, body string) *http.Request {
 	return req
 }
 
+// pageRequest is loopbackRequest as the page's own fetch sends it to a loopback
+// address, with Sec-Fetch-Site: same-origin, which crossOrigin admits on any host.
+// The loopback-only routes refuse it, since a browser never calls them.
+func pageRequest(method, target, body string) *http.Request {
+	req := loopbackRequest(method, target, body)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	return req
+}
+
 // TestCanonicalPathGuard_refusesNonCanonicalControlPlanePath: each row is a
 // spelling http.ServeMux cleans and would answer with a 307, aimed at a route
 // whose caller does not follow redirects (the README's repair POST, mutating
