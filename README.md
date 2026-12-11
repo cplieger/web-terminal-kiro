@@ -46,11 +46,13 @@ services:
       # GitHub's limit on tool version checks. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
+      # Every name or IP you open in a browser. Over plain HTTP, a tab opens
+      # only at an address listed here; HTTPS and localhost need nothing.
+      - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
       # Anyone who can reach this port gets a root shell, and there is no login.
       # Put a reverse proxy with a login in front. See README "Security".
-      # Set ALLOWED_HOSTS to every name or IP you open in a browser.
       - "9848:9848"
 
     volumes:
@@ -62,11 +64,11 @@ services:
       - "/opt/appdata/web-terminal-kiro/uploads:/uploads"
 ```
 
-1. Save the file as `compose.yaml` and run `docker compose up -d` in the same folder.
+1. Save the file as `compose.yaml`, replace `192.0.2.5` in `ALLOWED_HOSTS` with the address of the server, and run `docker compose up -d` in the same folder.
 2. Open `http://<server address>:9848` from another device on your network, for example `http://192.0.2.5:9848`.
 3. In the first tab, kiro-cli prints a sign-in address and a one-time code. Open the address on any device, your phone included, and enter the code. The chat then starts in that tab.
 
-Run `docker logs web-terminal-kiro`. You should see `web-terminal-kiro listening` at once, and `version active` when the kiro-cli download has finished. Until then, a new tab says `kiro-cli installing`. The log also warns that `ALLOWED_HOSTS` is unset until you set it.
+Run `docker logs web-terminal-kiro`. You should see `web-terminal-kiro listening` at once, and `version active` when the kiro-cli download has finished. Until then, a new tab says `kiro-cli installing`. Without `ALLOWED_HOSTS` the log warns at start, and a page opened over plain HTTP at a LAN address cannot open a tab.
 
 Each image release pins one kiro-cli version, which the server downloads and checks against a recorded digest. A newer kiro-cli comes with a newer image. Installing kiro-cli means you accept the [AWS Customer Agreement](https://kiro.dev/license/).
 
@@ -103,7 +105,7 @@ The log then shows `kiro-cli sandbox available`, or warns `kiro-cli sandbox unav
 
 ## Configuration reference
 
-Settings are environment variables, read once at start, so recreate the container after a change. Nothing is required. Add each one as a `NAME=value` line under the service's `environment:`, for example:
+Settings are environment variables, read once at start, so recreate the container after a change. Nothing is required, except `ALLOWED_HOSTS` for a browser that opens the terminal over plain HTTP at a LAN address or name. Add each one as a `NAME=value` line under the service's `environment:`, for example:
 
 ```yaml
     environment:
@@ -112,7 +114,7 @@ Settings are environment variables, read once at start, so recreate the containe
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at. Any other host name is refused. Unset accepts every host and logs a warning. | _(unset)_ |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at. Any other host name is refused. Required for the page to open, rename or close tabs over plain HTTP at a LAN address or name; HTTPS and `localhost` need nothing. Unset accepts every host and logs a warning. | _(unset)_ |
 | `TRUSTED_PROXIES` | Your reverse proxy's IPs or address ranges. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. | _(unset)_ |
 | `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
@@ -156,6 +158,7 @@ The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `
 - The log warns `running as PID 1 with no init`. Add `init: true` to the service.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
 - A page answers `host not allowed`. Add that host name to `ALLOWED_HOSTS`.
+- The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Over plain HTTP at a LAN address or name, add that address or name to `ALLOWED_HOSTS`. HTTPS and `localhost` need nothing.
 - The log warns that GitHub's rate limit for requests without a token was reached. Set `GH_TOKEN` and recreate the container.
 - The log warns `kiro-cli sandbox unavailable`. Apply both profiles from [Turning on the command sandbox](#turning-on-the-command-sandbox).
 

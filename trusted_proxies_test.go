@@ -521,8 +521,10 @@ func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 			ctx, cancel = context.WithCancel(ctx)
 			cancel()
 		}
-		h.ServeHTTP(httptest.NewRecorder(),
-			httptest.NewRequestWithContext(ctx, req.method, req.path, http.NoBody))
+		r := httptest.NewRequestWithContext(ctx, req.method, req.path, http.NoBody)
+		// The page's own fetch metadata, so each write reaches its route.
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
 	// A COMPLETE upgrade attempt cannot be exercised here: the skip is
 	// httpserver.WithSkipUpgrades, decided from the RESPONSE, and this mux has

@@ -558,13 +558,12 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 // TestHostAllowlist pins the ALLOWED_HOSTS anti-DNS-rebinding gate
 // through the real middleware stack (buildHandler): a rebinding attack makes
 // an attacker-controlled hostname resolve to this server, so Origin and Host
-// AGREE and CrossOriginProtection alone admits both session creation and the
+// AGREE and an Origin check alone admits both session creation and the
 // /ws upgrade — the exact-host allowlist must reject those requests BEFORE
 // the terminal routes, while an explicitly allowed Host still reaches them.
 // Also pins canonicalization (port/case/trailing dot/IPv6 spelling), that
 // X-Forwarded-Host cannot bypass the check, that the cross-origin guard still
-// runs AFTER an allowed host, and that an unset allowlist stays permissive
-// (backward compatible).
+// runs AFTER an allowed host, and that an unset allowlist checks no Host.
 func TestHostAllowlist(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/sessions", func(w http.ResponseWriter, _ *http.Request) {
@@ -647,7 +646,7 @@ func TestHostAllowlist(t *testing.T) {
 	t.Run("unset allowlist stays permissive", func(t *testing.T) {
 		open := buildHandler(mux, nil, "default-src 'self'", nil)
 		if got := do(open, "GET", "http://anything.example:9848/ws", "", ""); got != http.StatusOK {
-			t.Errorf("GET /ws with nil allowlist = %d, want %d (unset ALLOWED_HOSTS must stay backward compatible)", got, http.StatusOK)
+			t.Errorf("GET /ws with nil allowlist = %d, want %d (unset ALLOWED_HOSTS checks no Host)", got, http.StatusOK)
 		}
 	})
 }
@@ -1770,8 +1769,12 @@ func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 			wantStatus: http.StatusUpgradeRequired,
 		},
 		{
-			name:       "a non-GET is answered 405 and logged",
-			mangle:     func(r *http.Request) { r.Method = http.MethodPost },
+			name: "a non-GET is answered 405 and logged",
+			// Same-origin fetch metadata, so the method is the only refusal.
+			mangle: func(r *http.Request) {
+				r.Method = http.MethodPost
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
+			},
 			wantStatus: http.StatusMethodNotAllowed,
 		},
 		{
@@ -1871,7 +1874,7 @@ func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 		name, url string
 		// method is the request method; empty means GET. Only the cross-origin
 		// case needs an UNSAFE method, because that is the only shape
-		// CrossOriginProtection rejects.
+		// crossOrigin checks.
 		method   string
 		decorate func(*http.Request)
 		// wantPath is the path the LINE must carry, which is not always the
@@ -1894,7 +1897,7 @@ func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 		},
 		{
 			// The sibling refusal shape on the same path, one gate further in:
-			// CrossOriginProtection sits INSIDE the stream skip, so a skip keyed
+			// crossOrigin sits INSIDE the stream skip, so a skip keyed
 			// on the path alone would delete this 403's only record. The GET
 			// conjunct in the predicate is what keeps it.
 			name:   "a cross-origin non-GET on the SSE stream keeps its 403 line",

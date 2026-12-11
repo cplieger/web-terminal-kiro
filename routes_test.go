@@ -442,6 +442,11 @@ func TestAPICachePolicy_EveryAPIPathSetsNoStore(t *testing.T) {
 			// 403 would not exercise the response this policy applies to.
 			req.RemoteAddr = "127.0.0.1:54321"
 			req.Host = "localhost:9848"
+			// A session write is the page's, so it carries the page's fetch
+			// metadata; the loopback-only rows send none, as their curl does.
+			if strings.HasPrefix(tc.path, terminal.SessionsPath) {
+				req.Header.Set("Sec-Fetch-Site", "same-origin")
+			}
 			// The SSE stream never completes on its own. Bounding the request
 			// context ends it; the header map is already populated by then,
 			// which is the whole point of setting it before WriteHeader.
@@ -488,9 +493,7 @@ func TestSessionSeenRoute(t *testing.T) {
 		{"a body without seq", string(liveID), `{}`, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPut, terminal.SessionsPath+"/"+tc.id+"/seen", strings.NewReader(tc.body))
-			req.RemoteAddr = "127.0.0.1:54321"
-			req.Host = "localhost:9848"
+			req := pageRequest(http.MethodPut, terminal.SessionsPath+"/"+tc.id+"/seen", tc.body)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code != tc.want {
@@ -656,7 +659,7 @@ func newWSUpgradeRequest(t *testing.T, srvURL, id, origin string) *http.Request 
 
 // TestWSRejectsCrossOrigin pins the WebSocket CSWSH guard. /ws is mounted via
 // mgr.WebSocketHandler() with no origin policy, so the engine allows same-origin
-// only. http.NewCrossOriginProtection lets the GET upgrade through as a safe
+// only. crossOrigin lets the GET upgrade through as a safe
 // method, so that check is the ONLY thing standing between a malicious page in
 // the victim's browser and a kiro-cli PTY on localhost.
 //
@@ -802,39 +805,6 @@ func TestChildEnvLeavesKiroResumeReportable(t *testing.T) {
 		case "KIRO_HOME", "KIRO_TEST_SESSIONS_ROOT", "KIRO_KAS_ENDPOINT", "KIRO_KAS_CONTROL_PLANE_ENDPOINT", "KIRO_KAS_REGION":
 			t.Errorf("childEnv sets %s, which turns every kiro-cli OSC 7577 report into clear", key)
 		}
-	}
-}
-
-// TestClassifyNotification pins kiro-cli's two OSC 9 ask wordings, exact and case-sensitive, bare or
-// after a member name, as the only text that classifies. "Response complete" must stay unclassified: it
-// also follows a turn OSC 7501 reports as error, and a done latch would mask that error.
-func TestClassifyNotification(t *testing.T) {
-	cases := []struct {
-		name      string
-		msg       string
-		want      string
-		wantLatch bool
-	}{
-		{name: "permission required latches input", msg: "Permission required", want: terminal.StatusInput, wantLatch: true},
-		{name: "input required latches input", msg: "Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "response complete is ignored", msg: "Response complete", want: "", wantLatch: false},
-		{name: "unknown message is ignored", msg: "Working on it", want: "", wantLatch: false},
-		{name: "empty message is ignored", msg: "", want: "", wantLatch: false},
-		{name: "case mismatch is ignored", msg: "permission required", want: "", wantLatch: false},
-		{name: "member permission ask latches input", msg: "m1: Permission required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member input ask latches input", msg: "m1: Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member name holding the separator", msg: "review: pass 2: Input required", want: terminal.StatusInput, wantLatch: true},
-		{name: "member response complete is ignored", msg: "m1: Response complete", want: "", wantLatch: false},
-		{name: "ask before the separator is ignored", msg: "Permission required: m1", want: "", wantLatch: false},
-		{name: "separator without a space is ignored", msg: "m1:Permission required", want: "", wantLatch: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, latch := classifyNotification(tc.msg)
-			if got != tc.want || latch != tc.wantLatch {
-				t.Errorf("classifyNotification(%q) = (%q, %v), want (%q, %v)", tc.msg, got, latch, tc.want, tc.wantLatch)
-			}
-		})
 	}
 }
 
@@ -990,7 +960,7 @@ func TestHealthEndpoint_methods(t *testing.T) {
 		}
 		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, loopbackRequest(method, healthPath, ""))
+			h.ServeHTTP(rec, pageRequest(method, healthPath, ""))
 			if rec.Code != http.StatusMethodNotAllowed {
 				t.Errorf("ready=%v %s %s: status %d, want 405", ready, method, healthPath, rec.Code)
 			}
@@ -1313,7 +1283,7 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	// A loopback SOCKET PEER whose Host names something else is the
 	// DNS-rebinding shape: a page on evil.example resolved to 127.0.0.1 reaches
 	// this handler with a loopback peer, and after rebinding its Origin and Host
-	// agree so CrossOriginProtection admits it. The gate must refuse on the Host
+	// agree, so an Origin check admits it. The gate must refuse on the Host
 	// half alone; without this case, deleting the loopbackHost conjunct keeps the
 	// suite green while the tools API (which executes manual install strings as
 	// root) becomes reachable from a browser. The empty and malformed Hosts pin

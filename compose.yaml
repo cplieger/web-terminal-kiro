@@ -12,11 +12,13 @@ services:
       # GitHub's limit on tool version checks. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
+      # Every name or IP you open in a browser. Over plain HTTP, a tab opens
+      # only at an address listed here; HTTPS and localhost need nothing.
+      - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
       # Anyone who can reach this port gets a root shell, and there is no login.
       # Put a reverse proxy with a login in front. See README "Security".
-      # Set ALLOWED_HOSTS to every name or IP you open in a browser.
       - "9848:9848"
 
     volumes:

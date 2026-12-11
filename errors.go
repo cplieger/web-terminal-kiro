@@ -24,20 +24,39 @@ var codeSpecs = map[errcode.Code]errcode.Spec{
 
 // catalog is every code the listener answers, the tools API's and the engine's
 // session routes' included, with its status and remediation. The entries for
-// three of httpserver's codes restate the built-in status and flags NewCatalog
+// four of httpserver's codes restate the built-in status and flags NewCatalog
 // holds them to, with this app's words. Its codes are program data, so a
 // refusal is a bug in this file and stops the process at start.
 var catalog = func() *httpwire.Catalog {
 	app := httpwire.PlainSpecs(codeSpecs)
 	app["host_not_allowed"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Add the host name you browse to to ALLOWED_HOSTS, or browse to one it lists."}
+	app["cross_origin_refused"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Send the request from the web page itself. Over plain HTTP to a LAN address or name, add that address or name to ALLOWED_HOSTS; HTTPS and localhost need nothing. A script sends the header Sec-Fetch-Site: same-origin.", NoEffect: true, PreLookup: true}
 	app["rate_limited"] = httpwire.Spec{Status: http.StatusTooManyRequests, Remediation: "Wait for the Retry-After delay, then open the tab again.", NoEffect: true, PreLookup: true}
 	app["loopback_only"] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address."}
-	c, err := httpwire.NewCatalog(httpwire.PlainSpecs(httpapi.CodeSpecs()), httpwire.PlainSpecs(terminal.CodeSpecs()), app)
+	c, err := httpwire.NewCatalog(toolsSpecs(), httpwire.PlainSpecs(terminal.CodeSpecs()), app)
 	if err != nil {
 		panic(err)
 	}
 	return c
 }()
+
+// toolsSpecs is the tools API's code set: each code's words and NoEffect from
+// httpapi.CodeSpecs, its status and Retry-After delay from the httpapi.Routes table,
+// so a retryable 503 such as tool_queue_full carries retry_after_ms.
+func toolsSpecs() map[errcode.Code]httpwire.Spec {
+	out := httpwire.PlainSpecs(httpapi.CodeSpecs())
+	routes := httpapi.Routes()
+	for i := range routes {
+		for _, c := range routes[i].Codes {
+			code := errcode.Code(c.Code)
+			if s, ok := out[code]; ok {
+				s.Status, s.RetryAfter = c.Status, c.RetryAfter
+				out[code] = s
+			}
+		}
+	}
+	return out
+}
 
 // errorResponder writes every refusal the app's own layers and the tools API
 // answer, at the catalog's status and with its remediation.

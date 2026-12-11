@@ -1,8 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
@@ -43,19 +48,47 @@ func TestCatalogOwnsEngineCodes(t *testing.T) {
 	}
 }
 
-// The three httpserver codes this app rewords carry its words, so a misspelt
+// The four httpserver codes this app rewords carry its words, so a misspelt
 // key in the catalog's set cannot leave the built-in words in place.
 func TestCatalogRewordsServerCodes(t *testing.T) {
 	base, err := httpwire.NewCatalog()
 	if err != nil {
 		t.Fatalf("NewCatalog() error: %v", err)
 	}
-	for _, code := range []errcode.Code{"host_not_allowed", "rate_limited", "loopback_only"} {
+	for _, code := range []errcode.Code{"cross_origin_refused", "host_not_allowed", "rate_limited", "loopback_only"} {
 		t.Run(string(code), func(t *testing.T) {
 			got, _ := catalog.Lookup(code)
 			builtin, _ := base.Lookup(code)
 			if got.Remediation == builtin.Remediation {
 				t.Errorf("catalog %q remediation = %q, the built-in words, want this app's", code, got.Remediation)
+			}
+		})
+	}
+}
+
+// The tools API's retryable 503s reach the client with their wait in the body as
+// well as the header: tool_queue_full after 10 s, tool_shutting_down after 30 s
+// (toolbelt docs/http-api.md).
+func TestCatalogCarriesToolRetryDelays(t *testing.T) {
+	for code, want := range map[errcode.Code]time.Duration{
+		"tool_queue_full":    10 * time.Second,
+		"tool_shutting_down": 30 * time.Second,
+	} {
+		t.Run(string(code), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			errorResponder(rec, httptest.NewRequest(http.MethodPost, toolsPath, http.NoBody), http.StatusServiceUnavailable, code, "refused")
+			var env httpwire.Envelope
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatalf("body %q is not an envelope: %v", rec.Body.String(), err)
+			}
+			if rec.Code != http.StatusServiceUnavailable || env.Code != code {
+				t.Errorf("%s = %d %q, want 503 with its code", code, rec.Code, env.Code)
+			}
+			if env.RetryAfterMS != want.Milliseconds() {
+				t.Errorf("%s retry_after_ms = %d, want %d", code, env.RetryAfterMS, want.Milliseconds())
+			}
+			if got, wantHeader := rec.Header().Get("Retry-After"), strconv.Itoa(int(want.Seconds())); got != wantHeader {
+				t.Errorf("%s Retry-After = %q, want %q", code, got, wantHeader)
 			}
 		})
 	}

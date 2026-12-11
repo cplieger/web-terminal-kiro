@@ -62,6 +62,8 @@ Base log searches on `stage`, not on the message text. The stage values stay the
 
 ## Refusals
 
+A request with a method other than `GET`, `HEAD`, `OPTIONS` or `TRACE` has to prove it comes from the page itself, or it is refused with `cross_origin_refused`. It passes with `Sec-Fetch-Site: same-origin`, which a browser sends to an `https` or `localhost` address, or, with no `Sec-Fetch-Site`, with an `Origin` equal to the address it was sent to on a name or IP that `ALLOWED_HOSTS` lists. The tools API and the kiro-cli rescan are exempt, since they answer only a request from inside the container that carries neither header.
+
 A refusal from the server is a JSON body with `code`, `message`, `remediation` and `request_id`. `remediation` says what to change before trying again. The codes are `host_not_allowed` (403), `cross_origin_refused` (403), `loopback_only` (403, the tools API from outside the container), `rate_limited` (429, too many new tabs at once), `too_many_auth_failures` (429), `not_ready` (503, the install is still running), `session_restoring` (503, the tab restore is still running), `non_canonical_path` (400), `method_not_allowed` (405), the image upload's `upload_too_large`, `upload_timeout`, `invalid_filename`, `invalid_upload` and `upload_failed`, the tools API's own codes, and `internal_error` (500). The terminal routes answer the same JSON body with codes of their own, such as `session_unknown` (404) for a tab id that was closed or never existed; [the engine's list of them](https://github.com/cplieger/web-terminal-engine/blob/main/docs/sessions.md#refusals) gives each one's status. A request to `/ws` that is not a WebSocket upgrade still gets a plain-text `426`.
 
 ## Related projects

@@ -4,7 +4,7 @@ This page lists every setting of Web Terminal for Kiro and what each one changes
 
 ## Where settings live
 
-Settings are environment variables on the container, under `environment:` in `compose.yaml`. The server reads them once at start, so recreate the container after a change. No setting is required, and the image ships working defaults. A malformed value logs a warning that names the variable, never the value, and the server falls back to the default. `ALLOWED_HOSTS` is the exception, described below.
+Settings are environment variables on the container, under `environment:` in `compose.yaml`. The server reads them once at start, so recreate the container after a change. No setting is required, and the image ships working defaults, except `ALLOWED_HOSTS` for a browser that opens the terminal over plain HTTP at a LAN address or name. A malformed value logs a warning that names the variable, never the value, and the server falls back to the default. `ALLOWED_HOSTS` is the exception, described below.
 
 The image also ships one kiro-cli default in `/etc/kiro-cli/default-settings.json`, which turns off telemetry. When the container runs as root, kiro-cli warns in each tab that it runs as root. Run `kiro-cli settings app.warnOnElevatedPrivileges false` in a tab to turn the warning off, or run the container as another user, as [Running without root](hardening.md#running-without-root) describes. When kiro-cli copies text, it runs the image's `xclip`, which sends the text to the terminal as `OSC 52`. The browser tab then puts it on your clipboard, as far as your browser's clipboard permissions allow.
 
@@ -20,7 +20,7 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at. Any other host name is refused. Unset accepts every host and logs a warning. | _(unset)_ |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at. Any other host name is refused. Required for the page to open, rename or close tabs over plain HTTP at a LAN address or name; HTTPS and `localhost` need nothing. Unset accepts every host and logs a warning. | _(unset)_ |
 | `TRUSTED_PROXIES` | Your reverse proxy's IPs or address ranges. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. | _(unset)_ |
 | `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
@@ -42,6 +42,8 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 List the exact names and addresses you type in the browser, for example `localhost,192.0.2.5,webterm.example.com`. Use bare names and addresses only, with no scheme, path or CIDR range such as `192.0.2.0/24`. This list is the check that stops DNS rebinding, described in [Security](hardening.md).
 
 A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. When `LISTEN_ADDR` names one IP address, a request from that address to that address is admitted too, which is how the healthcheck reaches it. Any other name still needs to be in the list. An uptime prober from outside must use a name in the list.
+
+The list is also what lets the page write over plain HTTP. A browser marks a write to an `https` or `localhost` address as coming from the page itself, but not a write to a plain-HTTP LAN address such as `http://192.0.2.5:9848`. The server accepts that write, such as opening, renaming or closing a tab or pasting an image, only when its `Origin` is the address it was sent to and that name or IP is in the list. Any other write is refused with `403` and the code `cross_origin_refused`, so with the list unset the page there cannot open a tab, and the server warns at start. A script that writes to the page's routes sends `Sec-Fetch-Site: same-origin`. The tools commands and the kiro-cli rescan inside the container need no header.
 
 Malformed entries are dropped with a warning that gives their count. When every entry is malformed, the server refuses every request that is not loopback and logs why.
 

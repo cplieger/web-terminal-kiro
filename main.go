@@ -84,11 +84,10 @@ func parseTrustedProxies() []netip.Prefix {
 
 // parseAllowedHosts reads the comma-separated ALLOWED_HOSTS list of exact hostnames
 // / IPs this server answers for into a httpserver.HostPolicy. It closes the DNS-rebinding
-// hole a same-origin check alone leaves open: rebinding makes Origin and Host AGREE, so
-// CrossOriginProtection admits it (CWE-346). Unset yields an INACTIVE policy, the
-// backward-compatible default main warns about; entries that are ALL malformed yield an
-// active EMPTY policy — deny-all but the loopback carve-out, warned by name since every
-// request would otherwise 403 unexplained.
+// hole an Origin check alone leaves open: rebinding makes Origin and Host AGREE
+// (CWE-346). Unset yields an INACTIVE policy, which accepts any Host. Entries that are
+// ALL malformed yield an active EMPTY policy — deny-all but the loopback carve-out,
+// warned by name since every request would otherwise 403 unexplained.
 func parseAllowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
 	policy, invalid := httpserver.ParseHostList(strings.Split(envx.String(key), ","),
@@ -105,6 +104,18 @@ func parseAllowedHosts() *httpserver.HostPolicy {
 			"hint", "fix the malformed entries in "+key+" to restore browser access")
 	}
 	return policy
+}
+
+// warnIfNoAllowedHosts warns when ALLOWED_HOSTS is unset or blank: any Host header is
+// then accepted, leaving DNS rebinding open even on a loopback or private bind (the
+// attack rides the victim's browser), and crossOrigin refuses every write over plain
+// HTTP to a LAN address or name. It names no operator value.
+func warnIfNoAllowedHosts(hosts *httpserver.HostPolicy) {
+	if hosts.Active() {
+		return
+	}
+	slog.Warn("ALLOWED_HOSTS is unset or blank; any Host header is accepted, leaving DNS rebinding open even on loopback/private binds, and every write over plain HTTP to a LAN address or name, such as opening a tab, will be refused",
+		"hint", "set ALLOWED_HOSTS to the exact hostnames/IPs you browse to (e.g. localhost,192.0.2.5,webterm.example.com); HTTPS and localhost need no list")
 }
 
 // resolveScrollback reads the retained-history depth from the env var the ENGINE
@@ -440,15 +451,8 @@ func run() error {
 
 	trustedProxies := parseTrustedProxies()
 
-	// Unset ⇒ inactive policy ⇒ permissive (backward compatible), but that leaves
-	// rebinding open even on a loopback/private bind — the attack rides the
-	// victim's browser, so the README's "keep it loopback" mitigation does not
-	// cover it. Warn.
 	hostPolicy := parseAllowedHosts()
-	if !hostPolicy.Active() {
-		slog.Warn("ALLOWED_HOSTS is unset or blank; any Host header is accepted, leaving DNS rebinding open even on loopback/private binds",
-			"hint", "set ALLOWED_HOSTS to the exact hostnames/IPs you browse to (e.g. localhost,192.0.2.5,webterm.example.com)")
-	}
+	warnIfNoAllowedHosts(hostPolicy)
 
 	// KIRO_CLI_CHAT_ARGS appends extra launch flags to the per-session `kiro-cli
 	// chat` command (whitespace-separated, e.g. "--effort high"). The values reach chat as
@@ -864,7 +868,8 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 // active binary on every boot so a user override cannot outlive a restart.
 // app.disableAutoupdates is the one Required entry: kiro-cli updating itself would
 // replace the binary whose digest was verified, so a failure withholds readiness.
-// The notification pair feeds classifyNotification, and the server owns tab titles.
+// The notification pair sends kiro-cli's alerts as OSC 9, which the page shows, and
+// the server owns tab titles.
 // Mere preferences live in kiro-cli-defaults.json instead (KIRO_DEFAULT_SETTINGS), so
 // a user's own value persists; no key may sit in both.
 func kiroSettings() []pin.Assertion {
@@ -1475,11 +1480,8 @@ const canonicalPathRefusal = "request path is not canonical. Resend it with no e
 // — the surfaces whose callers are documented `curl` without -L — named by the
 // constants registerRoutes mounts them under so a rename moves both.
 func canonicalPathGuardedRoute(p string) bool {
-	switch p {
-	case healthPath, kiroRescanPath, toolsPath:
-		return true
-	}
-	return strings.HasPrefix(p, toolsPath+"/")
+	_, loopback := loopbackSurface(p)
+	return p == healthPath || loopback
 }
 
 // canonicalPathGuard refuses a request whose path http.ServeMux would REWRITE before
@@ -1502,13 +1504,13 @@ func canonicalPathGuard(next http.Handler) http.Handler {
 }
 
 // buildHandler wraps the route mux in the middleware stack: Logging -> Recoverer ->
-// Gzip -> wsAttachLog -> SecurityHeaders -> host allowlist -> CrossOrigin ->
-// canonicalPathGuard -> mux. The order is the contract: Logging outermost so it sees
-// every final status; Recoverer inside it so the line records the 500; Gzip inside
-// Recoverer so a panic before the body was sent still answers 500; wsAttachLog
-// outside the host gate so a rejected Host still leaves a record; SecurityHeaders
-// outside the origin gate so a rejected request still carries the headers; the host
-// allowlist BEFORE the origin gate, since rebinding makes Origin and Host agree.
+// Gzip -> wsAttachLog -> SecurityHeaders -> host allowlist -> canonicalPathGuard ->
+// crossOrigin -> mux. The order is the contract: Logging outermost sees every final
+// status; Recoverer inside it records the 500, and Gzip inside Recoverer still answers
+// it; wsAttachLog outside the host gate logs a rejected Host; SecurityHeaders outside
+// the origin gate decorates a refusal; the host allowlist before the origin gate, since
+// rebinding makes Origin and Host agree; canonicalPathGuard before it, so the loopback
+// exemption only sees a path the mux routes as written.
 func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
 	return httpserver.Chain(mux,
 		httpserver.Logging(
@@ -1547,14 +1549,41 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 			httpserver.WithPermissionsPolicy("camera=(), microphone=(), geolocation=()"),
 		),
 		hostPolicy.Middleware(),
-		crossOrigin,
 		canonicalPathGuard,
+		crossOrigin(hostPolicy),
 	)
 }
 
-// crossOrigin refuses an unsafe cross-site write with the cross_origin_refused
-// envelope, where the standard library's guard answers plain text.
-func crossOrigin(next http.Handler) http.Handler { return httpserver.CrossOrigin(next, errorResponder) }
+// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
+// does not prove it came from the page's own origin: EveryWrite, since the credential
+// here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
+// except to localhost, so a browser write there passes only by its own Origin on a Host
+// hosts lists.
+// A loopbackExempt request skips the check: LoopbackOnly refuses any request carrying
+// Origin or Sec-Fetch-Site, and a browser sends Origin on every write.
+func crossOrigin(hosts *httpserver.HostPolicy) httpserver.Middleware {
+	return func(next http.Handler) http.Handler {
+		checked := httpserver.CrossOrigin(next, errorResponder, httpserver.CrossOriginConfig{EveryWrite: true, Hosts: hosts})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if loopbackExempt(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			checked.ServeHTTP(w, r)
+		})
+	}
+}
+
+// loopbackExempt reports whether r skips crossOrigin's check: its escaped path holds no
+// percent-escape, is canonical and names one of loopbackRoutes.
+func loopbackExempt(r *http.Request) bool {
+	p := r.URL.EscapedPath()
+	if _, canonical := httpserver.CanonicalRequestPath(p); !canonical || strings.Contains(p, "%") {
+		return false
+	}
+	_, ok := loopbackSurface(p)
+	return ok
+}
 
 // wsAttachMsg is the message of the /ws attach record wsAttachLog emits. A const so
 // a test can pin the exact wording without a second copy of the literal (goconst).
