@@ -4,8 +4,8 @@ github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufw
 github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/cplieger/go/envx/v3 v3.0.0-dev.11 h1:DleWqkkyVIsMSqlMTS5XIZ1KapOFXX+SWBW/jgoAXjM=
 github.com/cplieger/go/envx/v3 v3.0.0-dev.11/go.mod h1:XDEV8KNytOhSym9PlODK4mlSlzb0gTOQj3t1CtAKCHU=
-github.com/cplieger/go/errcode v1.0.0-dev.4 h1:jVnRQNBCfokIFNt8tQpWKdJ60vzw3+r6bR49mTEd3ZE=
-github.com/cplieger/go/errcode v1.0.0-dev.4/go.mod h1:kyOTv+X5E9WRY3yS184oHZSnwU0g2m83IScx8a1mqMw=
+github.com/cplieger/go/errcode v1.0.0-dev.5 h1:Q3UpQEozF9vr/xZg3PLPctx63H7/zA8WNk7KYOROTsQ=
+github.com/cplieger/go/errcode v1.0.0-dev.5/go.mod h1:kyOTv+X5E9WRY3yS184oHZSnwU0g2m83IScx8a1mqMw=
 github.com/cplieger/go/filesafe v1.3.0-dev.3 h1:f9FlaM+haJGPsuY/9AkonNx7TibmtazUk1yKtOg4NQo=
 github.com/cplieger/go/filesafe v1.3.0-dev.3/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health/v2 v2.1.0-dev.5 h1:7AmdCUVCzEBJE9WHSoNElOzlqzV8iD+cyj94shEmukE=
@@ -38,8 +38,8 @@ github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocv
 github.com/cplieger/go/urlform v1.3.0-dev.2/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.59 h1:3T/iFTjTtF58Y8HyzYXSwHOCV7PvQNSKvPM3XCR+Kl4=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.59/go.mod h1:VPQjrvz1lVESX4Dcn9GdLTUfaG+eRZZaxVCjcw8i6oY=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.32 h1:iw/z7mSjCqnzX7gc4CU0HmHioG7WQe3qBn15MEughnk=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.32/go.mod h1:tQF5IYtFVaf5Hp/rvGiS3bUJ8q7dEpxB++G8wCh2+S8=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.35 h1:pevuhekN5ANBM0XDCcMOlL4paSlhXBDaBexZ35UKTpE=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.35/go.mod h1:flGi63f9CjLrPQ+1cx5B2Vw1EDa4S6sl4SQQuFIGmts=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/expr-lang/expr v1.18.2 h1:GKxKdrmk6zPdYUPR4jgQgkKSuoKcZRv0RWd9njNFbrc=

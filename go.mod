@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/coder/websocket v1.8.16
 	github.com/cplieger/go/envx/v3 v3.0.0-dev.11
-	github.com/cplieger/go/errcode v1.0.0-dev.4
+	github.com/cplieger/go/errcode v1.0.0-dev.5
 	github.com/cplieger/go/filesafe v1.3.0-dev.3
 	github.com/cplieger/go/health/v2 v2.1.0-dev.5
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.14
@@ -15,7 +15,7 @@ require (
 	github.com/cplieger/go/slogx v1.2.0-dev.4
 	github.com/cplieger/go/textsafe v1.2.0-dev.2
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.59
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.32
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.35
 	golang.org/x/sys v0.51.0
 )
 
