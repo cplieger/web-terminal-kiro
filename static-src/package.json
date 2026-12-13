@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@cplieger/web-terminal-engine": "6.6.0-dev.50",
-    "@cplieger/web-terminal-ui": "9.1.0-dev.13"
+    "@cplieger/web-terminal-ui": "9.1.0-dev.16"
   },
   "overrides": {
     "qs": "^6.17.2",
