@@ -11,7 +11,6 @@ import (
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -27,10 +26,11 @@ func envelopeCode(rec *httptest.ResponseRecorder) errcode.Code {
 
 // TestCrossOriginChecksEveryWrite pins the write gate through the real chain. A
 // browser sends no Sec-Fetch-Site over plain HTTP to a LAN address, so such a write
-// passes only when its Origin is its own origin on a Host ALLOWED_HOSTS lists; an
-// unset list refuses it, and Sec-Fetch-Site: same-origin passes with no list. Each
-// pass is asserted beside the refusals, since a layer that refused everything would
-// satisfy them alone.
+// passes only when its Origin is its own origin on a Host ALLOWED_HOSTS lists. An
+// unset list refuses every non-loopback Host at the host gate, Sec-Fetch-Site:
+// same-origin writes included, and Sec-Fetch-Site: same-origin passes on a loopback
+// Host the list leaves out. Each pass is asserted beside the refusals, since a layer
+// that refused everything would satisfy them alone.
 func TestCrossOriginChecksEveryWrite(t *testing.T) {
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com,192.168.1.5")
 	listed := parseAllowedHosts()
@@ -47,13 +47,14 @@ func TestCrossOriginChecksEveryWrite(t *testing.T) {
 	}{
 		{name: "own origin on a listed name", policy: listed, host: "webterm.example.com:9848", origin: "http://webterm.example.com:9848"},
 		{name: "own origin on a listed IP", policy: listed, host: "192.168.1.5:9848", origin: "http://192.168.1.5:9848"},
-		{name: "own origin with ALLOWED_HOSTS unset", policy: unset, host: "192.168.1.5:9848", origin: "http://192.168.1.5:9848", wantCode: "cross_origin_refused"},
+		{name: "own origin with ALLOWED_HOSTS unset", policy: unset, host: "192.168.1.5:9848", origin: "http://192.168.1.5:9848", wantCode: "host_not_allowed"},
 		// The host gate admits a loopback peer naming localhost unlisted, so this
 		// write reaches crossOrigin with a Host the list does not name.
 		{name: "own origin on an unlisted host", policy: listed, host: "localhost:9848", remote: "127.0.0.1:50000", origin: "http://localhost:9848", wantCode: "cross_origin_refused"},
 		{name: "own origin on an unlisted LAN host", policy: listed, host: "192.168.1.9:9848", origin: "http://192.168.1.9:9848", wantCode: "host_not_allowed"},
 		{name: "own origin over https on a plain-HTTP request", policy: listed, host: "webterm.example.com:9848", origin: "https://webterm.example.com:9848", wantCode: "cross_origin_refused"},
-		{name: "same-origin fetch metadata with ALLOWED_HOSTS unset", policy: unset, host: "192.168.1.5:9848", origin: "http://192.168.1.5:9848", site: "same-origin"},
+		{name: "same-origin fetch metadata with ALLOWED_HOSTS unset", policy: unset, host: "192.168.1.5:9848", origin: "http://192.168.1.5:9848", site: "same-origin", wantCode: "host_not_allowed"},
+		{name: "same-origin fetch metadata on an unlisted loopback host", policy: listed, host: "localhost:9848", remote: "127.0.0.1:50000", origin: "http://localhost:9848", site: "same-origin"},
 		{name: "cross-site fetch metadata", policy: listed, host: "webterm.example.com:9848", origin: "https://attacker.example.net", site: "cross-site", wantCode: "cross_origin_refused"},
 		{name: "cross-site origin without fetch metadata", policy: listed, host: "webterm.example.com:9848", origin: "http://attacker.example.net", wantCode: "cross_origin_refused"},
 		{name: "no origin and no fetch metadata", policy: listed, host: "webterm.example.com:9848", wantCode: "cross_origin_refused"},
@@ -96,38 +97,6 @@ func TestCrossOriginChecksEveryWrite(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestWarnIfNoAllowedHosts pins the startup warning for an unset ALLOWED_HOSTS: it
-// names DNS rebinding and says plain-HTTP writes will be refused, and it is silent
-// once the list is set. Serial: it replaces the process-global logger.
-func TestWarnIfNoAllowedHosts(t *testing.T) {
-	t.Run("listed", func(t *testing.T) {
-		t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
-		policy := parseAllowedHosts()
-		records := capture.Default(t)
-		warnIfNoAllowedHosts(policy)
-		if records.Len() != 0 {
-			t.Errorf("warnIfNoAllowedHosts warned with ALLOWED_HOSTS set: %q", records.Messages())
-		}
-	})
-	t.Run("unset", func(t *testing.T) {
-		t.Setenv("ALLOWED_HOSTS", "")
-		policy := parseAllowedHosts()
-		records := capture.Default(t)
-		warnIfNoAllowedHosts(policy)
-		if records.Len() != 1 {
-			t.Fatalf("log = %q, want one warning", records.Messages())
-		}
-		for _, want := range []string{"ALLOWED_HOSTS", "DNS rebinding open", "plain HTTP", "refused"} {
-			if !records.Contains(want) {
-				t.Errorf("warning = %q, want it to say %q", records.Messages(), want)
-			}
-		}
-		if !records.AttrContains("ALLOWED_HOSTS", "hint", "HTTPS and localhost need no list") {
-			t.Errorf("warning hint does not say HTTPS and localhost need no list")
-		}
-	})
 }
 
 // loopbackChain is the production chain over routes with the tools API and a

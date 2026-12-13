@@ -728,27 +728,38 @@ func TestHostAllowlist_loopbackCarveOut(t *testing.T) {
 	}
 }
 
-// TestHostAllowlist_blankConfigurationStaysPermissive drives a configured but
-// blank ALLOWED_HOSTS (only commas and whitespace) through the real
-// parseAllowedHosts into the middleware: blank entries never engage the gate
-// (httpserver.ParseHostList leaves the policy INACTIVE), so the documented
-// permissive state must hold. Accidentally treating a blank entry as
-// non-blank would turn a blank configuration into a deny-all outage.
-func TestHostAllowlist_blankConfigurationStaysPermissive(t *testing.T) {
+// TestHostAllowlist_blankConfigurationAnswersOnlyLoopback drives a configured but
+// blank ALLOWED_HOSTS (only commas and whitespace) through the real parseAllowedHosts
+// into the chain. httpserver's "Upgrading to v3.0.0-dev.27": a list ParseHostList
+// returns checks whatever its entries, so a blank one admits only what its options
+// admit, here the loopback exemption, and refuses every other Host, reads included.
+func TestHostAllowlist_blankConfigurationAnswersOnlyLoopback(t *testing.T) {
+	capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "  ,  , ")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/probe", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	h := buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts())
 
-	rec := httptest.NewRecorder()
-	buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts()).ServeHTTP(
-		rec,
-		httptest.NewRequest(http.MethodGet, "http://anything.example:9848/probe", http.NoBody),
-	)
-
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("blank ALLOWED_HOSTS: GET /probe status = %d, want %d", rec.Code, http.StatusNoContent)
+	for _, c := range []struct {
+		name, host, remote string
+		want               int
+	}{
+		{"a LAN read", "192.168.1.5:9848", "192.168.1.50:44444", http.StatusForbidden},
+		{"a name read", "webterm.example.com:9848", "192.168.1.50:44444", http.StatusForbidden},
+		{"a remote peer naming localhost", "localhost:9848", "192.168.1.50:44444", http.StatusForbidden},
+		{"a loopback read", "localhost:9848", "127.0.0.1:54321", http.StatusNoContent},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "http://"+c.host+"/probe", http.NoBody)
+			req.RemoteAddr = c.remote
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Errorf("blank ALLOWED_HOSTS: GET /probe on Host %s from %s = %d, want %d", c.host, c.remote, rec.Code, c.want)
+			}
+		})
 	}
 }
 
@@ -895,17 +906,14 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 	})
 }
 
-// TestParseAllowedHosts unit-tests the ALLOWED_HOSTS parser directly,
-// covering the branches TestHostAllowlist's middleware-level driving cannot
-// reach: an unset/empty var must yield an INACTIVE policy (the permissive
-// backward-compatible default main keys its rebinding warning on), and a
-// URL-shaped entry (scheme/path/CIDR pasted where a bare hostname belongs)
-// must emit exactly one named Warn while being DROPPED per ParseHostList's
-// drop-and-report contract — the entry canonicalizes to a value no
-// browser-sent Host ever matches, so retaining it (the behaviour before httpserver)
-// only created an unmatchable key an attacker-chosen Host like "http:9848"
-// could in principle collide with. The valid subset must keep working.
-// Serial: capture.Default mutates the process-global default logger.
+// TestParseAllowedHosts unit-tests the ALLOWED_HOSTS parser directly. An unset or
+// empty var answers only loopback (httpserver's "Upgrading to v3.0.0-dev.27") and
+// warns that every host other than localhost is refused until it is listed. A
+// URL-shaped entry (scheme/path/CIDR pasted where a bare hostname belongs) is warned
+// once, by its position, and DROPPED per ParseHostList's drop-and-report contract,
+// so no unmatchable key an attacker-chosen Host like "http:9848" could collide with
+// is left behind, and the valid subset keeps working. Serial: capture.Default
+// mutates the process-global default logger.
 func TestParseAllowedHosts(t *testing.T) {
 	allows := func(t *testing.T, policy *httpserver.HostPolicy, host, remoteAddr string) bool {
 		t.Helper()
@@ -916,14 +924,23 @@ func TestParseAllowedHosts(t *testing.T) {
 		return policy.Allows(req)
 	}
 
-	t.Run("unset env yields an inactive policy (any Host accepted)", func(t *testing.T) {
+	t.Run("unset env answers only loopback and says so", func(t *testing.T) {
+		records := capture.Default(t)
 		t.Setenv("ALLOWED_HOSTS", "")
 		policy := parseAllowedHosts()
-		if policy.Active() {
-			t.Error("parseAllowedHosts() is active for an unset/empty ALLOWED_HOSTS; want the permissive backward-compatible default")
+		if allows(t, policy, "anything.example:9848", "192.168.1.50:44444") {
+			t.Error("unset ALLOWED_HOSTS admitted a non-loopback Host; it must answer only loopback")
 		}
-		if !allows(t, policy, "anything.example:9848", "") {
-			t.Error("inactive policy rejected a request; unset ALLOWED_HOSTS must accept every Host")
+		if !allows(t, policy, "localhost:9848", "127.0.0.1:54321") {
+			t.Error("unset ALLOWED_HOSTS refused the loopback healthcheck shape")
+		}
+		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS is unset or blank"); got != 1 {
+			t.Fatalf("log = %q, want exactly one unset-or-blank Warn (got %d)", records.Messages(), got)
+		}
+		for _, want := range []string{"every host other than localhost", "refused until it is listed"} {
+			if !records.Contains(want) {
+				t.Errorf("warning = %q, want it to say %q", records.Messages(), want)
+			}
 		}
 	})
 
@@ -935,14 +952,14 @@ func TestParseAllowedHosts(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, "dropping malformed"); got != 1 {
 			t.Errorf("log = %q, want exactly one dropping-malformed Warn (got %d); a pasted URL silently 403-ing every request with no hint is the misconfiguration this Warn exists for", records.Messages(), got)
 		}
-		if !policy.Active() {
-			t.Fatal("policy is inactive despite a non-blank configuration; the gate must engage")
-		}
 		if got := policy.Size(); got != 1 {
 			t.Fatalf("policy size = %d, want 1 (the malformed entry is dropped, the valid one kept)", got)
 		}
 		if !allows(t, policy, "localhost:9848", "192.168.1.50:44444") {
 			t.Error("valid entry localhost missing from the allowlist")
+		}
+		if got, ok := records.AttrValue("dropping malformed", "positions"); !ok || got != "[1]" {
+			t.Errorf("dropping-malformed Warn positions = %q (present=%v), want [1], the entry's one-based position", got, ok)
 		}
 		// The parser before httpserver RETAINED the malformed entry as the
 		// unmatchable key "http"; the drop-and-report contract removes it, so
@@ -957,11 +974,11 @@ func TestParseAllowedHosts(t *testing.T) {
 // TestParseAllowedHosts's other cases never reach: a var whose entries are a
 // lone ":9848" (a pasted LISTEN_ADDR value) and a URL-shaped credential paste
 // canonicalizes to an empty host set no browser-sent Host can ever match, so
-// the parser must Warn twice — the dropped-entry count, then the resulting
-// deny-all state — and yield an ACTIVE EMPTY policy: every non-loopback
+// the parser must Warn twice — the dropped-entry positions, then the resulting
+// deny-all state — and yield an EMPTY policy: every non-loopback
 // request is rejected (fail closed, never silently unprotected) while the
 // loopback carve-out keeps the container's own healthcheck working. The
-// warnings carry only the count: a rejected raw entry could hold a credential
+// warnings carry only the positions: a rejected raw entry could hold a credential
 // (the secret-looking case below) and must never reach the log (CWE-532).
 // Serial: capture.Default mutates the process-global default logger.
 func TestParseAllowedHosts_allInvalidFailsClosed(t *testing.T) {
@@ -977,26 +994,11 @@ func TestParseAllowedHosts_allInvalidFailsClosed(t *testing.T) {
 	if got := records.CountLevel(slog.LevelWarn, "no usable entries"); got != 1 {
 		t.Errorf("log = %q, want exactly one no-usable-entries deny-all Warn (got %d)", records.Messages(), got)
 	}
-	invalidCount := int64(-1)
-	for _, r := range records.Records() {
-		if r.Level != slog.LevelWarn || !strings.Contains(r.Message, "dropping malformed") {
-			continue
-		}
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "invalid_count" {
-				invalidCount = a.Value.Int64()
-			}
-			return true
-		})
-	}
-	if invalidCount != 2 {
-		t.Errorf("warn attr invalid_count = %d, want 2 (both malformed entries counted)", invalidCount)
+	if got, ok := records.AttrValue("dropping malformed", "positions"); !ok || got != "[1 2]" {
+		t.Errorf("warn attr positions = %q (present=%v), want [1 2] (both malformed entries, one-based)", got, ok)
 	}
 	if logContains(records, secretEntry) {
 		t.Errorf("log carries rejected raw entry containing %q; malformed ALLOWED_HOSTS values may hold credentials and must never be logged", secretEntry)
-	}
-	if !policy.Active() {
-		t.Fatal("policy is inactive despite a non-blank configuration; an all-invalid list must fail closed, not fall open")
 	}
 	if got := policy.Size(); got != 0 {
 		t.Fatalf("policy size = %d, want 0 (every entry dropped)", got)

@@ -12,8 +12,8 @@ services:
       # GitHub's limit on tool version checks. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
-      # Every name or IP you open in a browser. Over plain HTTP, a tab opens
-      # only at an address listed here; HTTPS and localhost need nothing.
+      # Every name or IP you open in a browser, localhost included. The server
+      # refuses every host left out of this list.
       - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
@@ -30,15 +29,13 @@ func trustedContains(prefixes []netip.Prefix, ip string) bool {
 }
 
 // TestParseTrustedProxies pins the TRUSTED_PROXIES parsing that feeds
-// httpserver.WithClientIP via httpserver.ParseCIDRs. Four contracts: unset/blank
-// yields nil (ClientIP ignores X-Forwarded-For and logs the spoof-proof
-// socket peer); a valid CIDR + bare-IP mix parses into containment-correct
-// nets; a malformed entry is warned count-only and skipped while the valid
-// subset is kept; a SEMANTICALLY impossible entry (a default route, which
-// makes client_ip either the proxy itself or a value the caller forged) is
-// warned about by prefix class while still being kept -- startup never
-// aborts and never falls open. The warning cases mutate the process-global
-// default logger, so the subtests run serially (no t.Parallel).
+// httpserver.WithClientIP via httpserver.ParseCIDRs. Contracts, from httpserver's
+// "Upgrading to v3.0.0-dev.27": unset/blank yields nil (ClientIP ignores
+// X-Forwarded-For and logs the spoof-proof socket peer), each entry names one
+// address, and an entry naming more than one address is refused by its index. A
+// refused entry fails closed: no proxy is trusted, the warning names the one-based
+// positions and never the text, and startup goes on. The warning cases mutate the
+// process-global default logger, so the subtests run serially (no t.Parallel).
 func TestParseTrustedProxies(t *testing.T) {
 	t.Run("unset/empty yields nil (socket-peer default)", func(t *testing.T) {
 		t.Setenv("TRUSTED_PROXIES", "")
@@ -54,21 +51,20 @@ func TestParseTrustedProxies(t *testing.T) {
 		}
 	})
 
-	t.Run("valid CIDR and bare-IP mix parsed", func(t *testing.T) {
-		t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.5 , ::1")
+	t.Run("one-address entries parsed", func(t *testing.T) {
+		t.Setenv("TRUSTED_PROXIES", "192.0.2.10/32, 192.168.1.5 , ::1")
 		nets := parseTrustedProxies()
 		if len(nets) != 3 {
 			t.Fatalf("parseTrustedProxies len = %d, want 3 (%v)", len(nets), nets)
 		}
-		// The CIDR contains its range; the bare IP became a single-host net.
 		for _, c := range []struct {
 			ip   string
 			want bool
 		}{
-			{"10.255.0.1", true},   // inside 10.0.0.0/8
+			{"192.0.2.10", true},   // the /32 entry
+			{"192.0.2.11", false},  // a /32 trusts its one address only
 			{"192.168.1.5", true},  // the bare host itself
 			{"192.168.1.6", false}, // a neighbor of the bare host is NOT trusted
-			{"172.16.0.1", false},  // outside every entry
 			{"::1", true},          // the bare IPv6 host itself
 		} {
 			if got := trustedContains(nets, c.ip); got != c.want {
@@ -77,155 +73,44 @@ func TestParseTrustedProxies(t *testing.T) {
 		}
 	})
 
-	t.Run("malformed entries are warned count-only and skipped, valid subset kept", func(t *testing.T) {
-		records := capture.Default(t)
-
-		// The secret-looking malformed entry models the credential-disclosure
-		// risk: a compose interpolation mistake can place a token in the var,
-		// and the warning must never copy the rejected raw value into the
-		// aggregated log stream (CWE-532).
-		const secretEntry = "hunter2-sekret-token"
-		t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, not-an-ip, "+secretEntry)
-		nets := parseTrustedProxies()
-
-		// Startup is not aborted; only the one valid CIDR is kept.
-		if len(nets) != 1 {
-			t.Fatalf("parseTrustedProxies len = %d, want 1 (only the valid CIDR kept)", len(nets))
-		}
-		if !trustedContains(nets, "10.1.2.3") {
-			t.Error("kept net does not contain 10.1.2.3; want the 10.0.0.0/8 entry retained")
-		}
-		// The Warn was emitted at LevelWarn carrying only the malformed-entry
-		// COUNT (a structured level+attr assertion, not a rendered-logfmt
-		// substring match); the raw values stay out of the log entirely.
-		sawWarn := false
-		invalidCount := int64(-1)
-		for _, r := range records.Records() {
-			if r.Level != slog.LevelWarn || !strings.Contains(r.Message, "ignoring malformed") {
-				continue
-			}
-			sawWarn = true
-			r.Attrs(func(a slog.Attr) bool {
-				if a.Key == "invalid_count" {
-					invalidCount = a.Value.Int64()
-				}
-				return true
-			})
-		}
-		if !sawWarn {
-			t.Fatalf("log = %q; want the Warn about malformed entries", records.Messages())
-		}
-		if invalidCount != 2 {
-			t.Errorf("warn attr invalid_count = %d, want 2 (both malformed entries counted)", invalidCount)
-		}
-		for _, raw := range []string{secretEntry, "not-an-ip"} {
-			if logContains(records, raw) {
-				t.Errorf("log carries rejected raw entry %q; malformed values may hold credentials and must never be logged", raw)
-			}
-		}
-		// The needles above only catch the two values this test knows. The schema
-		// catches a rejected entry that reaches the log truncated, transformed, or
-		// under a new key -- and, because it pins the VALUES too, one appended to
-		// the fixed hint or substituted for the count, which is the shape a library
-		// bump or a well-meant "log a sample" edit would take.
-		assertAttrSchema(t, records, slog.LevelWarn, "ignoring malformed", map[string]attrCheck{
-			"invalid_count": wantInt(2),
-			"hint":          wantString(malformedProxyHint),
-		})
-	})
-
-	// A default route is syntactically perfect and semantically impossible:
-	// it makes every X-Forwarded-For hop it covers "our own hop"
-	// (ClientIP exhausts the walk and falls back to logging the PROXY),
-	// while 0.0.0.0/0 never skips an IPv6 entry, which is returned
-	// as the client -- an unauthenticated caller picks the client_ip
-	// recorded for its own request. The warning is the only signal an
-	// operator gets. Lenient by design: this asserts the warning and the
-	// unchanged behavior together.
-	t.Run("a default route is warned about by prefix length, entries kept", func(t *testing.T) {
-		records := capture.Default(t)
-		// The sibling is a plausible real proxy address: the warning names
-		// the default-route CLASS in fixed wording and must never ENUMERATE
-		// the operator's own entries (any of which can be a
-		// compose-interpolated credential, CWE-532).
-		const sibling = "198.51.100.7"
-		// TWO default routes, one per family: the parser warns ONCE per boot
-		// (main.go breaks out of the loop), so this fixture makes that
-		// `break` load-bearing.
-		t.Setenv("TRUSTED_PROXIES", "0.0.0.0/0,::/0,"+sibling)
-		nets := parseTrustedProxies()
-
-		if len(nets) != 3 {
-			t.Fatalf("parseTrustedProxies len = %d, want 3 (the warning must not reject the set)", len(nets))
-		}
-		warns := 0
-		for _, r := range records.Records() {
-			if r.Level == slog.LevelWarn && strings.Contains(r.Message, "default route") {
-				warns++
-				// ::/0 covers IPv4, so only 0.0.0.0/0 lets a forged family choose client_ip.
-				if !strings.Contains(r.Message, "under 0.0.0.0/0") || !strings.Contains(r.Message, "forged IPv6") {
-					t.Errorf("default-route Warn = %q, want it to name the IPv6 forgery under 0.0.0.0/0", r.Message)
-				}
-				if strings.Contains(r.Message, "other address family") {
-					t.Errorf("default-route Warn = %q, must not claim the other address family can choose client_ip", r.Message)
-				}
-			}
-		}
-		if warns != 1 {
-			t.Errorf("log = %q, want exactly 1 default-route Warn (got %d; one per boot, not one per entry)", records.Messages(), warns)
-		}
-		if logContains(records, sibling) {
-			t.Error("log enumerates the configured TRUSTED_PROXIES entries; this var can hold a compose-interpolated credential, so the warning must name the var and the prefix class only")
-		}
-		// The needle above only catches the one value this test knows; the schema
-		// catches an entry echoed under ANY key, of ANY length, and (because the
-		// hint is pinned to its exact fixed wording) appended to the one attr this
-		// record is allowed to carry -- the same reach gap the malformed-entry
-		// subtest closes above.
-		assertAttrSchema(t, records, slog.LevelWarn, "default route", map[string]attrCheck{
-			"hint": wantString(defaultRouteHint),
-		})
-	})
-
-	t.Run("narrower entries emit no default-route warning", func(t *testing.T) {
-		records := capture.Default(t)
-		t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,192.0.2.10,::/128")
-		if got := len(parseTrustedProxies()); got != 3 {
-			t.Fatalf("parseTrustedProxies len = %d, want 3", got)
-		}
-		for _, r := range records.Records() {
-			if r.Level == slog.LevelWarn && strings.Contains(r.Message, "default route") {
-				t.Errorf("log = %q, want no default-route Warn for a correctly narrow proxy set", records.Messages())
-			}
-		}
-	})
-}
-
-// TestDefaultRouteClientIP pins the two facts the default-route warning states,
-// through the real parser and resolver for an IPv4 peer: ::/0 covers IPv4 through
-// the mapped form, so client_ip stays the peer, while 0.0.0.0/0 never covers an
-// IPv6 entry, so a forged one becomes the client. Serial: the parser's Warn goes
-// to the swapped default logger.
-func TestDefaultRouteClientIP(t *testing.T) {
-	const peerIP = "192.0.2.1" // httptest.NewRequest default RemoteAddr host
-	cases := []struct {
-		name, proxies, xff, want string
+	// The secret-looking entry models the credential-disclosure risk: a compose
+	// interpolation mistake can place a token in the var, and the warning must
+	// never copy a refused raw value into the aggregated log stream (CWE-532).
+	const secretEntry = "hunter2-sekret-token"
+	for name, tc := range map[string]struct {
+		value     string
+		positions []int
+		hidden    []string
 	}{
-		{name: "IPv6 default route with an IPv4 X-Forwarded-For logs the peer", proxies: "::/0", xff: "203.0.113.7", want: peerIP},
-		{name: "IPv4 default route with an IPv6 X-Forwarded-For logs the forged entry", proxies: "0.0.0.0/0", xff: "2001:db8::7", want: "2001:db8::7"},
-		{name: "IPv4 default route with an IPv4 X-Forwarded-For logs the peer", proxies: "0.0.0.0/0", xff: "203.0.113.7", want: peerIP},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			capture.Default(t)
-			t.Setenv("TRUSTED_PROXIES", tc.proxies)
-			trusted := parseTrustedProxies()
-
-			req := httptest.NewRequest(http.MethodGet, "/probe", http.NoBody)
-			req.Header.Set("X-Forwarded-For", tc.xff)
-			if got := httpserver.ClientIP(req, trusted...); got != tc.want {
-				t.Errorf("ClientIP with TRUSTED_PROXIES=%s and X-Forwarded-For %s = %q, want %q", tc.proxies, tc.xff, got, tc.want)
+		"a range is refused by its position and no proxy is trusted": {
+			value: "192.0.2.10, 198.51.100.0/24", positions: []int{2}, hidden: []string{"198.51.100.0/24"},
+		},
+		"a default route is refused by its position and no proxy is trusted": {
+			value: "::/0, 192.0.2.10", positions: []int{1}, hidden: []string{"::/0"},
+		},
+		"malformed entries are refused by position and no proxy is trusted": {
+			value: "192.0.2.10, not-an-ip, " + secretEntry, positions: []int{2, 3}, hidden: []string{"not-an-ip", secretEntry},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			records := capture.Default(t)
+			t.Setenv("TRUSTED_PROXIES", tc.value)
+			if nets := parseTrustedProxies(); nets != nil {
+				t.Errorf("parseTrustedProxies = %v, want nil: while an entry is refused no proxy is trusted", nets)
 			}
+			for _, raw := range tc.hidden {
+				if logContains(records, raw) {
+					t.Errorf("log carries refused raw entry %q; refused values may hold credentials and must never be logged", raw)
+				}
+			}
+			// The needles above only catch the values this test knows. The schema
+			// catches a refused entry that reaches the log truncated, transformed, or
+			// under a new key, and, because it pins the VALUES too, one appended to
+			// the fixed hint or substituted for the positions.
+			assertAttrSchema(t, records, slog.LevelWarn, "TRUSTED_PROXIES has refused entries", map[string]attrCheck{
+				"positions": wantInts(tc.positions),
+				"hint":      wantString(refusedProxyHint),
+			})
 		})
 	}
 }
@@ -265,15 +150,12 @@ func logContains(records *capture.Recorder, s string) bool {
 	return false
 }
 
-// The two TRUSTED_PROXIES warning hints, duplicated verbatim from
-// parseTrustedProxies (main.go). Duplicating the prose is the point: the
-// entries can be compose-interpolated credentials (CWE-532), so the hint
-// must stay a FIXED string that cannot grow an input-derived tail. A
-// deliberate rewording updates both sides.
-const (
-	malformedProxyHint = "each entry must be a CIDR (e.g. 192.0.2.0/28) or a bare IP (e.g. 192.0.2.5)"
-	defaultRouteHint   = "list only the reverse proxy's own address(es), e.g. 192.0.2.0/28 or 192.0.2.100; leave TRUSTED_PROXIES unset to log the unspoofable socket peer"
-)
+// refusedProxyHint is the TRUSTED_PROXIES warning hint, duplicated verbatim from
+// parseTrustedProxies (main.go). Duplicating the prose is the point: the entries
+// can be compose-interpolated credentials (CWE-532), so the hint must stay a FIXED
+// string that cannot grow an input-derived tail. A deliberate rewording updates
+// both sides.
+const refusedProxyHint = "give each proxy as one address, a bare IP such as 192.0.2.10 or a /32 or /128 CIDR; a range such as 10.0.0.0/8 is refused"
 
 // attrCheck validates one attribute's value. A schema pairs every attr key that
 // may describe a record with the check its value must pass, so the assertion
@@ -292,6 +174,14 @@ func wantString(want string) attrCheck {
 // attribute -- the shape a "log a sample of what we rejected" edit produces.
 func wantInt(want int) attrCheck {
 	return func(v slog.Value) bool { return v.Kind() == slog.KindInt64 && v.Int64() == int64(want) }
+}
+
+// wantInts requires an attr to hold exactly the int slice want, in order.
+func wantInts(want []int) attrCheck {
+	return func(v slog.Value) bool {
+		got, ok := v.Any().([]int)
+		return ok && slices.Equal(got, want)
+	}
 }
 
 // assertAttrSchema pins the EXACT attribute set of the records at level
