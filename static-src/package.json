@@ -41,7 +41,7 @@
     "@cplieger/web-terminal-ui": "9.1.0-dev.13"
   },
   "overrides": {
-    "qs": "^6.15.2",
+    "qs": "^6.17.2",
     "playwright-core": "$playwright",
     "minimatch": "^11.0.10"
   }
