@@ -1517,8 +1517,7 @@ func crossOrigin(hosts *httpserver.HostPolicy) httpserver.Middleware {
 // loopbackExempt reports whether r skips crossOrigin's check: its escaped path holds no
 // percent-escape and names one of loopbackRoutes. Before routing, an escaped alias
 // such as /api/%74ools reads differently from the route the mux picks, so any escape
-// loses the exemption. A dot or empty segment never reaches it: buildHandler mounts
-// CanonicalPaths above crossOrigin.
+// loses the exemption.
 func loopbackExempt(r *http.Request) bool {
 	p := r.URL.EscapedPath()
 	if strings.Contains(p, "%") {

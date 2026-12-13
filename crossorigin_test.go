@@ -189,7 +189,7 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 		"//api/kiro-cli/rescan",
 		"/api/kiro-cli/./rescan",
 	} {
-		t.Run(target, func(t *testing.T) {
+		t.Run(strings.ReplaceAll(target, "/", "_"), func(t *testing.T) {
 			if rec := post(target); rec.Code != http.StatusBadRequest || envelopeCode(rec) != "non_canonical_path" {
 				t.Errorf("POST %s = %d %s, want 400 non_canonical_path", target, rec.Code, rec.Body.String())
 			}
@@ -201,7 +201,7 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 		toolsPath + "/x%2F..%2F..%2Ftools",
 		"/api/kiro-cli/%72escan",
 	} {
-		t.Run(target, func(t *testing.T) {
+		t.Run(strings.ReplaceAll(target, "/", "_"), func(t *testing.T) {
 			if loopbackExempt(loopbackRequest(http.MethodPost, target, "")) {
 				t.Errorf("loopbackExempt(POST %s) = true, want no exemption for an escaped spelling", target)
 			}

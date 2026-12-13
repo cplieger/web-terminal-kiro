@@ -958,6 +958,9 @@ func TestAllowedHosts(t *testing.T) {
 		if got, ok := records.AttrValue("ALLOWED_HOSTS", "positions"); !ok || got != "[3]" {
 			t.Errorf("Warn positions = %q (present=%v), want [3]", got, ok)
 		}
+		if got, ok := records.AttrValue("ALLOWED_HOSTS", "kept"); !ok || got != "2" {
+			t.Errorf("Warn kept = %q (present=%v), want 2", got, ok)
+		}
 		if logContains(records, secret) || logContains(records, "shell.example.net") {
 			t.Errorf("log %q carries the refused entry's text; only its position may be logged", records.Messages())
 		}
@@ -982,6 +985,9 @@ func TestAllowedHosts(t *testing.T) {
 		}
 		if got, ok := records.AttrValue("ALLOWED_HOSTS", "positions"); !ok || got != "[1 2]" {
 			t.Errorf("Warn positions = %q (present=%v), want [1 2]", got, ok)
+		}
+		if got, ok := records.AttrValue("ALLOWED_HOSTS", "kept"); !ok || got != "0" {
+			t.Errorf("Warn kept = %q (present=%v), want 0", got, ok)
 		}
 		if logContains(records, "192.0.2.0/24") {
 			t.Errorf("log %q carries a refused entry's text", records.Messages())
