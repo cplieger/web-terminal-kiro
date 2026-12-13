@@ -33,9 +33,9 @@ func envelopeCode(rec *httptest.ResponseRecorder) errcode.Code {
 // that refused everything would satisfy them alone.
 func TestCrossOriginChecksEveryWrite(t *testing.T) {
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com,192.168.1.5")
-	listed := parseAllowedHosts()
+	listed := allowedHosts()
 	t.Setenv("ALLOWED_HOSTS", "")
-	unset := parseAllowedHosts()
+	unset := allowedHosts()
 	for _, tc := range []struct {
 		name     string
 		policy   *httpserver.HostPolicy
@@ -169,33 +169,44 @@ func TestLoopbackRoutesAreTheLoopbackGate(t *testing.T) {
 
 // TestLoopbackExemptionNeedsTheCanonicalPath pins that only the escaped canonical
 // spelling of a loopback route skips crossOrigin. Through the chain, an empty or dot
-// segment is refused by canonicalPathGuard, which runs first, and a percent-encoded
-// letter, which decodes to the canonical path, gets the origin check and is refused
-// for a curl that sends no fetch header.
+// segment, written or percent-encoded, is refused by CanonicalPaths, which runs
+// first; a percent-escape that CanonicalPaths passes (an escaped letter, an encoded
+// slash) loses the exemption, so a curl that sends no fetch header is refused.
 func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	_, h, rescans := loopbackChain(t)
-	for _, tc := range []struct {
-		target string
-		want   errcode.Code
-	}{
-		{"//api/tools", "non_canonical_path"},
-		{"/api/./tools", "non_canonical_path"},
-		{"/api/%74ools", "cross_origin_refused"},
-		{toolsPath + "//gopls", "non_canonical_path"},
-		{toolsPath + "/./gopls", "non_canonical_path"},
-		{toolsPath + "/%67opls", "cross_origin_refused"},
-		{"//api/kiro-cli/rescan", "non_canonical_path"},
-		{"/api/kiro-cli/./rescan", "non_canonical_path"},
-		{"/api/kiro-cli/%72escan", "cross_origin_refused"},
+	post := func(target string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, loopbackRequest(http.MethodPost, target, ""))
+		return rec
+	}
+	for _, target := range []string{
+		"//api/tools",
+		"/api/./tools",
+		toolsPath + "//gopls",
+		toolsPath + "/./gopls",
+		toolsPath + "/%2e%2e",
+		toolsPath + "/%2E/gopls",
+		"//api/kiro-cli/rescan",
+		"/api/kiro-cli/./rescan",
 	} {
-		t.Run(tc.target, func(t *testing.T) {
-			if loopbackExempt(loopbackRequest(http.MethodPost, tc.target, "")) {
-				t.Errorf("loopbackExempt(POST %s) = true, want no exemption for a non-canonical spelling", tc.target)
+		t.Run(target, func(t *testing.T) {
+			if rec := post(target); rec.Code != http.StatusBadRequest || envelopeCode(rec) != "non_canonical_path" {
+				t.Errorf("POST %s = %d %s, want 400 non_canonical_path", target, rec.Code, rec.Body.String())
 			}
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, loopbackRequest(http.MethodPost, tc.target, ""))
-			if got := envelopeCode(rec); got != tc.want {
-				t.Errorf("POST %s = %d %s, want %s", tc.target, rec.Code, rec.Body.String(), tc.want)
+		})
+	}
+	for _, target := range []string{
+		"/api/%74ools",
+		toolsPath + "/%67opls",
+		toolsPath + "/x%2F..%2F..%2Ftools",
+		"/api/kiro-cli/%72escan",
+	} {
+		t.Run(target, func(t *testing.T) {
+			if loopbackExempt(loopbackRequest(http.MethodPost, target, "")) {
+				t.Errorf("loopbackExempt(POST %s) = true, want no exemption for an escaped spelling", target)
+			}
+			if rec := post(target); rec.Code != http.StatusForbidden || envelopeCode(rec) != "cross_origin_refused" {
+				t.Errorf("POST %s = %d %s, want 403 cross_origin_refused", target, rec.Code, rec.Body.String())
 			}
 		})
 	}

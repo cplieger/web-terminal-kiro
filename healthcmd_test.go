@@ -44,7 +44,7 @@ func TestHealthCommand_readsTheServedVerdict(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux, _, csp := mustRegisterRoutes(t, newTestDeps(tc.ready))
-			addr := serveOnLoopback(t, buildHandler(mux, nil, csp, parseAllowedHosts()))
+			addr := serveOnLoopback(t, buildHandler(mux, nil, csp, allowedHosts()))
 
 			var out bytes.Buffer
 			if got := healthCommand(&out, addr); got != tc.want {
@@ -69,7 +69,7 @@ func TestHealthCommand_probesTheNamedAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux, _, csp := mustRegisterRoutes(t, newTestDeps(true))
-	srv := httptest.NewUnstartedServer(buildHandler(mux, nil, csp, parseAllowedHosts()))
+	srv := httptest.NewUnstartedServer(buildHandler(mux, nil, csp, allowedHosts()))
 	_ = srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
@@ -126,7 +126,7 @@ func TestListenAddr_default(t *testing.T) {
 func TestHealthProbe_singleAddressBindAdmitted(t *testing.T) {
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 	mux, _, csp := mustRegisterRoutes(t, newTestDeps(true))
-	h := buildHandler(mux, nil, csp, parseAllowedHosts())
+	h := buildHandler(mux, nil, csp, allowedHosts())
 
 	local := &net.TCPAddr{IP: net.ParseIP("192.0.2.5"), Port: 9848}
 	for _, tc := range []struct {

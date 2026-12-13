@@ -587,7 +587,7 @@ func TestHostAllowlist(t *testing.T) {
 	}
 
 	t.Setenv("ALLOWED_HOSTS", "localhost, 192.168.1.5, ::1, Webterm.Example.COM.")
-	h := buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(mux, nil, "default-src 'self'", allowedHosts())
 
 	cases := []struct {
 		name        string
@@ -668,7 +668,7 @@ func TestHostAllowlist_loopbackCarveOut(t *testing.T) {
 	})
 
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com") // deliberately no loopback entry
-	h := buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(mux, nil, "default-src 'self'", allowedHosts())
 
 	do := func(url, remoteAddr string) int {
 		req := httptest.NewRequest(http.MethodGet, url, http.NoBody)
@@ -730,10 +730,10 @@ func TestHostAllowlist_loopbackCarveOut(t *testing.T) {
 }
 
 // TestHostAllowlist_blankConfigurationAnswersOnlyLoopback drives a configured but
-// blank ALLOWED_HOSTS (only commas and whitespace) through the real parseAllowedHosts
-// into the chain. httpserver's "Upgrading to v3.0.0-dev.27": a list ParseHostList
-// returns checks whatever its entries, so a blank one admits only what its options
-// admit, here the loopback exemption, and refuses every other Host, reads included.
+// blank ALLOWED_HOSTS (only commas and whitespace) through the real allowedHosts
+// into the chain. httpserver's ParseHostSetting returns an always-active policy, so
+// an empty list admits only what its options admit, here the loopback exemption,
+// and refuses every other Host, reads included.
 func TestHostAllowlist_blankConfigurationAnswersOnlyLoopback(t *testing.T) {
 	capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "  ,  , ")
@@ -741,7 +741,7 @@ func TestHostAllowlist_blankConfigurationAnswersOnlyLoopback(t *testing.T) {
 	mux.HandleFunc("/probe", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	h := buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(mux, nil, "default-src 'self'", allowedHosts())
 
 	for _, c := range []struct {
 		name, host, remote string
@@ -907,110 +907,92 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 	})
 }
 
-// TestParseAllowedHosts unit-tests the ALLOWED_HOSTS parser directly. An unset or
-// empty var answers only loopback (httpserver's "Upgrading to v3.0.0-dev.27") and
-// warns that every host is refused, except a request this machine sends to itself,
-// until it is listed. A URL-shaped entry (scheme/path/CIDR pasted where a bare
-// hostname belongs) is warned once, by its position, and DROPPED per ParseHostList's
-// drop-and-report contract, so no unmatchable key an attacker-chosen Host like
-// "http:9848" could collide with is left behind, and the valid subset keeps working.
-// Serial: capture.Default mutates the process-global default logger.
-func TestParseAllowedHosts(t *testing.T) {
-	allows := func(t *testing.T, policy *httpserver.HostPolicy, host, remoteAddr string) bool {
+// TestAllowedHosts pins ALLOWED_HOSTS as docs/configuration.md states it and
+// httpserver's ParseHostSetting docs back it: unset answers only loopback, with a
+// warning that says so; a refused entry is dropped and named in one Warn line by
+// its position, counted from 1 with blank entries counted, never by its text,
+// while the server keeps serving the listed hosts; an all-refused list admits only
+// a request this machine sends to itself. Serial: capture.Default mutates the
+// process-global default logger.
+func TestAllowedHosts(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/probe", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	get := func(t *testing.T, policy *httpserver.HostPolicy, host, remoteAddr string) int {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "http://"+host+"/probe", http.NoBody)
-		if remoteAddr != "" {
-			req.RemoteAddr = remoteAddr
-		}
-		return policy.Allows(req)
+		req.RemoteAddr = remoteAddr
+		rec := httptest.NewRecorder()
+		buildHandler(mux, nil, "default-src 'self'", policy).ServeHTTP(rec, req)
+		return rec.Code
 	}
 
-	t.Run("unset env answers only loopback and says so", func(t *testing.T) {
+	t.Run("unset answers only loopback and says so", func(t *testing.T) {
 		records := capture.Default(t)
 		t.Setenv("ALLOWED_HOSTS", "")
-		policy := parseAllowedHosts()
-		if allows(t, policy, "anything.example:9848", "192.168.1.50:44444") {
-			t.Error("unset ALLOWED_HOSTS admitted a non-loopback Host; it must answer only loopback")
+		policy := allowedHosts()
+		if got := get(t, policy, "anything.example:9848", "192.168.1.50:44444"); got != http.StatusForbidden {
+			t.Errorf("unset ALLOWED_HOSTS: remote GET = %d, want 403", got)
 		}
-		if !allows(t, policy, "localhost:9848", "127.0.0.1:54321") {
-			t.Error("unset ALLOWED_HOSTS refused the loopback healthcheck shape")
+		if got := get(t, policy, "localhost:9848", "127.0.0.1:54321"); got != http.StatusNoContent {
+			t.Errorf("unset ALLOWED_HOSTS: loopback GET = %d, want 204", got)
 		}
-		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS is unset or blank"); got != 1 {
-			t.Fatalf("log = %q, want exactly one unset-or-blank Warn (got %d)", records.Messages(), got)
+		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
+			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
 		}
-		for _, want := range []string{"every host is refused", "except a request this machine sends to itself", "until it is listed"} {
-			if !records.Contains(want) {
-				t.Errorf("warning = %q, want it to say %q", records.Messages(), want)
+		if !records.Contains("every host is refused, except a request this machine sends to itself, until it is listed") {
+			t.Errorf("warning = %q, want it to say every host is refused until it is listed", records.Messages())
+		}
+	})
+
+	t.Run("a refused entry is reported by position and the rest keeps serving", func(t *testing.T) {
+		records := capture.Default(t)
+		// The third entry, counting the blank second, is a URL with a credential.
+		const secret = "hunter2-sekret-token"
+		t.Setenv("ALLOWED_HOSTS", "webterm.example.com,,https://user:"+secret+"@shell.example.net,192.168.1.5")
+		policy := allowedHosts()
+		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
+			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
+		}
+		if got, ok := records.AttrValue("ALLOWED_HOSTS", "positions"); !ok || got != "[3]" {
+			t.Errorf("Warn positions = %q (present=%v), want [3]", got, ok)
+		}
+		if logContains(records, secret) || logContains(records, "shell.example.net") {
+			t.Errorf("log %q carries the refused entry's text; only its position may be logged", records.Messages())
+		}
+		for host, want := range map[string]int{
+			"webterm.example.com:9848": http.StatusNoContent,
+			"192.168.1.5:9848":         http.StatusNoContent,
+			"shell.example.net:9848":   http.StatusForbidden,
+			"http:9848":                http.StatusForbidden,
+		} {
+			if got := get(t, policy, host, "192.168.1.50:44444"); got != want {
+				t.Errorf("GET on Host %s = %d, want %d", host, got, want)
 			}
 		}
 	})
 
-	t.Run("URL-shaped entry warns and is dropped", func(t *testing.T) {
+	t.Run("an all-refused list admits only loopback", func(t *testing.T) {
 		records := capture.Default(t)
-		t.Setenv("ALLOWED_HOSTS", "http://webterm.example.com, localhost")
-		policy := parseAllowedHosts()
-
-		if got := records.CountLevel(slog.LevelWarn, "dropping malformed"); got != 1 {
-			t.Errorf("log = %q, want exactly one dropping-malformed Warn (got %d); a pasted URL silently 403-ing every request with no hint is the misconfiguration this Warn exists for", records.Messages(), got)
+		t.Setenv("ALLOWED_HOSTS", ":9848,192.0.2.0/24")
+		policy := allowedHosts()
+		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
+			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
 		}
-		if got := policy.Size(); got != 1 {
-			t.Fatalf("policy size = %d, want 1 (the malformed entry is dropped, the valid one kept)", got)
+		if got, ok := records.AttrValue("ALLOWED_HOSTS", "positions"); !ok || got != "[1 2]" {
+			t.Errorf("Warn positions = %q (present=%v), want [1 2]", got, ok)
 		}
-		if !allows(t, policy, "localhost:9848", "192.168.1.50:44444") {
-			t.Error("valid entry localhost missing from the allowlist")
+		if logContains(records, "192.0.2.0/24") {
+			t.Errorf("log %q carries a refused entry's text", records.Messages())
 		}
-		if got, ok := records.AttrValue("dropping malformed", "positions"); !ok || got != "[1]" {
-			t.Errorf("dropping-malformed Warn positions = %q (present=%v), want [1], the entry's one-based position", got, ok)
+		if got := get(t, policy, "webterm.example.com:9848", "192.168.1.50:44444"); got != http.StatusForbidden {
+			t.Errorf("all-refused list: remote GET = %d, want 403; the host check must stay active", got)
 		}
-		// The parser before httpserver RETAINED the malformed entry as the
-		// unmatchable key "http"; the drop-and-report contract removes it, so
-		// a request whose Host canonicalizes to "http" must now be rejected.
-		if allows(t, policy, "http:9848", "192.168.1.50:44444") {
-			t.Error(`Host "http:9848" admitted; the dropped URL-shaped entry must leave no residual key behind`)
+		if got := get(t, policy, "127.0.0.1:9848", "127.0.0.1:54321"); got != http.StatusNoContent {
+			t.Errorf("all-refused list: loopback GET = %d, want 204", got)
 		}
 	})
-}
-
-// TestParseAllowedHosts_allInvalidFailsClosed pins the all-invalid branch: a
-// lone ":9848" (a pasted LISTEN_ADDR value) and a URL-shaped credential paste
-// leave no usable host, so the parser warns twice (the dropped positions, then
-// the deny-all state) and every request this machine does not send to itself
-// is refused, so the healthcheck still passes. The warnings carry positions only:
-// a rejected raw entry could hold a credential (CWE-532). Serial:
-// capture.Default mutates the process-global default logger.
-func TestParseAllowedHosts_allInvalidFailsClosed(t *testing.T) {
-	records := capture.Default(t)
-	const secretEntry = "hunter2-sekret-token"
-	t.Setenv("ALLOWED_HOSTS", ":9848,https://user:"+secretEntry+"@proxy.internal")
-
-	policy := parseAllowedHosts()
-
-	if got := records.CountLevel(slog.LevelWarn, "dropping malformed"); got != 1 {
-		t.Errorf("log = %q, want exactly one dropping-malformed Warn (got %d)", records.Messages(), got)
-	}
-	if got := records.CountLevel(slog.LevelWarn, "no usable entries"); got != 1 {
-		t.Errorf("log = %q, want exactly one no-usable-entries deny-all Warn (got %d)", records.Messages(), got)
-	}
-	if got, ok := records.AttrValue("dropping malformed", "positions"); !ok || got != "[1 2]" {
-		t.Errorf("warn attr positions = %q (present=%v), want [1 2] (both malformed entries, one-based)", got, ok)
-	}
-	if logContains(records, secretEntry) {
-		t.Errorf("log carries rejected raw entry containing %q; malformed ALLOWED_HOSTS values may hold credentials and must never be logged", secretEntry)
-	}
-	if got := policy.Size(); got != 0 {
-		t.Fatalf("policy size = %d, want 0 (every entry dropped)", got)
-	}
-
-	deny := httptest.NewRequest(http.MethodGet, "http://webterm.example.com:9848/probe", http.NoBody)
-	deny.RemoteAddr = "192.168.1.50:44444"
-	if policy.Allows(deny) {
-		t.Error("non-loopback request admitted by an active empty policy; all-invalid configuration must deny-all")
-	}
-	health := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9848/probe", http.NoBody)
-	health.RemoteAddr = "127.0.0.1:54321"
-	if !policy.Allows(health) {
-		t.Error("loopback healthcheck shape rejected; the carve-out must survive an all-invalid configuration")
-	}
 }
 
 // TestSessionCommand_missingBinaryAborts pins the guard script's first
@@ -1822,7 +1804,7 @@ func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 	mux.HandleFunc("GET "+terminal.WSPath, ok)
 	mux.HandleFunc("GET "+terminal.SessionEventsPath, ok)
-	h := buildHandler(mux, nil, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(mux, nil, "default-src 'self'", allowedHosts())
 
 	upgradeShaped := func(r *http.Request) {
 		r.Header.Set("Upgrade", "websocket")
@@ -1932,7 +1914,7 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 
 	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
-	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", allowedHosts())
 
 	req := httptest.NewRequest(http.MethodGet,
 		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)
