@@ -908,12 +908,12 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 
 // TestParseAllowedHosts unit-tests the ALLOWED_HOSTS parser directly. An unset or
 // empty var answers only loopback (httpserver's "Upgrading to v3.0.0-dev.27") and
-// warns that every host other than localhost is refused until it is listed. A
-// URL-shaped entry (scheme/path/CIDR pasted where a bare hostname belongs) is warned
-// once, by its position, and DROPPED per ParseHostList's drop-and-report contract,
-// so no unmatchable key an attacker-chosen Host like "http:9848" could collide with
-// is left behind, and the valid subset keeps working. Serial: capture.Default
-// mutates the process-global default logger.
+// warns that every host is refused, except a request this machine sends to itself,
+// until it is listed. A URL-shaped entry (scheme/path/CIDR pasted where a bare
+// hostname belongs) is warned once, by its position, and DROPPED per ParseHostList's
+// drop-and-report contract, so no unmatchable key an attacker-chosen Host like
+// "http:9848" could collide with is left behind, and the valid subset keeps working.
+// Serial: capture.Default mutates the process-global default logger.
 func TestParseAllowedHosts(t *testing.T) {
 	allows := func(t *testing.T, policy *httpserver.HostPolicy, host, remoteAddr string) bool {
 		t.Helper()
@@ -937,7 +937,7 @@ func TestParseAllowedHosts(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS is unset or blank"); got != 1 {
 			t.Fatalf("log = %q, want exactly one unset-or-blank Warn (got %d)", records.Messages(), got)
 		}
-		for _, want := range []string{"every host other than localhost", "refused until it is listed"} {
+		for _, want := range []string{"every host is refused", "except a request this machine sends to itself", "until it is listed"} {
 			if !records.Contains(want) {
 				t.Errorf("warning = %q, want it to say %q", records.Messages(), want)
 			}
@@ -970,17 +970,13 @@ func TestParseAllowedHosts(t *testing.T) {
 	})
 }
 
-// TestParseAllowedHosts_allInvalidFailsClosed pins the all-invalid branch
-// TestParseAllowedHosts's other cases never reach: a var whose entries are a
+// TestParseAllowedHosts_allInvalidFailsClosed pins the all-invalid branch: a
 // lone ":9848" (a pasted LISTEN_ADDR value) and a URL-shaped credential paste
-// canonicalizes to an empty host set no browser-sent Host can ever match, so
-// the parser must Warn twice — the dropped-entry positions, then the resulting
-// deny-all state — and yield an EMPTY policy: every non-loopback
-// request is rejected (fail closed, never silently unprotected) while the
-// loopback carve-out keeps the container's own healthcheck working. The
-// warnings carry only the positions: a rejected raw entry could hold a credential
-// (the secret-looking case below) and must never reach the log (CWE-532).
-// Serial: capture.Default mutates the process-global default logger.
+// leave no usable host, so the parser warns twice (the dropped positions, then
+// the deny-all state) and every request this machine does not send to itself
+// is refused, so the healthcheck still passes. The warnings carry positions only:
+// a rejected raw entry could hold a credential (CWE-532). Serial:
+// capture.Default mutates the process-global default logger.
 func TestParseAllowedHosts_allInvalidFailsClosed(t *testing.T) {
 	records := capture.Default(t)
 	const secretEntry = "hunter2-sekret-token"

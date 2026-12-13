@@ -158,7 +158,7 @@ The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `
 - The log warns `running as PID 1 with no init`. Add `init: true` to the service.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
 - A page answers `host not allowed`. Add that host name to `ALLOWED_HOSTS`.
-- The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Over plain HTTP at a LAN address or name, add that address or name to `ALLOWED_HOSTS`. HTTPS and `localhost` need nothing.
+- The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Open the page at a name or address `ALLOWED_HOSTS` lists, `localhost` included. A script sends `Sec-Fetch-Site: same-origin`.
 - The log warns that GitHub's rate limit for requests without a token was reached. Set `GH_TOKEN` and recreate the container.
 - The log warns `kiro-cli sandbox unavailable`. Apply both profiles from [Turning on the command sandbox](#turning-on-the-command-sandbox).
 

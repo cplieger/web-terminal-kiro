@@ -68,8 +68,6 @@ func parseTrustedProxies() []netip.Prefix {
 	return prefixes
 }
 
-// entryPositions turns a parser's zero-based refused indexes into the
-// one-based positions an operator counts in a comma-separated setting.
 func entryPositions(indexes []int) []int {
 	positions := make([]int, len(indexes))
 	for i, idx := range indexes {
@@ -82,9 +80,8 @@ func entryPositions(indexes []int) []int {
 // / IPs this server answers for into a httpserver.HostPolicy. It closes the DNS-rebinding
 // hole an Origin check alone leaves open: rebinding makes Origin and Host AGREE
 // (CWE-346). The policy is always active: unset, blank or all-malformed admits only a
-// request from this machine's own loopback, such as the healthcheck. A malformed entry
-// is dropped, which only narrows the list, and warned by position, like
-// parseTrustedProxies.
+// request this machine sends to itself (WithLoopbackExempt), such as the healthcheck. A
+// malformed entry is dropped, which only narrows the list, and warned by position.
 func parseAllowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
 	policy, invalid := httpserver.ParseHostList(strings.Split(envx.String(key), ","),
@@ -98,10 +95,10 @@ func parseAllowedHosts() *httpserver.HostPolicy {
 	switch {
 	case policy.Size() > 0:
 	case len(invalid) > 0:
-		slog.Warn(key+" has no usable entries; rejecting every non-loopback request (fail closed)",
+		slog.Warn(key+" has no usable entries; refusing every request this machine does not send to itself (fail closed)",
 			"hint", "fix the entries listed in the preceding warning to restore browser access")
 	default:
-		slog.Warn(key+" is unset or blank; every host other than localhost on this machine's own loopback is refused until it is listed",
+		slog.Warn(key+" is unset or blank; every host is refused, except a request this machine sends to itself, until it is listed",
 			"hint", "set "+key+" to every host name or IP you browse to, e.g. localhost,192.0.2.5,webterm.example.com; a browser reaching a container through a published port is not on its loopback, so list localhost too")
 	}
 	return policy
