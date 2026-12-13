@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -34,9 +35,12 @@ func TestHealthCommand_readsTheServedVerdict(t *testing.T) {
 		name  string
 		ready bool
 		want  int
+		// line is the whole health-log output, which names LISTEN_ADDR and
+		// never the address.
+		line string
 	}{
-		{"ready", true, 0},
-		{"not ready", false, 1},
+		{"ready", true, 0, ""},
+		{"not ready", false, 1, "unhealthy: LISTEN_ADDR: answered 503 Service Unavailable\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux, _, csp := mustRegisterRoutes(t, newTestDeps(tc.ready))
@@ -46,8 +50,8 @@ func TestHealthCommand_readsTheServedVerdict(t *testing.T) {
 			if got := healthCommand(&out, addr); got != tc.want {
 				t.Fatalf("healthCommand(%q) = %d, want %d (output %q)", addr, got, tc.want, out.String())
 			}
-			if tc.want != 0 && !strings.Contains(out.String(), "503") {
-				t.Errorf("output = %q, want the failure to name the 503", out.String())
+			if want := tc.line; out.String() != want {
+				t.Errorf("output = %q, want %q", out.String(), want)
 			}
 		})
 	}
@@ -78,15 +82,28 @@ func TestHealthCommand_probesTheNamedAddress(t *testing.T) {
 	}
 }
 
-// TestHealthCommand_badListenAddr pins that an address the probe cannot turn
-// into a URL fails the check with a reason instead of probing a guess.
-func TestHealthCommand_badListenAddr(t *testing.T) {
+// TestHealthMain_divertsTheDefaultLogger pins the probe's caller contract: the
+// verb sends net/http's default-logger lines, which can hold peer bytes, nowhere
+// while the probe runs.
+func TestHealthMain_divertsTheDefaultLogger(t *testing.T) {
+	prev := log.Writer()
+	t.Cleanup(func() { log.SetOutput(prev) })
+	duringProbe := make(chan io.Writer, 1)
+	addr := serveOnLoopback(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		duringProbe <- log.Writer()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Setenv("LISTEN_ADDR", addr)
+
 	var out bytes.Buffer
-	if got := healthCommand(&out, "no-port"); got != 1 {
-		t.Fatalf("healthCommand(%q) = %d, want 1", "no-port", got)
+	if got := healthMain(&out); got != 1 {
+		t.Fatalf("healthMain() = %d, want 1 (output %q)", got, out.String())
 	}
-	if !strings.Contains(out.String(), "LISTEN_ADDR") {
-		t.Errorf("output = %q, want it to name LISTEN_ADDR", out.String())
+	if out.String() != "unhealthy: LISTEN_ADDR: answered 503 Service Unavailable\n" {
+		t.Errorf("output = %q, want the one LISTEN_ADDR line", out.String())
+	}
+	if w := <-duringProbe; w != io.Discard {
+		t.Errorf("log.Writer() = %v while the probe ran, want io.Discard", w)
 	}
 }
 

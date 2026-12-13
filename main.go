@@ -279,7 +279,7 @@ func main() {
 		os.Exit(resumeCheckMain())
 	}
 	if len(os.Args) == 2 && os.Args[1] == "health" {
-		os.Exit(healthCommand(os.Stderr, listenAddr()))
+		os.Exit(healthMain(os.Stderr))
 	}
 	if err := run(); err != nil {
 		// Rendered once, here: the failure branches in run carry their operator hint
