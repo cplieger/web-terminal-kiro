@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"io"
+	"log"
 	"time"
 
 	"github.com/cplieger/go/envx/v3"
@@ -22,11 +22,13 @@ func listenAddr() string {
 // healthCommand is the image's healthcheck: it asks /healthz on the address
 // listenAddr binds and returns the exit code, writing each failure to w.
 func healthCommand(w io.Writer, addr string) int {
-	url, err := probe.LocalURL(addr, healthPath)
-	if err != nil {
-		// The error quotes the value, and a rejected value is never echoed.
-		_, _ = fmt.Fprintln(w, "unhealthy: LISTEN_ADDR is not a host:port with a port from 1 to 65535")
-		return 1
-	}
-	return probe.Check(w, healthProbeTimeout, url)
+	return probe.CheckSetting(w, healthProbeTimeout, "LISTEN_ADDR", addr, healthPath)
+}
+
+// healthMain is the `health` verb. net/http logs peer bytes through the default
+// logger, and Docker collects this stderr (probe's package doc), so the default
+// logger is diverted before the probe runs.
+func healthMain(stderr io.Writer) int {
+	log.SetOutput(io.Discard)
+	return healthCommand(stderr, listenAddr())
 }
