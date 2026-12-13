@@ -49,73 +49,59 @@ import (
 //go:embed static
 var staticFS embed.FS
 
-// parseTrustedProxies reads a comma-separated list of CIDRs / bare IPs from
-// TRUSTED_PROXIES into the trusted-proxy set the access log's client-IP resolver
-// consults. Intentionally LENIENT — a malformed entry is dropped and the valid
-// subset used, so one typo cannot disable proxy awareness entirely — and it never
-// fails open: unset yields nil, "trust nothing", which logs the unspoofable socket
-// peer.
+// parseTrustedProxies reads TRUSTED_PROXIES, a comma-separated list of proxy
+// addresses, each one address, into the trusted-proxy set the access log's
+// client-IP resolver consults. Unset yields nil, "trust nothing", which logs the
+// unspoofable socket peer. Fails closed: while any entry is refused, a range
+// included, no proxy is trusted, the rule httpserver's own trusted-proxy set
+// applies. The warning names the refused positions only: a compose expansion
+// mistake could put a credential in an entry.
 func parseTrustedProxies() []netip.Prefix {
 	const key = "TRUSTED_PROXIES"
-	v := envx.String(key)
-	if v == "" {
+	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(envx.String(key), ","))
+	if len(invalid) > 0 {
+		slog.Warn(key+" has refused entries; trusting no proxy until they are fixed",
+			"positions", entryPositions(invalid),
+			"hint", "give each proxy as one address, a bare IP such as 192.0.2.10 or a /32 or /128 CIDR; a range such as 10.0.0.0/8 is refused")
 		return nil
 	}
-	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(v, ","))
-	if len(invalid) > 0 {
-		// Count-only: a compose expansion mistake could put a credential in an
-		// entry, so the rejected raw values never reach the log.
-		slog.Warn("ignoring malformed "+key+" entries; using the valid proxy set",
-			"invalid_count", len(invalid),
-			"hint", "each entry must be a CIDR (e.g. 192.0.2.0/28) or a bare IP (e.g. 192.0.2.5)")
-	}
-	// A default route trusts every hop, so client_ip logs the proxy itself, and
-	// 0.0.0.0/0 never covers an IPv6 entry, so there a forged IPv6 X-Forwarded-For
-	// chooses the logged client. Warn by prefix length only, never the raw entry.
-	for _, p := range prefixes {
-		if p.Bits() == 0 {
-			slog.Warn(key+" contains a default route (0.0.0.0/0 or ::/0): every peer it covers counts as a proxy, so client_ip logs the proxy itself, and under 0.0.0.0/0 a forged IPv6 X-Forwarded-For can choose the logged client",
-				"hint", "list only the reverse proxy's own address(es), e.g. 192.0.2.0/28 or 192.0.2.100; leave "+key+" unset to log the unspoofable socket peer")
-			break
-		}
-	}
 	return prefixes
+}
+
+func entryPositions(indexes []int) []int {
+	positions := make([]int, len(indexes))
+	for i, idx := range indexes {
+		positions[i] = idx + 1
+	}
+	return positions
 }
 
 // parseAllowedHosts reads the comma-separated ALLOWED_HOSTS list of exact hostnames
 // / IPs this server answers for into a httpserver.HostPolicy. It closes the DNS-rebinding
 // hole an Origin check alone leaves open: rebinding makes Origin and Host AGREE
-// (CWE-346). Unset yields an INACTIVE policy, which accepts any Host. Entries that are
-// ALL malformed yield an active EMPTY policy — deny-all but the loopback carve-out,
-// warned by name since every request would otherwise 403 unexplained.
+// (CWE-346). The policy is always active: unset, blank or all-malformed admits only a
+// request this machine sends to itself (WithLoopbackExempt), such as the healthcheck. A
+// malformed entry is dropped, which only narrows the list, and warned by position.
 func parseAllowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
 	policy, invalid := httpserver.ParseHostList(strings.Split(envx.String(key), ","),
 		httpserver.WithLoopbackExempt(true),
 		httpserver.WithHostResponder(errorResponder))
 	if len(invalid) > 0 {
-		// Count-only, like parseTrustedProxies.
 		slog.Warn("dropping malformed "+key+" entries; they cannot match any browser-sent Host",
-			"invalid_count", len(invalid),
+			"positions", entryPositions(invalid),
 			"hint", "use bare hostnames or IPs only (no scheme, path, or CIDR), e.g. localhost,192.0.2.5,webterm.example.com; a lone port like :9848 belongs in LISTEN_ADDR")
 	}
-	if policy.Active() && policy.Size() == 0 {
-		slog.Warn(key+" has no usable entries; rejecting every non-loopback request (fail closed)",
-			"hint", "fix the malformed entries in "+key+" to restore browser access")
+	switch {
+	case policy.Size() > 0:
+	case len(invalid) > 0:
+		slog.Warn(key+" has no usable entries; refusing every request this machine does not send to itself (fail closed)",
+			"hint", "fix the entries listed in the preceding warning to restore browser access")
+	default:
+		slog.Warn(key+" is unset or blank; every host is refused, except a request this machine sends to itself, until it is listed",
+			"hint", "set "+key+" to every host name or IP you browse to, e.g. localhost,192.0.2.5,webterm.example.com; a browser reaching a container through a published port is not on its loopback, so list localhost too")
 	}
 	return policy
-}
-
-// warnIfNoAllowedHosts warns when ALLOWED_HOSTS is unset or blank: any Host header is
-// then accepted, leaving DNS rebinding open even on a loopback or private bind (the
-// attack rides the victim's browser), and crossOrigin refuses every write over plain
-// HTTP to a LAN address or name. It names no operator value.
-func warnIfNoAllowedHosts(hosts *httpserver.HostPolicy) {
-	if hosts.Active() {
-		return
-	}
-	slog.Warn("ALLOWED_HOSTS is unset or blank; any Host header is accepted, leaving DNS rebinding open even on loopback/private binds, and every write over plain HTTP to a LAN address or name, such as opening a tab, will be refused",
-		"hint", "set ALLOWED_HOSTS to the exact hostnames/IPs you browse to (e.g. localhost,192.0.2.5,webterm.example.com); HTTPS and localhost need no list")
 }
 
 // resolveScrollback reads the retained-history depth from the env var the ENGINE
@@ -452,7 +438,6 @@ func run() error {
 	trustedProxies := parseTrustedProxies()
 
 	hostPolicy := parseAllowedHosts()
-	warnIfNoAllowedHosts(hostPolicy)
 
 	// KIRO_CLI_CHAT_ARGS appends extra launch flags to the per-session `kiro-cli
 	// chat` command (whitespace-separated, e.g. "--effort high"). The values reach chat as

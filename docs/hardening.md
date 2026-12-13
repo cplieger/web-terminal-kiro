@@ -9,7 +9,7 @@ A browser tab is an interactive shell, running as root unless the service has a 
 - Put it behind a reverse proxy that asks for a login, such as Caddy forward-auth, oauth2-proxy or Authentik.
 - Keep the published port on loopback or a private network.
 
-The server logs a warning at startup when it listens on an address beyond loopback, and another when `ALLOWED_HOSTS` is unset.
+The server logs a warning at startup when it listens on an address beyond loopback, and another when `ALLOWED_HOSTS` is unset, since it then refuses every browser.
 
 kiro-cli can also run the agent's commands in a sandbox that makes the system read-only and hides SSH keys and tokens from them. [Command sandbox](sandbox.md) covers what it needs and what it allows.
 
@@ -17,7 +17,7 @@ kiro-cli can also run the agent's commands in a sandbox that makes the system re
 
 Neither step above stops DNS rebinding. A malicious web page open in your own browser can point its own hostname at `127.0.0.1`, or at your LAN address, and drive even a terminal that listens on loopback only. The request then comes from your own machine, and its `Origin` matches the address it was sent to.
 
-Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. Set it for any setup that runs for longer than a test. A page opened over plain HTTP at a LAN address cannot open a tab without it.
+Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except a request the container sends to itself.
 
 ## Behind a reverse proxy
 
