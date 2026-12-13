@@ -1632,8 +1632,7 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 // the raw one, because WithTemplatePathsUnder keeps session tokens out of the
 // log. The access line's message is httpserver's "http", so every other record the
 // server emits (the engine's session and attach lines) is filtered out.
-// capture.Recorder is concurrency-safe, which is what makes it
-// usable while a real httptest server is serving.
+// capture.Recorder is concurrency-safe, so it works while an httptest server serves.
 func accessLinesFor(rec *capture.Recorder, path string) []map[string]string {
 	var out []map[string]string
 	for _, r := range rec.Records() {
@@ -1932,12 +1931,8 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 	records := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+terminal.WSPath, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
 	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
-	h := buildHandler(mux, proxies, "default-src 'self'", parseAllowedHosts())
+	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", parseAllowedHosts())
 
 	req := httptest.NewRequest(http.MethodGet,
 		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)
