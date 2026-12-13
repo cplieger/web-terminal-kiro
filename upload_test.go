@@ -311,7 +311,7 @@ func TestUpload_inheritsTheCrossOriginAndHostGates(t *testing.T) {
 	})
 	t.Run("host outside ALLOWED_HOSTS", func(t *testing.T) {
 		t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
-		h, dir := uploadChain(t, parseAllowedHosts())
+		h, dir := uploadChain(t, allowedHosts())
 		body, ct := multipartBody(t, filePart(pastedPNG, []byte("x")))
 		req := httptest.NewRequest(http.MethodPost, "http://evil.example:9848"+uploadsPath, body)
 		req.Header.Set("Content-Type", ct)

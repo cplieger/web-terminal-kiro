@@ -76,28 +76,23 @@ func entryPositions(indexes []int) []int {
 	return positions
 }
 
-// parseAllowedHosts reads the comma-separated ALLOWED_HOSTS list of exact hostnames
-// / IPs this server answers for into a httpserver.HostPolicy. It closes the DNS-rebinding
-// hole an Origin check alone leaves open: rebinding makes Origin and Host AGREE
-// (CWE-346). The policy is always active: unset, blank or all-malformed admits only a
-// request this machine sends to itself (WithLoopbackExempt), such as the healthcheck. A
-// malformed entry is dropped, which only narrows the list, and warned by position.
-func parseAllowedHosts() *httpserver.HostPolicy {
+// allowedHosts reads ALLOWED_HOSTS into the policy the host check and
+// crossOrigin share. Rebinding makes Origin and Host agree, so only a Host
+// allowlist closes it (CWE-346). The policy is always active: unset, blank or
+// all-refused admits only a request this machine sends to itself
+// (WithLoopbackExempt), such as the healthcheck. A refused entry is warned by
+// position only, since a compose mistake could put a credential here.
+func allowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
-	policy, invalid := httpserver.ParseHostList(strings.Split(envx.String(key), ","),
+	policy, refused := httpserver.ParseHostSetting(key, httpserver.SplitHostSetting(envx.String(key)),
 		httpserver.WithLoopbackExempt(true),
 		httpserver.WithHostResponder(errorResponder))
-	if len(invalid) > 0 {
-		slog.Warn("dropping malformed "+key+" entries; they cannot match any browser-sent Host",
-			"positions", entryPositions(invalid),
-			"hint", "use bare hostnames or IPs only (no scheme, path, or CIDR), e.g. localhost,192.0.2.5,webterm.example.com; a lone port like :9848 belongs in LISTEN_ADDR")
-	}
 	switch {
-	case policy.Size() > 0:
-	case len(invalid) > 0:
-		slog.Warn(key+" has no usable entries; refusing every request this machine does not send to itself (fail closed)",
-			"hint", "fix the entries listed in the preceding warning to restore browser access")
-	default:
+	case len(refused.Setting) > 0:
+		slog.Warn(key+" has entries no browser-sent Host can match; dropped them, the host check stays active",
+			"positions", entryPositions(refused.Setting), "kept", policy.Size(),
+			"hint", "use bare host names or IPs only (no scheme, path or CIDR), e.g. localhost,192.0.2.5,webterm.example.com; a lone port like :9848 belongs in LISTEN_ADDR; with none kept, only a request this machine sends to itself is answered")
+	case policy.Size() == 0:
 		slog.Warn(key+" is unset or blank; every host is refused, except a request this machine sends to itself, until it is listed",
 			"hint", "set "+key+" to every host name or IP you browse to, e.g. localhost,192.0.2.5,webterm.example.com; a browser reaching a container through a published port is not on its loopback, so list localhost too")
 	}
@@ -437,7 +432,7 @@ func run() error {
 
 	trustedProxies := parseTrustedProxies()
 
-	hostPolicy := parseAllowedHosts()
+	hostPolicy := allowedHosts()
 
 	// KIRO_CLI_CHAT_ARGS appends extra launch flags to the per-session `kiro-cli
 	// chat` command (whitespace-separated, e.g. "--effort high"). The values reach chat as
@@ -1446,56 +1441,14 @@ func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 		"hint", `enable gopls (Go), typescript-language-server (TypeScript), or pyright (Python): set "disabled": false in the manifest and restart, or use the loopback tools API`)
 }
 
-// canonicalPathRefusal is the message the canonical-path guard writes. A const so a
-// test can pin the exact wording without a second copy of the literal (goconst)
-// drifting from this one.
-//
-// It names the remedy and stops there. It deliberately does NOT echo the path the
-// caller sent, nor the cleaned one: net/http carries up to MaxHeaderBytes (1 MiB by
-// default) of request line, so reflecting either turns a one-line refusal into a
-// caller-sized response body, and the sender already has the value.
-const canonicalPathRefusal = "request path is not canonical. Resend it with no empty, \".\" or \"..\" path segments. " +
-	"This route refuses rather than redirecting, because a redirect is a success status to a client without -L."
-
-// canonicalPathGuardedRoute reports whether p is one of the routes whose caller must
-// be REFUSED a non-canonical spelling rather than redirected. p is the CLEANED path,
-// which is what makes this work at all: the spellings the guard exists to catch are
-// exactly the ones that do not carry a guarded prefix literally ("/api//tools" does
-// not begin with "/api/tools"). The set is this app's own control plane and its probe
-// — the surfaces whose callers are documented `curl` without -L — named by the
-// constants registerRoutes mounts them under so a rename moves both.
-func canonicalPathGuardedRoute(p string) bool {
-	_, loopback := loopbackSurface(p)
-	return p == healthPath || loopback
-}
-
-// canonicalPathGuard refuses a request whose path http.ServeMux would REWRITE before
-// routing, when the path it would rewrite to is one of canonicalPathGuardedRoute's.
-// ServeMux answers 307 when the cleaned path differs, and to a `curl` without -L a 307
-// is a SUCCESS, so the mutation never ran or the probe never consulted readiness.
-//
-// Chain middleware, not a mount wrapper, because the cleaning runs BEFORE pattern
-// selection. Fed the DECODED r.URL.Path, deliberately wider than EscapedPath, because
-// ServeMux matches patterns on unescaped segments: "/api/%74ools" is served 200.
-func canonicalPathGuard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		clean, canonical := httpserver.CanonicalRequestPath(r.URL.Path)
-		if canonical || !canonicalPathGuardedRoute(clean) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		errorResponder(w, r, http.StatusBadRequest, "non_canonical_path", canonicalPathRefusal)
-	})
-}
-
 // buildHandler wraps the route mux in the middleware stack: Logging -> Recoverer ->
-// Gzip -> AttachLog -> SecurityHeaders -> host allowlist -> canonicalPathGuard ->
+// Gzip -> AttachLog -> SecurityHeaders -> host allowlist -> CanonicalPaths ->
 // crossOrigin -> mux. The order is the contract: Logging outermost sees every final
 // status; Recoverer inside it records the 500, and Gzip inside Recoverer still answers
 // it; AttachLog outside the host gate logs a rejected Host; SecurityHeaders outside
 // the origin gate decorates a refusal; the host allowlist before the origin gate, since
-// rebinding makes Origin and Host agree; canonicalPathGuard before it, so the loopback
-// exemption only sees a path the mux routes as written.
+// rebinding makes Origin and Host agree; CanonicalPaths directly below it and above
+// crossOrigin, so no dot segment carries a request past the loopback exemption.
 func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
 	return httpserver.Chain(mux,
 		httpserver.Logging(
@@ -1536,7 +1489,7 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 			httpserver.WithPermissionsPolicy("camera=(), microphone=(), geolocation=()"),
 		),
 		hostPolicy.Middleware(),
-		canonicalPathGuard,
+		httpserver.CanonicalPaths(errorResponder),
 		crossOrigin(hostPolicy),
 	)
 }
@@ -1562,10 +1515,12 @@ func crossOrigin(hosts *httpserver.HostPolicy) httpserver.Middleware {
 }
 
 // loopbackExempt reports whether r skips crossOrigin's check: its escaped path holds no
-// percent-escape, is canonical and names one of loopbackRoutes.
+// percent-escape and names one of loopbackRoutes. Before routing, an escaped alias
+// such as /api/%74ools reads differently from the route the mux picks, so any escape
+// loses the exemption.
 func loopbackExempt(r *http.Request) bool {
 	p := r.URL.EscapedPath()
-	if _, canonical := httpserver.CanonicalRequestPath(p); !canonical || strings.Contains(p, "%") {
+	if strings.Contains(p, "%") {
 		return false
 	}
 	_, ok := loopbackSurface(p)
