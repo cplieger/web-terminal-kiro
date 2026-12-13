@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1624,51 +1625,14 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	}
 }
 
-// TestIsWebSocketUpgrade_requiresBothListTokens pins wsAttachLog's
-// "an attach was attempted" predicate: both header tokens are required, each
-// may arrive in a repeated field line or a comma list, matching is case- and
-// whitespace-insensitive, and a token SUBSTRING must not match. This is now the
-// app's ONLY upgrade-shaped predicate — the access log's skip is decided from
-// the response by httpserver.WithSkipUpgrades — and a divergence here is silent,
-// dropping the attach record for a request that presented a session capability
-// token.
-func TestIsWebSocketUpgrade_requiresBothListTokens(t *testing.T) {
-	cases := []struct {
-		name       string
-		upgrade    []string
-		connection []string
-		want       bool
-	}{
-		{name: "tokens in repeated fields are accepted case-insensitively", upgrade: []string{"h2c", " WebSocket "}, connection: []string{"keep-alive", "UPGRADE"}, want: true},
-		{name: "tokens in comma lists are accepted", upgrade: []string{"h2c, websocket"}, connection: []string{"keep-alive, upgrade"}, want: true},
-		{name: "Upgrade token alone is not a websocket handshake", upgrade: []string{"websocket"}, want: false},
-		{name: "Connection token alone is not a websocket handshake", connection: []string{"upgrade"}, want: false},
-		{name: "token substrings are rejected", upgrade: []string{"websocket-v2"}, connection: []string{"upgrader"}, want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, terminal.WSPath, http.NoBody)
-			for _, value := range tc.upgrade {
-				req.Header.Add("Upgrade", value)
-			}
-			for _, value := range tc.connection {
-				req.Header.Add("Connection", value)
-			}
-			if got := isWebSocketUpgrade(req); got != tc.want {
-				t.Errorf("isWebSocketUpgrade(Upgrade=%q, Connection=%q) = %v, want %v", tc.upgrade, tc.connection, got, tc.want)
-			}
-		})
-	}
-}
-
 // accessLinesFor returns the httpserver access-log records captured for path, in
 // order, as attribute maps. Pass "" to get every access line whatever its
 // recorded path — needed for requests under the /api/sessions/ subtree, whose
 // recorded path is the route template (or the "(unmatched)" marker) rather than
 // the raw one, because WithTemplatePathsUnder keeps session tokens out of the
 // log. The access line's message is httpserver's "http", so every other record the
-// server emits (the engine's session lines, wsAttachLog's attach record) is
-// filtered out. capture.Recorder is concurrency-safe, which is what makes it
+// server emits (the engine's session and attach lines) is filtered out.
+// capture.Recorder is concurrency-safe, which is what makes it
 // usable while a real httptest server is serving.
 func accessLinesFor(rec *capture.Recorder, path string) []map[string]string {
 	var out []map[string]string
@@ -1955,155 +1919,48 @@ func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 	})
 }
 
-// TestWSAttachLog pins the audit record for the /ws upgrade, the one request
-// that presents the session token and that neither the access logger (it skips
-// a hijacked stream) nor the engine logs, so a leaked id replayed through a
-// fronting proxy leaves a record (CWE-778, OWASP A09). The record carries
-// client_ip and the request id at Info, the id only LogID-truncated (the log
-// store outlives the PTY), and a non-upgrade /ws request gets none: the access
-// logger owns that line, with the engine's 426. capture.Default swaps the
-// global logger, so no t.Parallel.
-func TestWSAttachLog(t *testing.T) {
+// TestWSAttachLogIsWiredIntoTheChain pins where buildHandler mounts the engine's
+// attach line, the part the engine cannot own: outside the host gate, so a rebound
+// Host presenting a session id is still recorded (CWE-778); inside Logging, so the
+// line carries the request id the refusal does; and with the TRUSTED_PROXIES
+// resolver, so client_ip is the forwarded client, not the proxy. The line's fields
+// are the engine's contract, tested there. Serial: capture.Default mutates the
+// process-global default logger.
+func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
+	// The engine's message, spelled out: operators' log queries key on it.
+	const attachMsg = "terminal attach attempt"
+	records := capture.Default(t)
+	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+terminal.WSPath, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK) // stands in for the engine's upgrade handler
+		w.WriteHeader(http.StatusOK)
 	})
-	// A session id long enough that LogID must truncate it: an id that fits
-	// under the truncation threshold would pass this test with no redaction at
-	// all.
-	const sessionID = "0123456789abcdef0123456789abcdef"
+	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
+	h := buildHandler(mux, proxies, "default-src 'self'", parseAllowedHosts())
 
-	do := func(t *testing.T, upgrade bool) *capture.Recorder {
-		t.Helper()
-		records := capture.Default(t)
-		req := httptest.NewRequest(http.MethodGet, terminal.WSPath+"?session="+sessionID, http.NoBody)
-		if upgrade {
-			req.Header.Set("Upgrade", "websocket")
-			req.Header.Set("Connection", "upgrade")
-		}
-		buildHandler(mux, nil, "default-src 'self'", nil).ServeHTTP(httptest.NewRecorder(), req)
-		return records
+	req := httptest.NewRequest(http.MethodGet,
+		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("X-Forwarded-For", "203.0.113.5")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("GET %s with a rebound Host = %d, want the host gate's 403", terminal.WSPath, w.Code)
 	}
-
-	t.Run("upgrade attempt is recorded", func(t *testing.T) {
-		records := do(t, true)
-		if got := records.CountLevel(slog.LevelInfo, wsAttachMsg); got != 1 {
-			t.Fatalf("%q Info count = %d, want 1; the request that presents the session token must leave a record; log = %q",
-				wsAttachMsg, got, records.Messages())
-		}
-		wantID := terminal.LogID(sessionID)
-		if wantID == sessionID {
-			t.Fatalf("terminal.LogID(%q) returned the id unchanged; pick a longer fixture or the redaction assertion below proves nothing", sessionID)
-		}
-		for _, tc := range []struct {
-			key  capture.AttrName
-			want string
-		}{
-			{"session", wantID},
-			{"client_ip", "192.0.2.1"}, // httptest.NewRequest's RemoteAddr, host only
-		} {
-			if got, ok := records.AttrValue(wsAttachMsg, tc.key); !ok || got != tc.want {
-				t.Errorf("attach record %s = %q (present=%v), want %q", tc.key, got, ok, tc.want)
-			}
-		}
-		if got, ok := records.AttrValue(wsAttachMsg, "request_id"); !ok || got == "" {
-			t.Errorf("attach record request_id = %q (present=%v), want the id the access log and the response header carry; without it the attach cannot be correlated", got, ok)
-		}
-		// The full token must not reach the log under ANY key or in the message:
-		// truncation is the whole point of routing the id through LogID.
-		for _, r := range records.Records() {
-			if strings.Contains(r.Message, sessionID) {
-				t.Errorf("record message %q carries the full session id", r.Message)
-			}
-			r.Attrs(func(a slog.Attr) bool {
-				if strings.Contains(a.Value.String(), sessionID) {
-					t.Errorf("record attr %q = %q carries the full session id; a leaked log line would be a working credential", a.Key, a.Value)
-				}
-				return true
-			})
-		}
-	})
-
-	t.Run("non-upgrade request is left to the access log", func(t *testing.T) {
-		records := do(t, false)
-		if got := records.CountLevel(slog.LevelInfo, wsAttachMsg); got != 0 {
-			t.Errorf("%q Info count = %d for a request without the upgrade headers, want 0; that shape is the access logger's, which logs it with the engine's 426; log = %q",
-				wsAttachMsg, got, records.Messages())
-		}
-	})
-}
-
-// TestIsWebSocketUpgrade_agreesWithTheEngineHandshake cross-checks the app's
-// header-matching predicate — wsAttachLog's "an attach was attempted" test —
-// against the ONLY implementation that decides whether a /ws request really
-// becomes a stream: the engine's coder/websocket handshake, driven over a real
-// server. TestIsWebSocketUpgrade_requiresBothListTokens
-// states what THIS app believes an upgrade is; nothing asserts the engine agrees,
-// and every disagreement is silent -- a request the engine refuses that this
-// predicate calls an attach records an attach that never happened, and one the
-// engine upgrades that the predicate calls a plain request leaves the ONE request
-// carrying a session capability token with no attach record at all (the CWE-778
-// silence wsAttachLog exists to remove).
-// The expectations here are DERIVED from the handshake rather than restated, so a
-// coder/websocket or engine bump that changes header matching fails this test
-// instead of quietly re-opening that silence.
-//
-// Only the two upgrade headers vary; method, Sec-WebSocket-Version,
-// Sec-WebSocket-Key and Origin are held at the values a real handshake carries,
-// because those are the engine's OTHER refusal reasons and this predicate
-// deliberately does not model them. Nothing in this app models them any more:
-// the access log stopped predicting admission when it adopted
-// httpserver.WithSkipUpgrades, and TestAccessLogSkipsOnlyCompletedUpgrades covers
-// each of those refusals from the outcome side.
-func TestIsWebSocketUpgrade_agreesWithTheEngineHandshake(t *testing.T) {
-	mux, _, csp, id := mustStartSession(t, newTestDeps(true))
-
-	srv := httptest.NewServer(buildHandler(mux, nil, csp, nil))
-	t.Cleanup(srv.Close)
-
-	cases := []struct {
-		name       string
-		upgrade    []string
-		connection []string
-	}{
-		{name: "canonical handshake", upgrade: []string{"websocket"}, connection: []string{"Upgrade"}},
-		{name: "comma lists", upgrade: []string{"h2c, websocket"}, connection: []string{"keep-alive, upgrade"}},
-		{name: "repeated field lines, mixed case, padded", upgrade: []string{"h2c", " WebSocket "}, connection: []string{"keep-alive", "UPGRADE"}},
-		{name: "token substrings only", upgrade: []string{"websocket-v2"}, connection: []string{"upgrader"}},
-		{name: "upgrade header alone", upgrade: []string{"websocket"}},
-		{name: "connection header alone", connection: []string{"upgrade"}},
-		{name: "no upgrade headers at all"},
+	if got := records.CountLevel(slog.LevelInfo, attachMsg); got != 1 {
+		t.Fatalf("%q Info count = %d, want 1; the attach line must sit OUTSIDE the host gate; log = %q",
+			attachMsg, got, records.Messages())
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := newWSUpgradeRequest(t, srv.URL, string(id), srv.URL)
-			req.Header.Del("Upgrade")
-			req.Header.Del("Connection")
-			for _, v := range tc.upgrade {
-				req.Header.Add("Upgrade", v)
-			}
-			for _, v := range tc.connection {
-				req.Header.Add("Connection", v)
-			}
-
-			// The same header set the server will see, so the predicate is
-			// judged on exactly the request the handshake judges.
-			probe := httptest.NewRequest(http.MethodGet, terminal.WSPath+"?session="+string(id), http.NoBody)
-			probe.Header = req.Header.Clone()
-			predicate := isWebSocketUpgrade(probe)
-
-			resp, doErr := srv.Client().Do(req)
-			if doErr != nil {
-				t.Fatalf("/ws handshake: %v", doErr)
-			}
-			defer resp.Body.Close()
-			upgraded := resp.StatusCode == http.StatusSwitchingProtocols
-
-			if predicate != upgraded {
-				t.Errorf("isWebSocketUpgrade = %v but the engine handshake returned %d (upgraded=%v); the access-log skip and the real upgrade must never disagree",
-					predicate, resp.StatusCode, upgraded)
-			}
-		})
+	if got, ok := records.AttrValue(attachMsg, "client_ip"); !ok || got != "203.0.113.5" {
+		t.Errorf("attach line client_ip = %q (present=%v), want the forwarded 203.0.113.5 the trusted proxy vouches for", got, ok)
+	}
+	want := w.Header().Get(httpserver.HeaderRequestID)
+	if got, ok := records.AttrValue(attachMsg, "request_id"); !ok || want == "" || got != want {
+		t.Errorf("attach line request_id = %q (present=%v), want the refusal's %s %q; the line must sit inside Logging",
+			got, ok, httpserver.HeaderRequestID, want)
 	}
 }
 

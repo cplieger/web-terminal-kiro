@@ -1489,10 +1489,10 @@ func canonicalPathGuard(next http.Handler) http.Handler {
 }
 
 // buildHandler wraps the route mux in the middleware stack: Logging -> Recoverer ->
-// Gzip -> wsAttachLog -> SecurityHeaders -> host allowlist -> canonicalPathGuard ->
+// Gzip -> AttachLog -> SecurityHeaders -> host allowlist -> canonicalPathGuard ->
 // crossOrigin -> mux. The order is the contract: Logging outermost sees every final
 // status; Recoverer inside it records the 500, and Gzip inside Recoverer still answers
-// it; wsAttachLog outside the host gate logs a rejected Host; SecurityHeaders outside
+// it; AttachLog outside the host gate logs a rejected Host; SecurityHeaders outside
 // the origin gate decorates a refusal; the host allowlist before the origin gate, since
 // rebinding makes Origin and Host agree; canonicalPathGuard before it, so the loopback
 // exemption only sees a path the mux routes as written.
@@ -1523,7 +1523,9 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 		// unbuffered and identity; a /ws 101 is never a compression candidate and its
 		// hijack passes through; StaticHandler's assets arrive already gzipped.
 		httpserver.Gzip(),
-		wsAttachLog(trustedProxies),
+		terminal.AttachLog(slog.Default(), func(r *http.Request) string {
+			return httpserver.ClientIP(r, trustedProxies...)
+		}),
 		httpserver.SecurityHeaders(
 			httpserver.WithCSP(csp),
 			// Untrusted child output renders clickable OSC 8 links, so COOP severs
@@ -1568,61 +1570,6 @@ func loopbackExempt(r *http.Request) bool {
 	}
 	_, ok := loopbackSurface(p)
 	return ok
-}
-
-// wsAttachMsg is the message of the /ws attach record wsAttachLog emits. A const so
-// a test can pin the exact wording without a second copy of the literal (goconst).
-const wsAttachMsg = "terminal attach attempt"
-
-// wsAttachLog records one line per /ws UPGRADE attempt. The access logger skips
-// admitted streams and neither the engine's WebSocketHandler nor the per-session
-// Handler logs an attach, so without this the request that PRESENTS the session
-// capability token is the only request to this server with no record at all: a
-// leaked id could be replayed with nothing to show an operator afterwards (CWE-778).
-// Logged at request start, so a rejected Host or unknown-session close is recorded
-// too, and the attacker-chosen session param stays an attribute the handler quotes.
-func wsAttachLog(trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == terminal.WSPath && isWebSocketUpgrade(r) {
-				slog.Info(wsAttachMsg,
-					"session", terminal.LogID(terminal.SessionID(r.URL.Query().Get("session"))),
-					"client_ip", httpserver.ClientIP(r, trustedProxies...),
-					"request_id", httpserver.RequestIDFromContext(r.Context()))
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// isWebSocketUpgrade reports whether r carries the RFC 6455 upgrade signal. It is
-// wsAttachLog's ATTEMPT predicate, which is a different question from the access
-// log's: that one asks whether a request ENDED as a stream, after the fact. This
-// asks whether a request is trying to attach, BEFORE the handshake runs, because the
-// session capability token is in the query string and every attempt that looks like
-// an attach must leave its audit record even when the handshake is malformed. An
-// attempt predicate cannot be replaced by an outcome: by the time the outcome is
-// known, the request that presented the token may already have been refused.
-func isWebSocketUpgrade(r *http.Request) bool {
-	return headerHasToken(r, "Upgrade", "websocket") &&
-		headerHasToken(r, "Connection", "upgrade")
-}
-
-// headerHasToken reports whether any field value of the named header carries token
-// as a comma-separated element, case-insensitively. Both headers are comma-lists
-// that may also arrive as repeated field lines (RFC 7230 3.2.2), and the engine's
-// websocket.Accept matches them exactly this way — so this predicate must too, or
-// wsAttachLog's attach record and the actual upgrade disagree about which requests
-// were trying to attach.
-func headerHasToken(r *http.Request, name, token string) bool {
-	for _, v := range r.Header.Values(name) {
-		for opt := range strings.SplitSeq(v, ",") {
-			if strings.EqualFold(strings.TrimSpace(opt), token) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // containCgroupRoot is the container's own cgroup v2 root under a private cgroup
