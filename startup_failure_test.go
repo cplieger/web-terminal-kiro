@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
+	"golang.org/x/sys/unix"
 )
 
 // mainChildEnv and mainChildArg together make the test binary run main instead
@@ -87,12 +88,15 @@ func logfmtFields(t *testing.T, line string) map[string]string {
 // TestFailedStartLogsAboveTheErrorLevel pins, through main, that a failed start
 // is never silent: LOG_LEVEL accepts levels above error, and the one failure
 // record must still reach stderr, alone, as a text record without the WORK_DIR
-// value. A missing WORK_DIR fails before anything under /config is touched.
+// value. The tools tree and HOME point at temp dirs, so a child that got past
+// the work-dir check would still never write the host's.
 func TestFailedStartLogsAboveTheErrorLevel(t *testing.T) {
 	const credential = "hunter2-cred-7f3a91"
 	t.Setenv("LOG_LEVEL", "error+1")
 	t.Setenv("LISTEN_ADDR", "127.0.0.1:0")
 	t.Setenv("WORK_DIR", filepath.Join(t.TempDir(), credential))
+	t.Setenv("KIRO_CLI_TOOLS_DIR", filepath.Join(t.TempDir(), "tools"))
+	t.Setenv("HOME", t.TempDir())
 
 	stderr, records, code := runMainChild(t)
 
@@ -172,10 +176,10 @@ func TestStartupFailureLeavesTheSharedLoggerAlone(t *testing.T) {
 // TestCheckWorkDirNamesTheShapeItRejected pins that the work-dir failures keep
 // distinct remedies, each at the work_dir stage, and never carry the path: one
 // message for all of them would tell an operator whose mount is present but
-// unreadable to add a mount that is already there.
+// cannot be entered to add a mount that is already there.
 //
-// The unreadable cases are skipped as root, which reads and traverses a 0000
-// directory, so they would describe the container rather than the rule.
+// The cannot-be-entered cases are skipped as root, which traverses a 0000
+// directory; TestCheckWorkDirRefusesADeniedSearch drives that refusal as root.
 func TestCheckWorkDirNamesTheShapeItRejected(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "no-such-dir")
 	regular := filepath.Join(t.TempDir(), "notadir")
@@ -188,12 +192,12 @@ func TestCheckWorkDirNamesTheShapeItRejected(t *testing.T) {
 		want string
 		skip bool
 	}{
-		"absent":       {path: absent, want: "WORK_DIR does not exist"},
-		"regular file": {path: regular, want: "WORK_DIR is not a directory"},
-		"unreadable":   {path: unreadableChildPath(t), want: "WORK_DIR is not readable", skip: asRoot},
+		"absent":                   {path: absent, want: "WORK_DIR does not exist"},
+		"regular file":             {path: regular, want: "WORK_DIR is not a directory"},
+		"parent cannot be entered": {path: unreadableChildPath(t), want: workDirNotEnterablePrefix, skip: asRoot},
 		// Stat succeeds through a searchable parent, so only the search check sees it.
-		"mode 000 under a searchable parent": {path: lockedDir(t, 0o000), want: "WORK_DIR is not readable", skip: asRoot},
-		"listable but not enterable":         {path: lockedDir(t, 0o400), want: "WORK_DIR is not readable", skip: asRoot},
+		"mode 000 under a searchable parent": {path: lockedDir(t, 0o000), want: workDirNotEnterablePrefix, skip: asRoot},
+		"listable but not enterable":         {path: lockedDir(t, 0o400), want: workDirNotEnterablePrefix, skip: asRoot},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.skip {
@@ -213,6 +217,39 @@ func TestCheckWorkDirNamesTheShapeItRejected(t *testing.T) {
 				t.Errorf("stage = %q, want %q", got, stageWorkDir)
 			}
 		})
+	}
+}
+
+const workDirNotEnterablePrefix = "WORK_DIR cannot be entered: "
+
+// TestCheckWorkDirRefusesADeniedSearch pins, under any euid, that a directory
+// the process may not search is refused at the work_dir stage with the
+// cannot-be-entered remedy, the errno kept and the path left out.
+func TestCheckWorkDirRefusesADeniedSearch(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hunter2-cred-7f3a91")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	saved := workDirSearch
+	t.Cleanup(func() { workDirSearch = saved })
+	workDirSearch = func(string) error { return unix.EACCES }
+
+	err := checkWorkDir(dir)
+
+	if err == nil {
+		t.Fatal("checkWorkDir() with search denied = nil, want an error")
+	}
+	if !strings.HasPrefix(err.Error(), workDirNotEnterablePrefix) {
+		t.Errorf("checkWorkDir() = %q, want it to start with %q", err, workDirNotEnterablePrefix)
+	}
+	if !errors.Is(err, unix.EACCES) {
+		t.Errorf("checkWorkDir() = %q, want it to wrap EACCES", err)
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("checkWorkDir() = %q carries the path", err)
+	}
+	if got := stageOf(err); got != stageWorkDir {
+		t.Errorf("stage = %q, want %q", got, stageWorkDir)
 	}
 }
 

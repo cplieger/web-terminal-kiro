@@ -132,14 +132,9 @@ func resolveScrollback() *int {
 const catalogRefreshKey = "TOOL_CATALOG_REFRESH"
 
 // parseCatalogRefresh turns TOOL_CATALOG_REFRESH into the tools catalog's refresh
-// interval through scheduler.ParseInterval. Unset or blank gives
-// toolbelt.DefaultCatalogRefresh, "off" or "disabled" (ASCII letters in any case)
-// gives 0, which turns the schedule off, and anything else is a Go duration: 0 also
-// turns the schedule off, and a positive value is kept between
-// toolbelt.MinCatalogRefresh and toolbelt.MaxCatalogRefresh. A value that does not
-// parse, or is negative, gives the default. The scheduler warns about a rejected or
-// clamped value by the variable's name and the default or bound it applied, never
-// the value, because a compose expansion mistake could put a credential in it.
+// interval through scheduler.ParseInterval, with toolbelt.DefaultCatalogRefresh as
+// the default and toolbelt.MinCatalogRefresh and toolbelt.MaxCatalogRefresh as the
+// bounds. Any result other than ModeBuiltin gives 0, which turns the schedule off.
 func parseCatalogRefresh(raw string) time.Duration {
 	s := scheduler.ParseInterval(raw, toolbelt.DefaultCatalogRefresh,
 		scheduler.WithBounds(toolbelt.MinCatalogRefresh, toolbelt.MaxCatalogRefresh),
@@ -283,7 +278,7 @@ const shutdownGrace = 5 * time.Second
 // are the strings an operator's log search matches, so changing one is a breaking
 // change to the log surface.
 const (
-	stageWorkDir = "work_dir" // the /workspace mount is absent, unreadable or not a directory
+	stageWorkDir = "work_dir" // the /workspace mount is absent, cannot be entered or is not a directory
 	stageStatic  = "static"   // the embedded static tree is unusable
 	stageListen  = "listen"   // the listener could not bind
 	stageServe   = "serve"    // the HTTP server exited with an error
@@ -334,7 +329,7 @@ func setupLogging() {
 }
 
 // checkWorkDir refuses a work directory this process cannot enter, in one of
-// three shapes: absent, present but unreadable, or not a directory. Only an
+// three shapes: absent, present but cannot be entered, or not a directory. Only an
 // absent directory is a missing-mount mistake, and the other two would send the
 // operator to add a mount that is already there, so each error carries its own
 // remedy. No error names the path, which a miswired variable could fill with a
@@ -347,22 +342,26 @@ func checkWorkDir(workDir string) error {
 	case err != nil:
 		// Present but unstattable: EACCES on a parent, ELOOP on a symlinked
 		// target, an EIO from the backing volume.
-		return workDirUnreadable(errors.Unwrap(err))
+		return workDirNotEnterable(errors.Unwrap(err))
 	// The engine sets cmd.Dir here, so a regular file passes startup and fails
 	// only when the PTY child can't spawn on first connect.
 	case !fi.IsDir():
 		return atStage(stageWorkDir, errors.New("WORK_DIR is not a directory: the mount target is a file or device; bind-mount a host directory to /workspace in compose.yaml"))
 	}
-	if errno := searchErrno(workDir); errno != nil {
-		return workDirUnreadable(errno)
+	if errno := workDirSearch(workDir); errno != nil {
+		return workDirNotEnterable(errno)
 	}
 	return nil
 }
 
-// workDirUnreadable takes the errno alone: the *fs.PathError around it quotes
+// workDirSearch is searchErrno, held in a var so a test running as root, which
+// the kernel never denies search, can still drive the refusal.
+var workDirSearch = searchErrno
+
+// workDirNotEnterable takes the errno alone: the *fs.PathError around it quotes
 // the path.
-func workDirUnreadable(errno error) error {
-	return atStage(stageWorkDir, fmt.Errorf("WORK_DIR is not readable: the mount exists but this process cannot enter it; check the bind source's permissions and its parent directories: %w", errno))
+func workDirNotEnterable(errno error) error {
+	return atStage(stageWorkDir, fmt.Errorf("WORK_DIR cannot be entered: the mount exists but this process cannot enter it; check the bind source's permissions and its parent directories: %w", errno))
 }
 
 // warnIfExposed warns when LISTEN_ADDR is not loopback: a client that can

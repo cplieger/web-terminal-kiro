@@ -14,8 +14,8 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.6 h1:4AaYQ+y26/2R/yW0x+GXpnjGnWkCpFt
 github.com/cplieger/go/health/v2 v2.1.0-dev.6/go.mod h1:X9I5HLjT+ENlg61hNPZWNDldiW3wXPG3anNmcBRNPPM=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.13 h1:auxIhHLiqn5aIHTZUXOgiWmbOn8KAkozAbTYmlc9NDE=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.13/go.mod h1:XS+JwLtU0iNtINccsx/k/S9IzcEzAp7Wy48NJBzl848=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.36 h1:adgsvNpw68Hc5SJMj0ZknJ669DnD6IUle8IVqbGohCo=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.36/go.mod h1:KNn/PLGlsQNRsobIaIn183R7Fmp+cz/bNDIM53W8DLY=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.37 h1:x9t6mtw9uxPsRf1Wk9op5CZ/6zMpL1THSGFkkxUSInA=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.37/go.mod h1:KNn/PLGlsQNRsobIaIn183R7Fmp+cz/bNDIM53W8DLY=
 github.com/cplieger/go/httpwire v1.0.0-dev.57 h1:gJm3Q4255Wy2MvhHNDm3HW6EcxV9u4TLTg7gvrze9co=
 github.com/cplieger/go/httpwire v1.0.0-dev.57/go.mod h1:RISp0It9206wSIzWG+tSEMMENLBavugr3XXTZz73oL4=
 github.com/cplieger/go/jsonx v1.2.0-dev.8 h1:n2OcnB2U7QSMlHtirl4edgX9m54UU374SQ+owUF+jjU=
@@ -40,8 +40,8 @@ github.com/cplieger/go/textsafe v1.2.0-dev.2 h1:FikQwsu/ZiLL0h2xUoFFkE9r+hG3QDxx
 github.com/cplieger/go/textsafe v1.2.0-dev.2/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
 github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocvkBm5UPO1ug=
 github.com/cplieger/go/urlform v1.3.0-dev.2/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.109 h1:JRGTirW84cV08qtIq1o/2dH+XM1DEJMgkgXqETOnJ3E=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.109/go.mod h1:SylSOsBVl7oJ032tYcrqvliWxY19sZHPhxRik1DW90Q=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.110 h1:mcDAXM3IFtVPRC36PKw1TXlbeFZdp0CCb52gMvoVTf8=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.110/go.mod h1:SylSOsBVl7oJ032tYcrqvliWxY19sZHPhxRik1DW90Q=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.54 h1:r6H7S9csjDvqoUfIFdnJQkKz1gVTt6fyD3cmMKNV5jE=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.54/go.mod h1:ZFU6ongqFaF2MDXaGFyKC32lnQdC6AbA+B6NFFoVaHA=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=

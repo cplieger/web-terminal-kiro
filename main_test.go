@@ -1573,27 +1573,44 @@ func TestParseTrustedInstallUIDs(t *testing.T) {
 }
 
 // TestParseCatalogRefresh_warnsByNameOnly pins which TOOL_CATALOG_REFRESH values
-// warn, and that no supplied value reaches a log record: a compose expansion
-// mistake can put a credential on this key (CWE-532).
+// warn, each warning's message and exact attribute set, and that no supplied value
+// reaches a log record: a compose expansion mistake can put a credential on this
+// key (CWE-532).
 // Serial: capture.Default mutates the process-global default logger.
 func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	const token = "s3cr3t-token-abc123"
+	const unparseable = "cannot parse interval, using default"
+	fellBack := map[string]attrCheck{
+		"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
+	}
+	clampedTo := func(bound time.Duration) map[string]attrCheck {
+		return map[string]attrCheck{"name": wantString(catalogRefreshKey), "clamped_to": wantString(bound.String())}
+	}
 	cases := map[string]struct {
-		raw       string
-		want      time.Duration
-		wantWarns int
+		raw  string
+		want time.Duration
+		// msg is the one Warn's message, and schema its attributes; an empty msg
+		// means the value is silent.
+		msg    string
+		schema map[string]attrCheck
 	}{
-		"token-shaped value falls back and warns by name": {token, toolbelt.DefaultCatalogRefresh, 1},
-		"negative duration falls back and warns by name":  {"-5m", toolbelt.DefaultCatalogRefresh, 1},
+		"token-shaped value falls back and warns by name": {token, toolbelt.DefaultCatalogRefresh, unparseable, fellBack},
+		"negative duration falls back and warns by name": {
+			"-5m", toolbelt.DefaultCatalogRefresh, "interval is negative, using default", fellBack,
+		},
 		// Go duration units are case-sensitive, so a case-varied unit is rejected
 		// even though "OFF" is accepted.
-		"a case-varied unit is rejected":           {"24H", toolbelt.DefaultCatalogRefresh, 1},
-		"below the minimum is clamped with a warn": {"30m", toolbelt.MinCatalogRefresh, 1},
-		"above the maximum is clamped with a warn": {"721h", toolbelt.MaxCatalogRefresh, 1},
-		"unset is the silent default":              {"", toolbelt.DefaultCatalogRefresh, 0},
-		"off disables the schedule silently":       {"off", 0, 0},
-		"zero disables the schedule silently":      {"0", 0, 0},
-		"a duration inside the bounds is silent":   {"6h", 6 * time.Hour, 0},
+		"a case-varied unit is rejected": {"24H", toolbelt.DefaultCatalogRefresh, unparseable, fellBack},
+		"below the minimum is clamped with a warn": {
+			"30m", toolbelt.MinCatalogRefresh, "interval clamped", clampedTo(toolbelt.MinCatalogRefresh),
+		},
+		"above the maximum is clamped with a warn": {
+			"721h", toolbelt.MaxCatalogRefresh, "interval clamped", clampedTo(toolbelt.MaxCatalogRefresh),
+		},
+		"unset is the silent default":            {raw: "", want: toolbelt.DefaultCatalogRefresh},
+		"off disables the schedule silently":     {raw: "off", want: 0},
+		"zero disables the schedule silently":    {raw: "0", want: 0},
+		"a duration inside the bounds is silent": {raw: "6h", want: 6 * time.Hour},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1602,8 +1619,18 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 			if got := parseCatalogRefresh(tc.raw); got != tc.want {
 				t.Errorf("parseCatalogRefresh(%q) = %v, want %v", tc.raw, got, tc.want)
 			}
-			if got := records.CountLevel(slog.LevelWarn, ""); got != tc.wantWarns {
-				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), tc.wantWarns, got)
+			wantWarns := 0
+			if tc.msg != "" {
+				wantWarns = 1
+			}
+			if got := records.CountLevel(slog.LevelWarn, ""); got != wantWarns {
+				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), wantWarns, got)
+			}
+			if tc.msg != "" {
+				if got := records.Messages(); len(got) != 1 || got[0] != tc.msg {
+					t.Errorf("log = %q, want the single message %q", got, tc.msg)
+				}
+				assertAttrSchema(t, records, slog.LevelWarn, tc.msg, tc.schema)
 			}
 			if tc.raw != "" && logContains(records, tc.raw) {
 				t.Errorf("log = %q carries the raw TOOL_CATALOG_REFRESH value; a compose expansion mistake can put a credential on this key, so a rejected or clamped value must be warned about by NAME only",
@@ -2547,43 +2574,6 @@ func TestParseCatalogRefreshOutcomes(t *testing.T) {
 			if got := parseCatalogRefresh(raw); got != want {
 				t.Errorf("parseCatalogRefresh(%q) = %v, want %v", raw, got, want)
 			}
-		})
-	}
-}
-
-// TestParseCatalogRefreshWarningText pins the exact warning each rejected or
-// clamped TOOL_CATALOG_REFRESH value writes: the message, and an attribute set
-// holding only the variable's name and the default or bound applied, so an
-// operator's log query keeps matching and no supplied value can ride along.
-// Serial: capture.Default mutates the process-global default logger.
-func TestParseCatalogRefreshWarningText(t *testing.T) {
-	for raw, tc := range map[string]struct {
-		msg    string
-		schema map[string]attrCheck
-	}{
-		"s3cr3t-token": {"cannot parse interval, using default", map[string]attrCheck{
-			"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
-		}},
-		"-5m": {"interval is negative, using default", map[string]attrCheck{
-			"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
-		}},
-		"30m": {"interval clamped", map[string]attrCheck{
-			"name": wantString(catalogRefreshKey), "clamped_to": wantString(toolbelt.MinCatalogRefresh.String()),
-		}},
-		"721h": {"interval clamped", map[string]attrCheck{
-			"name": wantString(catalogRefreshKey), "clamped_to": wantString(toolbelt.MaxCatalogRefresh.String()),
-		}},
-	} {
-		t.Run("value="+raw, func(t *testing.T) {
-			records := capture.Default(t)
-			parseCatalogRefresh(raw)
-			if n := records.CountLevel(slog.LevelWarn, ""); n != 1 {
-				t.Fatalf("log = %q, want exactly one Warn (got %d)", records.Messages(), n)
-			}
-			if got := records.Messages(); len(got) != 1 || got[0] != tc.msg {
-				t.Errorf("log = %q, want the single message %q", got, tc.msg)
-			}
-			assertAttrSchema(t, records, slog.LevelWarn, tc.msg, tc.schema)
 		})
 	}
 }
