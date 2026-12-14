@@ -30,6 +30,7 @@ The page comes from [web-terminal-ui](https://github.com/cplieger/web-terminal-u
 - Tap the terminal to focus it. A button returns to the bottom and follows new output again.
 - A status dot on each tab shows whether its session is working, done, failed or waiting for your answer. The waiting dot clears once the question is answered, denied or cancelled, including a question raised by a workflow step or a subagent.
 - Input methods for composed characters, keyboard access, themes and reduced motion.
+- A screen reader reads a long paste's progress once, when it starts, while the count keeps moving on screen. If you cancel the paste, it reads "Paste cancelled". A failed start, or a tab that cannot be opened, closed, renamed or moved, is read at once, ahead of anything else, and its error toast stays until you dismiss it.
 
 ## Recovery after sleep and dropped connections
 

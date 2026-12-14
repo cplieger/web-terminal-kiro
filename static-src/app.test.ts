@@ -512,24 +512,33 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     appendTerminalRoot();
     await importApp();
     const { toast } = createTerminalMock.mock.calls[0]?.[1] as {
-      toast: (t: { message: string; ms?: number; sticky?: boolean }) => {
+      toast: (t: {
+        message: string;
+        ms?: number;
+        sticky?: boolean;
+        busy?: boolean;
+        severity?: "info" | "success" | "warning" | "danger";
+      }) => {
         update(message: string): void;
         dismiss(): void;
       };
     };
 
-    const handle = toast({ message: "Pasting: 1 KiB", ms: 4000, sticky: true });
+    const handle = toast({ message: "Pasting: 1 KB", ms: 4000, sticky: true, busy: true });
     expect(toastMock).toHaveBeenLastCalledWith({
-      title: "Pasting: 1 KiB",
+      title: "Pasting: 1 KB",
       life: 4000,
       sticky: true,
+      busy: true,
     });
-    // ui's update replaces the whole options, so life and sticky must ride along.
-    handle.update("Pasting: 2 KiB");
+    // ui's update replaces the whole options, so life, sticky and busy must ride
+    // along: an update without busy is ui's outcome, which it says.
+    handle.update("Pasting: 2 KB");
     expect(toastHandle.update).toHaveBeenCalledExactlyOnceWith({
-      title: "Pasting: 2 KiB",
+      title: "Pasting: 2 KB",
       life: 4000,
       sticky: true,
+      busy: true,
     });
     handle.dismiss();
     expect(toastHandle.dismiss).toHaveBeenCalledOnce();
@@ -538,6 +547,28 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     toast({ message: "Copied" });
     expect(toastMock.mock.lastCall).toStrictEqual([{ title: "Copied" }]);
   });
+
+  it.each(["info", "success", "warning", "danger"] as const)(
+    "maps the terminal's %s severity onto ui's kind of that name, on show and update",
+    async (severity) => {
+      appendTerminalRoot();
+      await importApp();
+      const { toast } = createTerminalMock.mock.calls[0]?.[1] as {
+        toast: (t: { message: string; severity?: typeof severity }) => {
+          update(message: string): void;
+        };
+      };
+
+      toast({ message: "Could not start the terminal", severity }).update("Still failing");
+
+      expect(toastMock.mock.lastCall).toStrictEqual([
+        { title: "Could not start the terminal", kind: severity },
+      ]);
+      expect(toastHandle.update.mock.lastCall).toStrictEqual([
+        { title: "Still failing", kind: severity },
+      ]);
+    },
+  );
 
   it("passes the #loading element to createTerminal when it is present", async () => {
     appendTerminalRoot();
