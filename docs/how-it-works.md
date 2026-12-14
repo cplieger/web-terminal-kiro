@@ -70,4 +70,5 @@ A refusal from the server is a JSON body with `code`, `message`, `remediation` a
 
 - [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) is the terminal engine behind this app, a Go server half and a TypeScript drawing half.
 - [web-terminal-ui](https://github.com/cplieger/web-terminal-ui) is the touch-first browser page this app is built on.
+- [@cplieger/ui](https://github.com/cplieger/ui) supplies the page's toasts and screen-reader announcements, so a copy, a paste or a failed start is shown and spoken.
 - [toolbelt](https://github.com/cplieger/toolbelt) is the tools engine this app runs, and its `pin` package downloads, verifies and activates kiro-cli at runtime.

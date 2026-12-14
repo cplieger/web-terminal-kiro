@@ -180,7 +180,7 @@ Web Terminal for Kiro serves no metrics and ships no alert rules. The image has 
 
 ## Credits
 
-Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All three are by the same author.
+Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui), its toasts and screen-reader announcements come from [@cplieger/ui](https://github.com/cplieger/ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All four are by the same author.
 
 ## Contributing
 
@@ -194,6 +194,6 @@ This project was built with AI assistance. The human maintainer defines architec
 
 ## License
 
-MPL-2.0. See [LICENSE](LICENSE). The image carries the license text of every bundled component under `/usr/share/licenses/`.
+MPL-2.0. See [LICENSE](LICENSE). The image carries its own license text and that of every Go module built into it under `/usr/share/licenses/`. @cplieger/web-terminal-engine, @cplieger/web-terminal-ui and @cplieger/ui serve their LICENSE and NOTICE beside their code at `/vendor/cplieger-<package>/`.
 
-The image redistributes two web fonts under their own licences, each served beside the font it covers. Monaspace Neon NF is under the SIL Open Font License 1.1 (`/vendor/fonts/MonaspaceNeonNF-LICENSE`). Web Terminal Glyphs, the tiling overlay listed ahead of it, is under Apache-2.0 (`/vendor/fonts/WebTerminalGlyphs-LICENSE`, with its `/vendor/fonts/WebTerminalGlyphs-NOTICE`).
+The image redistributes web fonts and icons under their own licences, each served beside the files it covers. Monaspace Neon NF is under the SIL Open Font License 1.1 (`/vendor/fonts/MonaspaceNeonNF-LICENSE`). Web Terminal Glyphs, the tiling overlay listed ahead of it, is under Apache-2.0 (`/vendor/fonts/WebTerminalGlyphs-LICENSE`, with its `/vendor/fonts/WebTerminalGlyphs-NOTICE`). The toast stylesheet from @cplieger/ui brings the Atkinson Hyperlegible fonts, under the SIL Open Font License 1.1 (`/vendor/cplieger-ui/fonts/`), and icons drawn from Lucide and Feather, under ISC and MIT (`/vendor/cplieger-ui/icons/LICENSE-lucide`).

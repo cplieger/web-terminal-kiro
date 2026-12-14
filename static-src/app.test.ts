@@ -26,14 +26,32 @@ import pageCss from "./node_modules/@cplieger/web-terminal-ui/css/page.css?raw";
 
 // app.ts imports createTerminal and presetAgentTabbed; mock both.
 // presetAgentTabbedMock returns a sentinel the assertions match against.
-const { createTerminalMock, presetAgentTabbedMock, localScrollbackStorageMock } = vi.hoisted(
-  () => ({
+const {
+  createTerminalMock,
+  presetAgentTabbedMock,
+  localScrollbackStorageMock,
+  announceMock,
+  installAnnouncerMock,
+  toastMock,
+  toastHandle,
+} = vi.hoisted(() => {
+  const toastHandle = { update: vi.fn(), dismiss: vi.fn() };
+  return {
+    toastHandle,
+    announceMock: vi.fn(),
+    installAnnouncerMock: vi.fn(),
+    toastMock: vi.fn(() => toastHandle),
     createTerminalMock: vi.fn(),
     presetAgentTabbedMock: vi.fn(() => ["preset-features"]),
     // Sentinel: proves the app hands the library's own store through.
     localScrollbackStorageMock: vi.fn(() => ({ kind: "scrollback-store" })),
-  }),
-);
+  };
+});
+vi.mock("@cplieger/ui/announce", () => ({
+  announce: announceMock,
+  installAnnouncer: installAnnouncerMock,
+}));
+vi.mock("@cplieger/ui/toast", () => ({ toast: toastMock }));
 vi.mock("@cplieger/web-terminal-ui", () => ({
   createTerminal: createTerminalMock,
   localScrollbackStorage: localScrollbackStorageMock,
@@ -259,11 +277,12 @@ function appendPristineOverlay({ fade = false } = {}): HTMLElement {
   return overlay;
 }
 
-// A <link rel="stylesheet"> in <head>, matching where index.html declares its
-// stylesheet. beforeEach only clears <body>, so the link must be removed when
-// the test finishes or it leaks to later watchdog tests in this file. Never
-// given an href, so .sheet stays null -- the failed state the sweep keys on,
-// reached with no network round trip. loaded/disabled: the sweep's two gates.
+// The /style.css <link> in <head>, where index.html declares it. beforeEach only
+// clears <body>, so the link must be removed when the test finishes or it leaks
+// to later watchdog tests in this file. Its non-CSS type stops the browser
+// fetching it (HTML link type rule), so .sheet stays null -- the failed state
+// the sweep keys on -- with no network round trip. loaded/disabled: the sweep's
+// two gates.
 function appendHeadStylesheet({
   media,
   disabled = false,
@@ -271,6 +290,8 @@ function appendHeadStylesheet({
 }: { media?: string; disabled?: boolean; loaded?: boolean } = {}): void {
   const link = document.createElement("link");
   link.rel = "stylesheet";
+  link.type = "text/x-unfetched";
+  link.setAttribute("href", "/style.css");
   if (media !== undefined) {
     link.media = media;
   }
@@ -281,7 +302,7 @@ function appendHeadStylesheet({
   if (loaded) {
     // Install a real CSSStyleSheet as an own property, shadowing the
     // prototype accessor -- the only way to reach it since the fixture
-    // deliberately has no href to load.
+    // deliberately loads nothing.
     Object.defineProperty(link, "sheet", { value: new CSSStyleSheet(), configurable: true });
   }
   onTestFinished(() => {
@@ -442,6 +463,8 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
       features: expect.any(Function),
       persistScrollback: { kind: "scrollback-store" },
       split: true,
+      announce: announceMock,
+      toast: expect.any(Function),
       theme: THEME,
     });
     // Passing the function must NOT call it here.
@@ -473,6 +496,49 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     expect(localScrollbackStorageMock).toHaveBeenCalledWith();
   });
 
+  it("hands the terminal ui's announcer, installed once", async () => {
+    appendTerminalRoot();
+
+    await importApp();
+
+    // ui's announce is a no-op until installAnnouncer mounts its live regions.
+    expect(installAnnouncerMock).toHaveBeenCalledExactlyOnceWith();
+    expect(installAnnouncerMock.mock.invocationCallOrder[0]).toBeLessThan(
+      createTerminalMock.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("maps the terminal's toast request onto ui's toast", async () => {
+    appendTerminalRoot();
+    await importApp();
+    const { toast } = createTerminalMock.mock.calls[0]?.[1] as {
+      toast: (t: { message: string; ms?: number; sticky?: boolean }) => {
+        update(message: string): void;
+        dismiss(): void;
+      };
+    };
+
+    const handle = toast({ message: "Pasting: 1 KiB", ms: 4000, sticky: true });
+    expect(toastMock).toHaveBeenLastCalledWith({
+      title: "Pasting: 1 KiB",
+      life: 4000,
+      sticky: true,
+    });
+    // ui's update replaces the whole options, so life and sticky must ride along.
+    handle.update("Pasting: 2 KiB");
+    expect(toastHandle.update).toHaveBeenCalledExactlyOnceWith({
+      title: "Pasting: 2 KiB",
+      life: 4000,
+      sticky: true,
+    });
+    handle.dismiss();
+    expect(toastHandle.dismiss).toHaveBeenCalledOnce();
+
+    // Absent stays absent, so ui's own defaults apply.
+    toast({ message: "Copied" });
+    expect(toastMock.mock.lastCall).toStrictEqual([{ title: "Copied" }]);
+  });
+
   it("passes the #loading element to createTerminal when it is present", async () => {
     appendTerminalRoot();
     const loading = document.createElement("div");
@@ -486,6 +552,8 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
       features: expect.any(Function),
       persistScrollback: { kind: "scrollback-store" },
       split: true,
+      announce: announceMock,
+      toast: expect.any(Function),
       theme: THEME,
       loading,
     });
@@ -699,6 +767,22 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
       "/style.css",
     );
+  });
+
+  it("watchdog ignores a failed ui system.css", () => {
+    // That sheet styles toasts only: without it toasts are unstyled and the
+    // terminal still works, so it must not take the page down.
+    evaluateWatchdog(readWatchdogSource());
+
+    const root = appendTerminalRoot();
+    const overlay = appendPristineOverlay();
+
+    const linkEl = document.createElement("link");
+    linkEl.rel = "stylesheet";
+    linkEl.href = "/vendor/cplieger-ui/css/system.css";
+    dispatchWindowError({ target: linkEl });
+
+    expectPristineOverlayUntouched(overlay, root);
   });
 
   it("watchdog surfaces a stylesheet that failed before the listener was registered", () => {

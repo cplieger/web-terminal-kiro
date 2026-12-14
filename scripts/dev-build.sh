@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds ./web-terminal-kiro-dev-bin, static assets embedded, from the working
-# trees of ../web-terminal-engine and ../web-terminal-ui (ENGINE_DIR=, UI_DIR=
-# override) instead of the published Go module and npm packages. Run it as
+# trees of ../web-terminal-engine, ../web-terminal-ui and ../ui (ENGINE_DIR=,
+# UI_DIR=, CPLIEGER_UI_DIR= override) instead of the published Go module and npm
+# packages. Run it as
 # WORK_DIR=... ./web-terminal-kiro-dev-bin; CONTRIBUTING "Checks" shows a run
 # against a managed kiro-cli install. Not for CI or release: go.work and the
 # binary are gitignored.
@@ -9,8 +10,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ENGINE_DIR="${ENGINE_DIR:-../web-terminal-engine}"
 UI_DIR="${UI_DIR:-../web-terminal-ui}"
+CPLIEGER_UI_DIR="${CPLIEGER_UI_DIR:-../ui}"
 ENGINE_PKG="static-src/node_modules/@cplieger/web-terminal-engine"
 UI_PKG="static-src/node_modules/@cplieger/web-terminal-ui"
+CPLIEGER_UI_PKG="static-src/node_modules/@cplieger/ui"
 # The TS7 native compiler comes from static-src's @typescript/native devDep.
 TSC="static-src/node_modules/.bin/tsc"
 [ -x "$TSC" ] || {
@@ -155,36 +158,32 @@ fetch_pinned() {
 
 # Validate every required checkout input BEFORE go.work is written or the
 # destructive node_modules overlay below starts, so a missing sibling checkout
-# or a typo'd ENGINE_DIR/UI_DIR override fails cleanly instead of half-deleting
+# or a typo'd ENGINE_DIR/UI_DIR/CPLIEGER_UI_DIR override fails cleanly instead of half-deleting
 # the installed packages (repaired only by a fresh npm install).
 for required in \
   "$ENGINE_DIR/web/package.json" "$ENGINE_DIR/web/wire-compatibility.json" \
-  "$UI_DIR/package.json" "$UI_DIR/css/MANIFEST"; do
+  "$UI_DIR/package.json" "$UI_DIR/css/MANIFEST" \
+  "$CPLIEGER_UI_DIR/package.json" "$CPLIEGER_UI_DIR/css/system.css" \
+  "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" \
+  "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE"; do
   [ -f "$required" ] || {
     printf 'error: required local checkout input is not a regular file: %s\n' "$required" >&2
     exit 1
   }
 done
-for required in "$ENGINE_DIR/web/src" "$UI_DIR/src"; do
+for required in "$ENGINE_DIR/web/src" "$UI_DIR/src" "$CPLIEGER_UI_DIR/src" \
+  "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts"; do
   [ -d "$required" ] || {
     printf 'error: required local checkout source directory not found: %s\n' "$required" >&2
     exit 1
   }
 done
-# A src directory that EXISTS but holds no file the overlay would copy is the
-# same failure the image build gates on (engine-src-empty / ui-src-empty), and
-# it has to be caught here too: step [2/7] deletes both installed package src
-# trees before copying, so an empty (or test-only) source tree otherwise slips
-# past preflight and leaves node_modules broken — cp exits on a literal
-# unmatched *.ts, or tsc exits 1 with no input files, in both cases only after
-# the destructive overlay. Match the basename, not the full path (so a checkout
-# path containing 'fuzz' is not itself excluded); a vitest setup file is
-# `*-setup.ts`, and every test-helpers/ is pruned as a DIRECTORY because recursion would otherwise pull test-support modules (which
-# carry no *.test.ts basename) into the vendor emit and make the dev build depend
-# on test-only code typechecking under --strict — the published tarball excludes
-# them, so this keeps the local overlay matching what the image gets. The list
-# captured here IS the list step [2/7] copies, so preflight and execution cannot
-# drift.
+# Each src list is captured before step [2/7] deletes the installed src trees,
+# so an empty or test-only checkout fails here, not after the overlay. Only the
+# basename is matched (a checkout path containing 'fuzz' still counts), and
+# test-helpers/ directories are pruned: the published tarballs exclude them, and
+# an included one would make the vendor emit typecheck test-only code. Step [2/7]
+# copies exactly these lists.
 mapfile -d '' -t engine_src < <(cd "$ENGINE_DIR/web/src" && find . \
   -type d -name 'test-helpers' -prune -o \
   -type f -name '*.ts' ! -name '*.test.ts' ! -name '*fuzz*' ! -name '*-setup.ts' -print0)
@@ -199,6 +198,15 @@ mapfile -d '' -t ui_src < <(cd "$UI_DIR/src" && find . \
 [ "${#ui_src[@]}" -gt 0 ] || {
   printf 'error: ui-src-empty: no eligible *.ts under %s (wrong UI_DIR or src layout change?)\n' \
     "$UI_DIR/src" >&2
+  exit 1
+}
+
+mapfile -d '' -t cplieger_ui_src < <(cd "$CPLIEGER_UI_DIR/src" && find . \
+  -type d -name 'test-helpers' -prune -o \
+  -type f -name '*.ts' ! -name '*.test.ts' ! -name '*fuzz*' ! -name '*-setup.ts' -print0)
+[ "${#cplieger_ui_src[@]}" -gt 0 ] || {
+  printf 'error: cplieger-ui-src-empty: no eligible *.ts under %s (wrong CPLIEGER_UI_DIR or src layout change?)\n' \
+    "$CPLIEGER_UI_DIR/src" >&2
   exit 1
 }
 
@@ -224,9 +232,9 @@ use .
 replace ${ENGINE_MOD} => ${ENGINE_DIR}
 EOF
 
-printf '[2/7] overlay local engine + UI TS into the bundler-resolved packages\n'
-rm -rf "$ENGINE_PKG/src" "$UI_PKG/src"
-mkdir -p "$ENGINE_PKG/src" "$UI_PKG/src"
+printf '[2/7] overlay local engine, UI and @cplieger/ui TS into the bundler-resolved packages\n'
+rm -rf "$ENGINE_PKG/src" "$UI_PKG/src" "$CPLIEGER_UI_PKG/src"
+mkdir -p "$ENGINE_PKG/src" "$UI_PKG/src" "$CPLIEGER_UI_PKG/src"
 cp "$ENGINE_DIR/web/package.json" "$ENGINE_PKG/package.json"
 # The wire-compatibility manifest is a PACKAGE-ROOT file, so the src overlay
 # below does not carry it: without this copy the gate would read whatever the
@@ -250,6 +258,11 @@ for f in "${ui_src[@]}"; do
   mkdir -p "$UI_PKG/src/$(dirname "$f")"
   cp "$UI_DIR/src/$f" "$UI_PKG/src/$f"
 done
+cp "$CPLIEGER_UI_DIR/package.json" "$CPLIEGER_UI_PKG/package.json"
+for f in "${cplieger_ui_src[@]}"; do
+  mkdir -p "$CPLIEGER_UI_PKG/src/$(dirname "$f")"
+  cp "$CPLIEGER_UI_DIR/src/$f" "$CPLIEGER_UI_PKG/src/$f"
+done
 
 # Wire-floor gate, mirroring the Dockerfile step after its vendor fetch: the Go
 # half comes from go.work (the LOCAL engine) and the client half from the overlay
@@ -272,7 +285,7 @@ go build -o "$wirecheck_bin" ./scripts/wirecheck
 rm -f "$wirecheck_bin"
 trap - EXIT
 
-printf '[3/7] tsc: app -> static/app.js (resolves @cplieger/web-terminal-ui)\n'
+printf '[3/7] tsc: app -> static/app.js (resolves @cplieger/web-terminal-ui and @cplieger/ui)\n'
 # Drop the previous emit first so the assertion after step [4/7] observes THIS
 # run's output: static/app.js is gitignored but persistent, so an outDir/rootDir
 # change would otherwise leave a stale file that satisfies the check. The vendor
@@ -281,16 +294,25 @@ printf '[3/7] tsc: app -> static/app.js (resolves @cplieger/web-terminal-ui)\n'
 rm -f static/app.js
 "$TSC" --project static-src/tsconfig.json
 
-printf '[4/7] tsc: engine + UI libs -> static/vendor/\n'
-rm -rf static/vendor/cplieger-web-terminal-engine static/vendor/cplieger-web-terminal-ui
+printf '[4/7] tsc: engine, UI and @cplieger/ui libs -> static/vendor/\n'
+rm -rf static/vendor/cplieger-web-terminal-engine static/vendor/cplieger-web-terminal-ui \
+  static/vendor/cplieger-ui
 # Canonical recipe: scripts/vendor-tsc.sh, shared with the Dockerfile builder, so
 # the dev binary and the image cannot end up compiled with different flags. It
 # collects the whole tree recursively (the engine's is flat today; a future nested
 # module must not be silently dropped) and carries the <label>-src-empty gate.
+# Given entry paths, as for @cplieger/ui, it compiles only those entries and what
+# they import, each checked present, because that package is not served whole.
 bash scripts/vendor-tsc.sh "$TSC" engine "$ENGINE_PKG/src" \
   static/vendor/cplieger-web-terminal-engine
 bash scripts/vendor-tsc.sh "$TSC" ui "$UI_PKG/src" \
   static/vendor/cplieger-web-terminal-ui
+bash scripts/vendor-tsc.sh "$TSC" cplieger-ui "$CPLIEGER_UI_PKG/src" static/vendor/cplieger-ui \
+  feedback/toast/toast.ts feedback/announce/announce.ts
+cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" static/vendor/cplieger-ui/
+cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
+cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/
+cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-ui/
 # Assert the emit produced every module static/index.html loads: a tsconfig
 # outDir/rootDir change or a lib src-layout move otherwise yields a clean
 # build whose page 404s at runtime. Canonical recipe: scripts/assert-emit.sh,

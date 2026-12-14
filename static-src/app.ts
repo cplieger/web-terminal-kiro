@@ -1,3 +1,5 @@
+import { announce, installAnnouncer } from "@cplieger/ui/announce";
+import { toast } from "@cplieger/ui/toast";
 import {
   createTerminal,
   localScrollbackStorage,
@@ -24,6 +26,27 @@ if (loading?.hasAttribute("data-bootstrap-fatal")) {
   );
 }
 
+// No signal: the page's live regions stay for the tab's lifetime.
+installAnnouncer();
+
+// ui's handle.update takes the whole options again, so the base rides along.
+const terminalToast: NonNullable<CreateTerminalOptions["toast"]> = ({ message, ms, sticky }) => {
+  // Keys stay absent rather than undefined (exactOptionalPropertyTypes).
+  const base = {
+    ...(ms === undefined ? {} : { life: ms }),
+    ...(sticky === undefined ? {} : { sticky }),
+  };
+  const handle = toast({ ...base, title: message });
+  return {
+    update: (next) => {
+      handle.update({ ...base, title: next });
+    },
+    dismiss: () => {
+      handle.dismiss();
+    },
+  };
+};
+
 const options: CreateTerminalOptions = {
   // Every session is an agent reporting OSC 9;4, so show its activity dot from
   // creation. attentionIcons additionally requires static/ to serve
@@ -38,6 +61,8 @@ const options: CreateTerminalOptions = {
   // this puts on the device.
   persistScrollback: localScrollbackStorage(),
   split: true,
+  announce,
+  toast: terminalToast,
   // web-terminal-kiro's purple theme. --status-working is the sRGB hex #c6a0ff
   // because its siblings' formula, oklch(78% 0.15 300deg), is outside both sRGB
   // and Display P3, so most displays show a gamut-mapped color that varies with
