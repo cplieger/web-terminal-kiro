@@ -100,7 +100,7 @@ func (r *githubLimitReporter) report(rl toolbelt.GitHubRateLimit, now time.Time)
 	attrs := []any{"secondary", rl.Secondary}
 	wait := "for at least a minute, because GitHub named no reset time"
 	if rl.ResetAt > 0 {
-		reset := time.UnixMilli(rl.ResetAt)
+		reset := time.UnixMilli(int64(rl.ResetAt))
 		if reset.After(r.until) {
 			r.until = reset
 		}
@@ -108,7 +108,7 @@ func (r *githubLimitReporter) report(rl toolbelt.GitHubRateLimit, now time.Time)
 		wait = "until reset_at"
 	}
 	if rl.Limit > 0 {
-		attrs = append(attrs, "limit", rl.Limit)
+		attrs = append(attrs, "limit", int(rl.Limit))
 	}
 	if rl.Authenticated {
 		attrs = append(attrs, "token_env", string(r.tokenEnv),
