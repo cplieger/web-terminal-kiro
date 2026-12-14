@@ -91,10 +91,9 @@ test("a refused image paste shows ui's toast and says it", async ({ page }) => {
 
   await expect
     .poll(() => shownToasts(page), { timeout: 10_000 })
-    .toContainEqual(
-      expect.objectContaining({ title: "Image too large to paste", display: "grid" }),
-    );
-  const [toast] = await shownToasts(page);
+    .toContainEqual(expect.objectContaining({ title: "Image too large to paste" }));
+  const toast = (await shownToasts(page)).find((t) => t.title === "Image too large to paste");
+  expect(toast?.display).toBe("grid");
   expect(toast?.right).toBeGreaterThanOrEqual(0);
   expect(toast?.right).toBeLessThan(64);
   expect(toast?.bottom).toBeGreaterThanOrEqual(0);

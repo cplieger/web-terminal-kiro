@@ -18,7 +18,7 @@ A change to the wire protocol, or to how a route the engine mounts answers, belo
 - `static/app.js`, `static/style.css` and `static/vendor/` are gitignored build output. `go:embed static` embeds whatever the folder holds, so a local build serves what the last run left there.
 - `bash scripts/dev-build.sh` regenerates all three and builds `web-terminal-kiro-dev-bin` from web-terminal-engine, web-terminal-ui and ui checked out beside this repo. `ENGINE_DIR`, `UI_DIR` and `CPLIEGER_UI_DIR` point it elsewhere. Run `npm install` in `static-src/` first.
 - `go generate ./...` rebuilds only `static/app.js`. A build after it serves a page with no terminal, because the library modules under `static/vendor/` are missing.
-- `scripts/dev-build.sh` leaves a `go.work` that points at your engine checkout, and copies of both checkouts' sources in `static-src/node_modules`. Run it again after you change either checkout. To build and test against the published versions again, delete `go.work` and run `npm ci` in `static-src/`.
+- `scripts/dev-build.sh` leaves a `go.work` that points at your engine checkout, and copies of the web-terminal-engine, web-terminal-ui and ui checkouts' sources in `static-src/node_modules`. Run it again after you change any of the three. To build and test against the published versions again, delete `go.work` and run `npm ci` in `static-src/`.
 
 ## Checks
 

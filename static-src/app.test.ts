@@ -277,11 +277,12 @@ function appendPristineOverlay({ fade = false } = {}): HTMLElement {
   return overlay;
 }
 
-// A <link rel="stylesheet"> in <head>, matching where index.html declares its
-// stylesheet. beforeEach only clears <body>, so the link must be removed when
-// the test finishes or it leaks to later watchdog tests in this file. Never
-// given an href, so .sheet stays null -- the failed state the sweep keys on,
-// reached with no network round trip. loaded/disabled: the sweep's two gates.
+// The /style.css <link> in <head>, where index.html declares it. beforeEach only
+// clears <body>, so the link must be removed when the test finishes or it leaks
+// to later watchdog tests in this file. Its non-CSS type stops the browser
+// fetching it (HTML link type rule), so .sheet stays null -- the failed state
+// the sweep keys on -- with no network round trip. loaded/disabled: the sweep's
+// two gates.
 function appendHeadStylesheet({
   media,
   disabled = false,
@@ -289,6 +290,8 @@ function appendHeadStylesheet({
 }: { media?: string; disabled?: boolean; loaded?: boolean } = {}): void {
   const link = document.createElement("link");
   link.rel = "stylesheet";
+  link.type = "text/x-unfetched";
+  link.setAttribute("href", "/style.css");
   if (media !== undefined) {
     link.media = media;
   }
@@ -299,7 +302,7 @@ function appendHeadStylesheet({
   if (loaded) {
     // Install a real CSSStyleSheet as an own property, shadowing the
     // prototype accessor -- the only way to reach it since the fixture
-    // deliberately has no href to load.
+    // deliberately loads nothing.
     Object.defineProperty(link, "sheet", { value: new CSSStyleSheet(), configurable: true });
   }
   onTestFinished(() => {
@@ -533,7 +536,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
 
     // Absent stays absent, so ui's own defaults apply.
     toast({ message: "Copied" });
-    expect(toastMock).toHaveBeenLastCalledWith({ title: "Copied" });
+    expect(toastMock.mock.lastCall).toStrictEqual([{ title: "Copied" }]);
   });
 
   it("passes the #loading element to createTerminal when it is present", async () => {
@@ -766,7 +769,9 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     );
   });
 
-  it("watchdog names ui's stylesheet when that is the one that failed", () => {
+  it("watchdog ignores a failed ui system.css", () => {
+    // That sheet styles toasts only: without it toasts are unstyled and the
+    // terminal still works, so it must not take the page down.
     evaluateWatchdog(readWatchdogSource());
 
     const root = appendTerminalRoot();
@@ -777,10 +782,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     linkEl.href = "/vendor/cplieger-ui/css/system.css";
     dispatchWindowError({ target: linkEl });
 
-    expectFatalOverlayShape(overlay, root);
-    expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
-      "stylesheet at /vendor/cplieger-ui/css/system.css,",
-    );
+    expectPristineOverlayUntouched(overlay, root);
   });
 
   it("watchdog surfaces a stylesheet that failed before the listener was registered", () => {

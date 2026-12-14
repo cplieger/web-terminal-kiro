@@ -301,6 +301,8 @@ rm -rf static/vendor/cplieger-web-terminal-engine static/vendor/cplieger-web-ter
 # the dev binary and the image cannot end up compiled with different flags. It
 # collects the whole tree recursively (the engine's is flat today; a future nested
 # module must not be silently dropped) and carries the <label>-src-empty gate.
+# Given entry paths, as for @cplieger/ui, it compiles only those entries and what
+# they import, each checked present, because that package is not served whole.
 bash scripts/vendor-tsc.sh "$TSC" engine "$ENGINE_PKG/src" \
   static/vendor/cplieger-web-terminal-engine
 bash scripts/vendor-tsc.sh "$TSC" ui "$UI_PKG/src" \
