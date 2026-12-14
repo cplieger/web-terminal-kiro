@@ -283,13 +283,13 @@ ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.50
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
 ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=99104b21d773a6540591a645d03ed1fd07fdc1d0eaf4b1a1b0a003fe9422cc97
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.18
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.19
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=b935a660b75dadae337ec063afceec44c3e1344dcb83d29edc8986d30e697c4f
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=37a842a2b7a4560d8af754d66da7870d803b47857b8c1df2add0a4472a07f068
 # renovate: datasource=npm depName=@cplieger/ui
-ARG CPLIEGER_UI_VERSION=1.3.0-dev.103
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.105
 # repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
-ARG CPLIEGER_UI_SHA256=7b3cdffb1375fe3d895a428b3dea7e68d5a306d9238642a37b63242d53c9afa0
+ARG CPLIEGER_UI_SHA256=388a8aedfe5f0c89c3a2f193c346e2587cec925ca16f41f897d55b521e0ab517
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version

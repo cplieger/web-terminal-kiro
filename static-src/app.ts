@@ -29,12 +29,21 @@ if (loading?.hasAttribute("data-bootstrap-fatal")) {
 // No signal: the page's live regions stay for the tab's lifetime.
 installAnnouncer();
 
-// ui's handle.update takes the whole options again, so the base rides along.
-const terminalToast: NonNullable<CreateTerminalOptions["toast"]> = ({ message, ms, sticky }) => {
+// ui's handle.update takes the whole options again, so the base rides along,
+// busy included: ui draws a busy update without saying it.
+const terminalToast: NonNullable<CreateTerminalOptions["toast"]> = ({
+  message,
+  ms,
+  sticky,
+  busy,
+  severity,
+}) => {
   // Keys stay absent rather than undefined (exactOptionalPropertyTypes).
   const base = {
+    ...(severity === undefined ? {} : { kind: severity }),
     ...(ms === undefined ? {} : { life: ms }),
     ...(sticky === undefined ? {} : { sticky }),
+    ...(busy === undefined ? {} : { busy }),
   };
   const handle = toast({ ...base, title: message });
   return {
