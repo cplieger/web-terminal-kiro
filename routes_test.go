@@ -269,6 +269,55 @@ func TestCreateRateLimit(t *testing.T) {
 	}
 }
 
+// TestRefusalEnvelopes pins the built-in codes the app's own routes answer on
+// the wire, with this app's words: the throttled create's rate_limited and its
+// Retry-After, each method-agnostic mount's method_not_allowed, and a loopback
+// route's loopback_only to a remote peer.
+func TestRefusalEnvelopes(t *testing.T) {
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/true")
+	deps.uploadDir = t.TempDir()
+	deps.kiroRescan = func(context.Context) (bool, error) { return true, nil }
+	mux, _, _ := mustRegisterRoutes(t, deps)
+	serve := func(req *http.Request) (*httptest.ResponseRecorder, httpserver.ErrorResponse) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var env httpserver.ErrorResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		return rec, env
+	}
+
+	for range sessionCreateBurst {
+		serve(httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
+	}
+	rec, env := serve(httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
+	const throttled = "Wait for the Retry-After delay, then open the tab again."
+	if rec.Code != http.StatusTooManyRequests || env.Code != "rate_limited" || env.Message != "session creation rate exceeded" || env.Remediation != throttled {
+		t.Errorf("create past the burst = %d %+v, want 429 rate_limited, message %q, remediation %q", rec.Code, env, "session creation rate exceeded", throttled)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("throttled create has no Retry-After header")
+	}
+
+	for _, tc := range []struct{ method, path, message string }{
+		{http.MethodGet, kiroRescanPath, "kiro-cli rescan is POST-only"},
+		{http.MethodGet, uploadsPath, "image upload is POST-only"},
+		{http.MethodPost, healthPath, "the health check answers GET and HEAD only"},
+	} {
+		rec, env := serve(loopbackRequest(tc.method, tc.path, ""))
+		if rec.Code != http.StatusMethodNotAllowed || env.Code != "method_not_allowed" || env.Message != tc.message {
+			t.Errorf("%s %s = %d %+v, want 405 method_not_allowed, message %q", tc.method, tc.path, rec.Code, env, tc.message)
+		}
+	}
+
+	remote := httptest.NewRequest(http.MethodPost, kiroRescanPath, http.NoBody)
+	remote.RemoteAddr = "192.0.2.10:54321"
+	const elsewhere = "Call this API from inside the container, on its loopback address."
+	if rec, env := serve(remote); rec.Code != http.StatusForbidden || env.Code != "loopback_only" || env.Remediation != elsewhere {
+		t.Errorf("remote POST %s = %d %+v, want 403 loopback_only, remediation %q", kiroRescanPath, rec.Code, env, elsewhere)
+	}
+}
+
 // TestSecurityHeaders_presentOnNormalResponse pins the baseline headers
 // buildHandler sends through httpserver.SecurityHeaders: nosniff, X-Frame-Options
 // DENY (the UI is never framed), Referrer-Policy tightened to same-origin so a UI

@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/toolbelt/v3/httpapi"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
@@ -129,7 +130,7 @@ func sessionCreateGate() httpserver.Middleware {
 		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
 			return r.Method == http.MethodPost && r.URL.Path == terminal.SessionsPath
 		}),
-		httpserver.WithRateLimitError("rate_limited", "session creation rate exceeded"),
+		httpserver.WithRateLimitError(httpwire.CodeRateLimited, "session creation rate exceeded"),
 		httpserver.WithRateLimitResponder(errorResponder),
 	)
 }
@@ -190,7 +191,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 		// specific than the POST pattern above, so POST still reaches the handler.
 		mountLoopback(mux, kiroRescanPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "kiro-cli rescan is POST-only")
+			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "kiro-cli rescan is POST-only")
 		}))
 	}
 
@@ -201,7 +202,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 		// Same two-pattern shape as kiroRescanPath: the "/" mount would otherwise 404 a GET.
 		mux.HandleFunc(uploadsPath, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "image upload is POST-only")
+			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "image upload is POST-only")
 		})
 	}
 
@@ -210,7 +211,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// every other method.
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD")
-		errorResponder(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "the health check answers GET and HEAD only")
+		errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "the health check answers GET and HEAD only")
 	})
 
 	return mgr
@@ -670,7 +671,7 @@ func mountLoopback(mux *http.ServeMux, pattern string, next http.Handler) {
 	if !ok {
 		panic("mountLoopback: " + pattern + " is not in loopbackRoutes")
 	}
-	mux.Handle(pattern, httpserver.LoopbackOnly(httpserver.WithLoopbackError("loopback_only",
+	mux.Handle(pattern, httpserver.LoopbackOnly(httpserver.WithLoopbackError(httpwire.CodeLoopbackOnly,
 		surface+" is loopback-only"),
 		httpserver.WithLoopbackResponder(errorResponder))(next))
 }

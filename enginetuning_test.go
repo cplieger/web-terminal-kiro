@@ -19,8 +19,13 @@ import (
 
 // TestMain lets a test run this package's test binary as the launcher, the clipboard stand-in
 // or the tone stand-in, the way the image's kas-node, xclip and paplay links run the server
-// binary, as the launch's record check, or as the fake kiro-cli.
+// binary, as the launch's record check, as the fake kiro-cli, or as main itself.
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 2 && os.Args[1] == mainChildArg && os.Getenv(mainChildEnv) == "1" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+		main()
+		return
+	}
 	if filepath.Base(os.Args[0]) == kasNodeLauncherName {
 		err := execKasNode(os.Getenv(kasRealNodeKey), os.Args[1:])
 		fmt.Fprintln(os.Stderr, kasNodeLauncherName+":", err)

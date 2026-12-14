@@ -236,8 +236,8 @@ secure_tools_dir() {
   # `owned` decides what an UNRECOVERABLE state costs. This is a dev-box
   # container the operator reshapes, so a broken state must heal itself or be
   # fixable from inside it.
-  #   owned=1  the FOURTEEN dirs make_config_dir creates outside $HOME: a symlink or
-  #            plain file there is anomalous and a reinstall repairs it. Fatal.
+  #   owned=1  the dirs make_config_dir or toolbelt creates outside $HOME: a symlink
+  #            or plain file there is anomalous and a reinstall repairs it. Fatal.
   #   owned=0  $TOOLS/go and $TOOLS/go/bin (GOPATH/bin): on PATH but never
   #            created or repaired here, no integrity-gated binary. Warn, skip.
   if [ -L "$dir" ]; then
@@ -447,7 +447,6 @@ provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
 printf 'level=info msg="preparing persistent directories" dir="%s" component=entrypoint\n' /config >&2
 make_config_dir /config
 make_config_dir "$TOOLS"
-make_config_dir "$TOOLS/bin"
 # The install manager's own link dir, ahead of $TOOLS/bin on PATH.
 make_config_dir "$TOOLS/kiro-cli-bin"
 # The version-addressed install root the manager writes into, created and
@@ -458,18 +457,6 @@ make_config_dir "$TOOLS/kiro-cli-bin"
 # every version directory not just installed, so a manifest entry literally
 # named `kiro-cli` there could delete the active install and its retained
 # predecessor.
-make_config_dir "$TOOLS/opt"
-# The toolbelt engine's two package-manager roots and every directory beneath
-# them its root-integrity check judges: the bin dirs hold the npm -g / uv tool
-# launchers $TOOLS/bin symlinks into, and the others hold what they run.
-make_config_dir "$TOOLS/npm"
-make_config_dir "$TOOLS/npm/bin"
-make_config_dir "$TOOLS/npm/lib"
-make_config_dir "$TOOLS/npm/lib/node_modules"
-make_config_dir "$TOOLS/python"
-make_config_dir "$TOOLS/python/bin"
-make_config_dir "$TOOLS/python/tools"
-make_config_dir "$TOOLS/python/interpreters"
 make_config_dir "$TOOLS/kiro-cli-versions"
 make_config_dir "$HOME/.local"
 make_config_dir "$HOME/.local/bin"
@@ -498,20 +485,23 @@ fi
 # (tools_dir_hardening_test.sh pins the order).
 secure_tools_dir /config
 secure_tools_dir "$TOOLS"
-secure_tools_dir "$TOOLS/bin"
 secure_tools_dir "$TOOLS/kiro-cli-bin"
-secure_tools_dir "$TOOLS/opt"
 secure_tools_dir "$TOOLS/kiro-cli-versions"
+# The toolbelt engine's managed tree, every directory its root-integrity check
+# judges. The server's toolbelt.New creates a missing one owner-writable only,
+# but changes no mode of one a volume already holds, so only those are repaired
+# here; chmod follows a symlink, which secure_tools_dir refuses first.
+for managed_dir in "$TOOLS/bin" "$TOOLS/opt"; do
+  [ -e "$managed_dir" ] || [ -L "$managed_dir" ] || continue
+  secure_tools_dir "$managed_dir"
+done
 # arm=0: neither tree ever holds kiro-cli, so a loose mode here is no reason
 # to distrust a version directory and re-download.
-secure_tools_dir "$TOOLS/npm" 0 1
-secure_tools_dir "$TOOLS/npm/bin" 0 1
-secure_tools_dir "$TOOLS/npm/lib" 0 1
-secure_tools_dir "$TOOLS/npm/lib/node_modules" 0 1
-secure_tools_dir "$TOOLS/python" 0 1
-secure_tools_dir "$TOOLS/python/bin" 0 1
-secure_tools_dir "$TOOLS/python/tools" 0 1
-secure_tools_dir "$TOOLS/python/interpreters" 0 1
+for managed_dir in "$TOOLS/npm" "$TOOLS/npm/bin" "$TOOLS/npm/lib" "$TOOLS/npm/lib/node_modules" \
+  "$TOOLS/python" "$TOOLS/python/bin" "$TOOLS/python/tools" "$TOOLS/python/interpreters"; do
+  [ -e "$managed_dir" ] || [ -L "$managed_dir" ] || continue
+  secure_tools_dir "$managed_dir" 0 1
+done
 
 # The credential-bearing dirs created above (see harden_config_dir for why, and
 # for the symlink guard).

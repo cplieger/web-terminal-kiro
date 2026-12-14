@@ -2521,14 +2521,9 @@ func TestStageValuesAreStable(t *testing.T) {
 	}
 }
 
-// parseCatalogRefresh logs no config VALUE, unlike envx and scheduler, because
-// this app's compose file is the operator's whole config surface, it serves an
-// unauthenticated root shell, and docs/configuration.md promises no values in
-// logs.
-
 // TestParseCatalogRefreshOutcomes pins what each TOOL_CATALOG_REFRESH value
-// gives: these are the outcomes the toolbelt parser this function replaced
-// returned, so an operator's setting keeps meaning what it meant.
+// gives, so an operator's setting keeps meaning what it meant across a change of
+// parser.
 func TestParseCatalogRefreshOutcomes(t *testing.T) {
 	const def = toolbelt.DefaultCatalogRefresh
 	for raw, want := range map[string]time.Duration{
@@ -2552,6 +2547,43 @@ func TestParseCatalogRefreshOutcomes(t *testing.T) {
 			if got := parseCatalogRefresh(raw); got != want {
 				t.Errorf("parseCatalogRefresh(%q) = %v, want %v", raw, got, want)
 			}
+		})
+	}
+}
+
+// TestParseCatalogRefreshWarningText pins the exact warning each rejected or
+// clamped TOOL_CATALOG_REFRESH value writes: the message, and an attribute set
+// holding only the variable's name and the default or bound applied, so an
+// operator's log query keeps matching and no supplied value can ride along.
+// Serial: capture.Default mutates the process-global default logger.
+func TestParseCatalogRefreshWarningText(t *testing.T) {
+	for raw, tc := range map[string]struct {
+		msg    string
+		schema map[string]attrCheck
+	}{
+		"s3cr3t-token": {"cannot parse interval, using default", map[string]attrCheck{
+			"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
+		}},
+		"-5m": {"interval is negative, using default", map[string]attrCheck{
+			"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
+		}},
+		"30m": {"interval clamped", map[string]attrCheck{
+			"name": wantString(catalogRefreshKey), "clamped_to": wantString(toolbelt.MinCatalogRefresh.String()),
+		}},
+		"721h": {"interval clamped", map[string]attrCheck{
+			"name": wantString(catalogRefreshKey), "clamped_to": wantString(toolbelt.MaxCatalogRefresh.String()),
+		}},
+	} {
+		t.Run("value="+raw, func(t *testing.T) {
+			records := capture.Default(t)
+			parseCatalogRefresh(raw)
+			if n := records.CountLevel(slog.LevelWarn, ""); n != 1 {
+				t.Fatalf("log = %q, want exactly one Warn (got %d)", records.Messages(), n)
+			}
+			if got := records.Messages(); len(got) != 1 || got[0] != tc.msg {
+				t.Errorf("log = %q, want the single message %q", got, tc.msg)
+			}
+			assertAttrSchema(t, records, slog.LevelWarn, tc.msg, tc.schema)
 		})
 	}
 }

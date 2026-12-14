@@ -2,17 +2,18 @@
 # secure_tools_dir(): tighten what we can, and never brick boot over a tree the
 # entrypoint does not own.
 #
-# The third argument encodes the app's failure posture. owned=1 is for the FOURTEEN directories the entrypoint
-# creates itself — /config, $TOOLS, $TOOLS/bin, $TOOLS/kiro-cli-bin, $TOOLS/opt, $TOOLS/kiro-cli-versions,
-# and the npm and python roots with every directory beneath them the toolbelt
-# engine's root-integrity check judges ($TOOLS/npm/bin, npm/lib,
-# npm/lib/node_modules, python/bin, python/tools, python/interpreters),
-# which is exactly the make_config_dir list outside $HOME. Two properties put a
-# directory in that set and both are needed: the entrypoint CREATES it, so a
-# symlink or a plain file there is unambiguously anomalous rather than the
-# operator's shape, and a reinstall REPAIRS its contents (the toolbelt engine
-# reinstalls a tool it finds missing, the kiro-cli manager reinstalls from the
-# pinned archive), so refusing to boot costs a download rather than data.
+# The third argument encodes the app's failure posture. owned=1 is for the four
+# directories the entrypoint creates itself (/config, $TOOLS, $TOOLS/kiro-cli-bin,
+# $TOOLS/kiro-cli-versions) and the toolbelt engine's managed tree, every directory
+# its root-integrity check judges ($TOOLS/bin, opt, npm, npm/bin, npm/lib,
+# npm/lib/node_modules, python, python/bin, python/tools, python/interpreters),
+# which toolbelt.New creates in the server and the boot only repairs when a volume
+# already holds it. Two properties put a directory in that set and both are needed:
+# this image or toolbelt CREATES it, so a symlink or a plain file there is
+# unambiguously anomalous rather than the operator's shape, and a reinstall REPAIRS
+# its contents (the toolbelt engine reinstalls a tool it finds missing, the kiro-cli
+# manager reinstalls from the pinned archive), so refusing to boot costs a download
+# rather than data.
 #
 # The npm and python roots are in that set for the same reason $TOOLS/bin is:
 # $TOOLS/bin leads PATH and its entries are symlinks INTO opt/, npm/bin/ and
@@ -218,7 +219,7 @@ unset -f stat
 # no behavioural assertion can notice.
 #
 # Field 4 of a call is the `owned` argument; ABSENT means the function's own
-# default (`owned=${3:-1}`), which is how the five original roots are written, so
+# default (`owned=${3:-1}`), which is how most owned calls are written, so
 # the parse has to supply that default rather than reading a missing field as 0.
 call_pairs() {
   grep -E '^[[:space:]]*secure_tools_dir ' "$ENTRYPOINT" \
@@ -238,29 +239,93 @@ fi
 # when a NEW one is added, because either way the function's doc comment and this
 # file have drifted from the code. Both sides go through the same `LC_ALL=C sort`, so the assertion
 # is about membership and never about the collation order of `$` versus `/`.
+# '$managed_dir' is the managed-tree loops' variable; the behavioural half below
+# pins which directory each loop passes and with which arguments.
 OWNED_EXPECTED=$(printf '%s\n' \
-  /config '$TOOLS' '$TOOLS/bin' '$TOOLS/kiro-cli-bin' '$TOOLS/opt' \
-  '$TOOLS/npm' '$TOOLS/npm/bin' '$TOOLS/npm/lib' '$TOOLS/npm/lib/node_modules' \
-  '$TOOLS/python' '$TOOLS/python/bin' '$TOOLS/python/tools' '$TOOLS/python/interpreters' \
-  '$TOOLS/kiro-cli-versions' | LC_ALL=C sort)
-OWNED_ACTUAL=$(printf '%s\n' "$CALLS" | awk '$2 == 1 { print $1 }' | LC_ALL=C sort)
+  /config '$TOOLS' '$TOOLS/kiro-cli-bin' '$TOOLS/kiro-cli-versions' '$managed_dir' | LC_ALL=C sort)
+OWNED_ACTUAL=$(printf '%s\n' "$CALLS" | awk '$2 == 1 { print $1 }' | LC_ALL=C sort -u)
 if [ "$OWNED_ACTUAL" = "$OWNED_EXPECTED" ]; then
-  ok "the fail-closed (owned=1) set is exactly the fourteen directories the entrypoint creates"
+  ok "the fail-closed (owned=1) call sites are the four directories the entrypoint creates and the managed-tree loops"
 else
   no "owned=1 set drifted" "expected [$(printf '%s' "$OWNED_EXPECTED" | tr '\n' ' ')] but the boot path has [$(printf '%s' "$OWNED_ACTUAL" | tr '\n' ' ')] -- if intended, update secure_tools_dir's doc comment in the same change"
 fi
 
-# Named individually as well as in the set above, because these are the ones
-# whose membership is not self-evident, and a per-root failure says WHY.
-for pm in '$TOOLS/npm' '$TOOLS/npm/bin' '$TOOLS/npm/lib' '$TOOLS/npm/lib/node_modules' \
-  '$TOOLS/python' '$TOOLS/python/bin' '$TOOLS/python/tools' '$TOOLS/python/interpreters'; do
-  printf '%s\n' "$CALLS" | grep -qxF -- "$pm 1" \
-    && ok "$pm is fail-closed (owned=1)" \
-    || no "$pm owned argument" "not called with owned=1; \$TOOLS/bin symlinks into this tree and root executes what it finds there, so warn-only lets a foreign host user who can write this root replace a launcher"
-  grep -qxF -- "secure_tools_dir \"$pm\" 0 1" "$ENTRYPOINT" \
-    && ok "$pm does not arm the kiro-cli quarantine (arm=0)" \
-    || no "$pm arm argument" "not called as 'secure_tools_dir \"$pm\" 0 1'; a loose package-manager tree would re-download kiro-cli, which it never holds"
+# --- the managed-tree loops: repair what a volume holds, create nothing --------
+# toolbelt.New creates each managed directory in the server, after this script, so
+# a fresh volume must pass the boot with none of them present. One that exists is
+# still repaired, since New changes no mode of a directory it finds.
+managed_one=$(extract_range '^for managed_dir in "\$TOOLS\/bin"' '^done$' "$WORK/managed_one.sh") || exit 1
+managed_two=$(extract_range '^for managed_dir in "\$TOOLS\/npm"' '^done$' "$WORK/managed_two.sh") || exit 1
+MANAGED='bin opt npm npm/bin npm/lib npm/lib/node_modules python python/bin python/tools python/interpreters'
+
+# run_managed <tools-root>: runs both loops with the real secure_tools_dir.
+run_managed() {
+  TOOLS=$1
+  FATALED=0
+  FATAL_FIRST=""
+  tools_tree_was_writable=0
+  WARNLOG="$WORK/warn.log"
+  # shellcheck disable=SC1090
+  { . "$managed_one" && . "$managed_two"; } >/dev/null 2>"$WARNLOG"
+  RC=$?
+}
+
+R=$(mk) && mkdir "$R/tools"
+run_managed "$R/tools"
+entries=$(find "$R/tools" -mindepth 1 -printf '%P ')
+if [ "$FATALED" -eq 0 ] && [ "$RC" -eq 0 ] && [ -z "$entries" ] && [ "$tools_tree_was_writable" -eq 0 ]; then
+  ok "fresh volume: the managed-tree pass boots over an empty tools root and creates nothing"
+else
+  no "fresh volume managed pass" "rc=$RC fataled=$FATALED armed=$tools_tree_was_writable entries=[$entries] log: $(cat "$WARNLOG")"
+fi
+
+# Every managed dir planted, each call recorded: which directories, in which order
+# (parents first, once $TOOLS is private), with which arm and owned values.
+R=$(mk) && for d in $MANAGED; do mkdir -p "$R/tools/$d"; done
+eval "real_$(declare -f secure_tools_dir)"
+: >"$WORK/calls"
+secure_tools_dir() { printf '%s %s %s\n' "${1#"$TOOLS"/}" "${2:-1}" "${3:-1}" >>"$WORK/calls"; }
+run_managed "$R/tools"
+eval "$(declare -f real_secure_tools_dir | sed '1s/^real_//')"
+want=$(printf '%s\n' 'bin 1 1' 'opt 1 1' 'npm 0 1' 'npm/bin 0 1' 'npm/lib 0 1' 'npm/lib/node_modules 0 1' \
+  'python 0 1' 'python/bin 0 1' 'python/tools 0 1' 'python/interpreters 0 1')
+[ "$(cat "$WORK/calls")" = "$want" ] \
+  && ok "an existing managed tree is repaired dir by dir, parents first: bin and opt arm the quarantine, npm and python do not, all fail closed" \
+  || no "managed-tree calls" "got [$(tr '\n' ';' <"$WORK/calls")], want [$(printf '%s' "$want" | tr '\n' ';')]"
+loops_at=$(grep -n '^for managed_dir in ' "$ENTRYPOINT" | head -1 | cut -d: -f1)
+tools_at=$(grep -n '^secure_tools_dir "\$TOOLS"$' "$ENTRYPOINT" | head -1 | cut -d: -f1)
+[ -n "$loops_at" ] && [ -n "$tools_at" ] && [ "$tools_at" -lt "$loops_at" ] \
+  && ok "the managed-tree loops run after \$TOOLS itself is tightened" \
+  || no "managed-tree order" "loops at line ${loops_at:-none}, secure_tools_dir \$TOOLS at line ${tools_at:-none}"
+
+R=$(mk) && for d in $MANAGED; do mkdir -p "$R/tools/$d" && chmod 0775 "$R/tools/$d"; done
+run_managed "$R/tools"
+loose=""
+for d in $MANAGED; do
+  m=$(stat -c '%a' "$R/tools/$d") && [ $((8#$m & 0022)) -eq 0 ] || loose="$loose $d"
 done
+[ "$FATALED" -eq 0 ] && [ -z "$loose" ] && [ "$tools_tree_was_writable" -eq 1 ] \
+  && ok "an inherited group-writable managed tree is tightened in place and arms the quarantine" \
+  || no "managed-tree repair" "fataled=$FATALED still loose:[$loose] armed=$tools_tree_was_writable"
+
+R=$(mk) && for d in npm npm/bin python python/tools; do mkdir -p "$R/tools/$d" && chmod 0775 "$R/tools/$d"; done
+run_managed "$R/tools"
+m=$(stat -c '%a' "$R/tools/python/tools")
+[ "$FATALED" -eq 0 ] && [ $((8#$m & 0022)) -eq 0 ] && [ "$tools_tree_was_writable" -eq 0 ] && [ ! -e "$R/tools/bin" ] \
+  && ok "a loose npm or python tree alone is tightened without the quarantine, and the absent dirs stay absent" \
+  || no "package-manager repair" "fataled=$FATALED python/tools=$m armed=$tools_tree_was_writable"
+
+# A DANGLING symlink fails [ -e ], so only the loops' [ -L ] lets the guard see it.
+R=$(mk) && mkdir -p "$R/tools/python" && ln -s /nonexistent-target "$R/tools/python/tools"
+run_managed "$R/tools"
+[ "$FATAL_FIRST" = 'refusing to use a symlinked tools directory; its target may be outside the /config mount' ] \
+  && ok "a dangling symlink in the managed tree aborts by the symlink guard before any chmod follows it" \
+  || no "managed-tree symlink" "first refusal was '$FATAL_FIRST'"
+R=$(mk) && mkdir -p "$R/tools" && ln -s /nonexistent-target "$R/tools/bin"
+run_managed "$R/tools"
+[ "$FATAL_FIRST" = 'refusing to use a symlinked tools directory; its target may be outside the /config mount' ] \
+  && ok "a dangling symlink at \$TOOLS/bin aborts by the symlink guard" \
+  || no "managed bin symlink" "first refusal was '$FATAL_FIRST'"
 
 # --- the ORDER: every parent is tightened before its child ---------------------
 # Both functions check a path and then chmod it by name, so a writer of its parent
@@ -282,8 +347,8 @@ ORDER=$(grep -E '^(secure_tools_dir|harden_config_dir) ' "$ENTRYPOINT" \
       else if (index(p, "$TOOLS") == 1) p = tools substr(p, 7)
       print p
     }')
-if [ "$(printf '%s\n' "$ORDER" | grep -c .)" -lt 18 ] || printf '%s\n' "$ORDER" | grep -qF '$'; then
-  printf 'harness error: expected at least 18 top-level tightening calls on $HOME, $TOOLS or a literal path, parsed:\n%s\n' "$ORDER" >&2
+if [ "$(printf '%s\n' "$ORDER" | grep -c .)" -lt 9 ] || printf '%s\n' "$ORDER" | grep -qF '$'; then
+  printf 'harness error: expected at least 9 top-level tightening calls on $HOME, $TOOLS or a literal path, parsed:\n%s\n' "$ORDER" >&2
   exit 1
 fi
 tightened='/'

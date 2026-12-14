@@ -52,7 +52,7 @@ A startup failure writes exactly one `ERROR` line, `web-terminal-kiro exited wit
 
 | Stage | Meaning |
 | --- | --- |
-| `work_dir` | The `/workspace` mount is missing or is not a folder. |
+| `work_dir` | The `/workspace` mount is missing, cannot be entered or is not a folder. |
 | `static` | The web page built into the image is unusable, which is a build defect. |
 | `listen` | The port could not be opened. |
 | `serve` | The web server stopped with an error. |
