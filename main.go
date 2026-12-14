@@ -14,6 +14,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -33,6 +34,7 @@ import (
 	"github.com/cplieger/go/envx/v3"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/toolbelt/v3/pin"
@@ -130,54 +132,17 @@ func resolveScrollback() *int {
 const catalogRefreshKey = "TOOL_CATALOG_REFRESH"
 
 // parseCatalogRefresh turns TOOL_CATALOG_REFRESH into the tools catalog's refresh
-// interval. Unset or blank gives toolbelt.DefaultCatalogRefresh, "off" or
-// "disabled" (any case) gives 0, which turns the schedule off, and anything else is
-// a Go duration: 0 also turns the schedule off, and a positive value is kept
-// between toolbelt.MinCatalogRefresh and toolbelt.MaxCatalogRefresh. A value that
-// does not parse, or is negative, gives the default. A rejected or clamped value is
-// warned about by the variable's name only, never its value, because a compose
-// expansion mistake could put a credential in it.
+// interval through scheduler.ParseInterval, with toolbelt.DefaultCatalogRefresh as
+// the default and toolbelt.MinCatalogRefresh and toolbelt.MaxCatalogRefresh as the
+// bounds. Any result other than ModeBuiltin gives 0, which turns the schedule off.
 func parseCatalogRefresh(raw string) time.Duration {
-	trimmed := strings.TrimSpace(raw)
-	switch lowerASCII(trimmed) {
-	case "":
-		return toolbelt.DefaultCatalogRefresh
-	case "off", "disabled":
+	s := scheduler.ParseInterval(raw, toolbelt.DefaultCatalogRefresh,
+		scheduler.WithBounds(toolbelt.MinCatalogRefresh, toolbelt.MaxCatalogRefresh),
+		scheduler.WithName(catalogRefreshKey))
+	if s.Mode != scheduler.ModeBuiltin {
 		return 0
 	}
-	// Trimmed, not lower-cased: time.ParseDuration units are case-sensitive, so
-	// "24H" is rejected.
-	d, err := time.ParseDuration(trimmed)
-	switch {
-	case err != nil || d < 0:
-		slog.Warn("unusable "+catalogRefreshKey+"; using the built-in catalog refresh cadence",
-			"hint", `use a Go duration (e.g. 24h, 90m) or "off" to disable the schedule`)
-		return toolbelt.DefaultCatalogRefresh
-	case d == 0:
-		return 0
-	case d < toolbelt.MinCatalogRefresh:
-		slog.Warn(catalogRefreshKey+" is below the minimum; using the minimum",
-			"minimum", toolbelt.MinCatalogRefresh)
-		return toolbelt.MinCatalogRefresh
-	case d > toolbelt.MaxCatalogRefresh:
-		slog.Warn(catalogRefreshKey+" is above the maximum; using the maximum",
-			"maximum", toolbelt.MaxCatalogRefresh)
-		return toolbelt.MaxCatalogRefresh
-	}
-	return d
-}
-
-// lowerASCII lower-cases only the ASCII letters in s. strings.ToLower is not used
-// because Unicode folding maps U+0130 (capital I with dot above) onto "i", which
-// would turn "dİsabled" into "disabled" and silently switch the schedule off.
-func lowerASCII(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
-			b[i] = c + ('a' - 'A')
-		}
-	}
-	return string(b)
+	return s.Interval
 }
 
 // parseTrustedInstallUIDs decodes TRUSTED_INSTALL_UIDS, a comma-separated list of
@@ -277,13 +242,24 @@ func main() {
 		os.Exit(healthMain(os.Stderr))
 	}
 	if err := run(); err != nil {
-		// Rendered once, here: the failure branches in run carry their operator hint
-		// inside the returned error, so a startup failure produces exactly one ERROR
-		// line. stage is what a log query keys on, and a stable VALUE beats prose names:
-		// prose is rewritten by any edit to the message, a stage token is not.
-		slog.Error("web-terminal-kiro exited with error", "stage", stageOf(err), "error", err)
+		reportStartupFailure(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// logFormat is the encoding of both the app's handler and the failure record.
+const logFormat = slogx.Text
+
+// reportStartupFailure writes the one record of a failed start through a
+// private handler fixed at ERROR: LOG_LEVEL accepts levels above error, which
+// would filter the record out, and lowering the shared level instead would let
+// an in-flight request's own ERROR past the operator's filter. The failure
+// branches in run carry their operator hint inside the returned error, so a
+// startup failure produces exactly this one ERROR line. stage is what a log
+// query keys on, so it stays a stable value.
+func reportStartupFailure(w io.Writer, err error) {
+	h, _ := slogx.NewHandler(slogx.Options{Output: w, Format: logFormat, Level: slog.LevelError})
+	slog.New(h).Error("web-terminal-kiro exited with error", "stage", stageOf(err), "error", err)
 }
 
 func clipboardCopy() int {
@@ -302,7 +278,7 @@ const shutdownGrace = 5 * time.Second
 // are the strings an operator's log search matches, so changing one is a breaking
 // change to the log surface.
 const (
-	stageWorkDir = "work_dir" // the /workspace mount is absent or not a directory
+	stageWorkDir = "work_dir" // the /workspace mount is absent, cannot be entered or is not a directory
 	stageStatic  = "static"   // the embedded static tree is unusable
 	stageListen  = "listen"   // the listener could not bind
 	stageServe   = "serve"    // the HTTP server exited with an error
@@ -343,7 +319,7 @@ func stageOf(err error) string {
 // through the configured handler (the slogx contract).
 func setupLogging() {
 	logLevel, ok := slogx.ParseLevel(envx.String("LOG_LEVEL"), slog.LevelInfo)
-	slogx.Setup(slogx.Options{Level: logLevel})
+	slogx.Setup(slogx.Options{Format: logFormat, Level: logLevel})
 	if !ok {
 		// Field-name-only: a compose expansion mistake could put a secret in the
 		// value, so the raw string never reaches the log.
@@ -352,26 +328,60 @@ func setupLogging() {
 	}
 }
 
-// checkWorkDir refuses a work directory in any of three distinct shapes: absent,
-// present but unstattable, or not a directory. They are deliberately NOT collapsed
-// — only an ABSENT directory is a missing-mount mistake, and the other two would
-// send the operator to add a mount that is already there — so each returned error
-// carries its own remedy.
+// checkWorkDir refuses a work directory this process cannot enter, in one of
+// three shapes: absent, present but cannot be entered, or not a directory. Only an
+// absent directory is a missing-mount mistake, and the other two would send the
+// operator to add a mount that is already there, so each error carries its own
+// remedy. No error names the path, which a miswired variable could fill with a
+// credential (CWE-532).
 func checkWorkDir(workDir string) error {
 	fi, err := os.Stat(workDir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return atStage(stageWorkDir, fmt.Errorf("work directory %s is missing (bind-mount a host directory to /workspace in compose.yaml): %w", workDir, err))
+		return atStage(stageWorkDir, errors.New("WORK_DIR does not exist: bind-mount a host directory to /workspace in compose.yaml"))
 	case err != nil:
 		// Present but unstattable: EACCES on a parent, ELOOP on a symlinked
-		// target, an EIO from the backing volume. The mount IS configured, so the
-		// missing-mount remedy above would send the operator to add one that is
-		// already there.
-		return atStage(stageWorkDir, fmt.Errorf("work directory %s could not be inspected: the mount exists but is unreadable to this process; check the bind source's permissions and its parent directories: %w", workDir, err))
+		// target, an EIO from the backing volume.
+		return workDirNotEnterable(errors.Unwrap(err))
+	// The engine sets cmd.Dir here, so a regular file passes startup and fails
+	// only when the PTY child can't spawn on first connect.
 	case !fi.IsDir():
-		return atStage(stageWorkDir, fmt.Errorf("work directory %s is not a directory: the mount target is a file or device, not a directory; bind-mount a host DIRECTORY to /workspace in compose.yaml", workDir))
+		return atStage(stageWorkDir, errors.New("WORK_DIR is not a directory: the mount target is a file or device; bind-mount a host directory to /workspace in compose.yaml"))
+	}
+	if errno := workDirSearch(workDir); errno != nil {
+		return workDirNotEnterable(errno)
 	}
 	return nil
+}
+
+// workDirSearch is searchErrno, held in a var so a test running as root, which
+// the kernel never denies search, can still drive the refusal.
+var workDirSearch = searchErrno
+
+// workDirNotEnterable takes the errno alone: the *fs.PathError around it quotes
+// the path.
+func workDirNotEnterable(errno error) error {
+	return atStage(stageWorkDir, fmt.Errorf("WORK_DIR cannot be entered: the mount exists but this process cannot enter it; check the bind source's permissions and its parent directories: %w", errno))
+}
+
+// warnIfExposed warns when LISTEN_ADDR is not loopback: a client that can
+// reach the port gets an UNAUTHENTICATED kiro-cli PTY.
+//
+// A portless LISTEN_ADDR is classified as a bare host rather than left
+// unrecognized, so a portless loopback stays silent. Fail-public otherwise: an
+// unparseable address warns, then fails at Listen with its own error. The
+// warning omits the address, which a miswired variable could fill with a
+// credential.
+func warnIfExposed(addr string) {
+	class := httpserver.ClassifyBind(addr)
+	if class == httpserver.BindInvalid {
+		class = httpserver.ClassifyBindHost(addr)
+	}
+	if class == httpserver.BindLoopback {
+		return
+	}
+	slog.Warn("LISTEN_ADDR is a non-loopback address serving an UNAUTHENTICATED kiro-cli shell; front it with an authenticating reverse proxy",
+		"hint", "any client that can reach this port gets a kiro-cli PTY with filesystem access to /workspace and the /config home (auth tokens, ssh keys, gitconfig)")
 }
 
 // run is the composition root: it wires the tools engine, the kiro-cli install
@@ -388,14 +398,7 @@ func run() error {
 	defer cancelBase()
 
 	addr := listenAddr()
-	// Warn for any bind reachable beyond loopback: a client that can reach this
-	// port gets an UNAUTHENTICATED kiro-cli PTY. Only a definite exposure warns; an
-	// unparseable addr will fail at Listen with its own error.
-	if httpserver.ClassifyBind(addr) == httpserver.BindExposed {
-		slog.Warn("serving an UNAUTHENTICATED kiro-cli shell on a non-loopback address; front it with an authenticating reverse proxy",
-			"addr", addr,
-			"hint", "any client that can reach this port gets a kiro-cli PTY with filesystem access to /workspace and the /config home (auth tokens, ssh keys, gitconfig)")
-	}
+	warnIfExposed(addr)
 	// First side effect outside the process: TestPaplayToneReachesStatusStream relies on a
 	// missing WORK_DIR exiting here before anything under /config is touched.
 	workDir := cmp.Or(envx.String("WORK_DIR"), "/workspace")

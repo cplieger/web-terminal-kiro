@@ -74,12 +74,13 @@ func FuzzParseCatalogRefresh(f *testing.F) {
 	// Every record the parser may write, message and attribute values alike, is
 	// fixed text, so a record outside this set is one a supplied value reached.
 	allowed := map[string]bool{
-		"unusable " + catalogRefreshKey + "; using the built-in catalog refresh cadence": true,
-		catalogRefreshKey + " is below the minimum; using the minimum":                   true,
-		catalogRefreshKey + " is above the maximum; using the maximum":                   true,
-		`use a Go duration (e.g. 24h, 90m) or "off" to disable the schedule`:             true,
-		toolbelt.MinCatalogRefresh.String():                                              true,
-		toolbelt.MaxCatalogRefresh.String():                                              true,
+		"cannot parse interval, using default":  true,
+		"interval is negative, using default":   true,
+		"interval clamped":                      true,
+		catalogRefreshKey:                       true,
+		toolbelt.DefaultCatalogRefresh.String(): true,
+		toolbelt.MinCatalogRefresh.String():     true,
+		toolbelt.MaxCatalogRefresh.String():     true,
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
 		records := capture.Default(t)

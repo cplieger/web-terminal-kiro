@@ -177,7 +177,7 @@ func TestGitHubLimitReporter_reportNamesTheFixForAnonymousRequests(t *testing.T)
 	records := capture.Default(t)
 	r := newGitHubLimitReporter("")
 	resetAt := time.Date(2026, 10, 5, 21, 30, 0, 0, time.UTC)
-	r.report(toolbelt.GitHubRateLimit{ResetAt: resetAt.UnixMilli(), Limit: 60}, resetAt.Add(-time.Hour))
+	r.report(toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli()), Limit: 60}, resetAt.Add(-time.Hour))
 
 	const msg = "tools: GitHub's rate limit for requests without a token was reached"
 	if got := records.CountLevel(slog.LevelWarn, msg); got != 1 {
@@ -199,7 +199,7 @@ func TestGitHubLimitReporter_reportNamesTheTokenVariableWhenOneWasSent(t *testin
 	records := capture.Default(t)
 	r := newGitHubLimitReporter("GITHUB_TOKEN")
 	resetAt := time.Date(2026, 10, 5, 22, 0, 0, 0, time.UTC)
-	r.report(toolbelt.GitHubRateLimit{ResetAt: resetAt.UnixMilli(), Authenticated: true}, resetAt.Add(-time.Hour))
+	r.report(toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli()), Authenticated: true}, resetAt.Add(-time.Hour))
 
 	const msg = "tools: GitHub's rate limit for the configured token was reached"
 	if got := records.CountLevel(slog.LevelWarn, msg); got != 1 {
@@ -245,7 +245,7 @@ func TestGitHubLimitReporter_reportLogsAnEqualRefusalAgainOnceTheEngineSendsAgai
 			rl: toolbelt.GitHubRateLimit{Limit: 60}, copyAt: 59 * time.Second, resentAt: 61 * time.Second,
 		},
 		"a reset time holds until it": {
-			rl:     toolbelt.GitHubRateLimit{ResetAt: refusedAt.Add(30 * time.Minute).UnixMilli(), Limit: 60},
+			rl:     toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(refusedAt.Add(30 * time.Minute).UnixMilli()), Limit: 60},
 			copyAt: 10 * time.Minute, resentAt: 31 * time.Minute,
 		},
 	} {
