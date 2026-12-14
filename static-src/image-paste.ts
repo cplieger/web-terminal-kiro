@@ -30,7 +30,7 @@ const UPLOADED_PATH = new RegExp(`^${UPLOADS_DIR}/pasted-[0-9A-Za-z.-]+$`);
 export const TOAST_TOO_LARGE = "Image too large to paste";
 export const TOAST_FAILED = "Image upload failed";
 export const TOAST_TAB_CHANGED = "Image uploaded but not inserted: the tab changed";
-// The UI clipboard feature's own wording, so Ctrl+Shift+V fails the way it always has.
+// The UI clipboard feature's own wording and warning severity, so Ctrl+Shift+V fails as its paste does.
 const TOAST_CLIPBOARD_UNAVAILABLE = "Clipboard unavailable";
 const TOAST_PASTE_BLOCKED = "Paste blocked";
 
@@ -209,6 +209,8 @@ export function imagePaste(): TerminalFeature {
           }
           ctx.toast(
             err instanceof UploadError && err.status === 413 ? TOAST_TOO_LARGE : TOAST_FAILED,
+            undefined,
+            "warning",
           );
           return;
         }
@@ -216,13 +218,13 @@ export function imagePaste(): TerminalFeature {
           return;
         }
         if (ctx.session.id !== session) {
-          ctx.toast(TOAST_TAB_CHANGED);
+          ctx.toast(TOAST_TAB_CHANGED, undefined, "warning");
           return;
         }
         // Typed, not bracketed, and no Enter: the user finishes the prompt around it.
         ctx.send(new TextEncoder().encode(`${paths.join(" ")} `));
         if (images.length > MAX_UPLOAD_FILES) {
-          ctx.toast(skippedNotice(images.length - MAX_UPLOAD_FILES));
+          ctx.toast(skippedNotice(images.length - MAX_UPLOAD_FILES), undefined, "warning");
         }
       }
 
@@ -253,7 +255,7 @@ export function imagePaste(): TerminalFeature {
         try {
           ctx.paste(await clip.readText());
         } catch {
-          ctx.toast(TOAST_PASTE_BLOCKED);
+          ctx.toast(TOAST_PASTE_BLOCKED, undefined, "warning");
         }
       }
 
@@ -262,7 +264,7 @@ export function imagePaste(): TerminalFeature {
         const clip = (doc.defaultView?.navigator as { readonly clipboard?: Clipboard } | undefined)
           ?.clipboard;
         if (clip === undefined) {
-          ctx.toast(TOAST_CLIPBOARD_UNAVAILABLE);
+          ctx.toast(TOAST_CLIPBOARD_UNAVAILABLE, undefined, "warning");
           return;
         }
         if (typeof clip.read !== "function") {

@@ -300,7 +300,7 @@ describe("imagePaste: the paste event", () => {
     fetchMock.mockImplementation(respond);
     fake.textarea.dispatchEvent(pasteEvent({ files: [await imageFile()] }));
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(toast);
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(toast, undefined, "warning");
     });
     expect(fake.send).not.toHaveBeenCalled();
   });
@@ -309,7 +309,7 @@ describe("imagePaste: the paste event", () => {
     const tiff = new File(["II*\u0000not decodable"], "scan.tiff", { type: "image/tiff" });
     fake.textarea.dispatchEvent(pasteEvent({ files: [tiff] }));
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(TOAST_FAILED);
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(TOAST_FAILED, undefined, "warning");
     });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(fake.send).not.toHaveBeenCalled();
@@ -331,7 +331,11 @@ describe("imagePaste: the paste event", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.body as FormData).getAll("files")).toHaveLength(25);
     expect(sentText(fake.send)).toBe(`${paths.join(" ")} `);
-    expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Skipped 1 image: over 25 at once");
+    expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+      "Skipped 1 image: over 25 at once",
+      undefined,
+      "warning",
+    );
   });
 
   it("says nothing was skipped for exactly 25 images", async () => {
@@ -365,7 +369,7 @@ describe("imagePaste: the paste event", () => {
     fake.session.id = "s2";
     release(okResponse([PATH]));
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(TOAST_TAB_CHANGED);
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(TOAST_TAB_CHANGED, undefined, "warning");
     });
     expect(fake.send).not.toHaveBeenCalled();
   });
@@ -532,7 +536,7 @@ describe("imagePaste: Ctrl+Shift+V", () => {
     });
     fake.keydown(ctrlShiftV());
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Paste blocked");
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Paste blocked", undefined, "warning");
     });
     expect(fake.paste).not.toHaveBeenCalled();
   });
@@ -543,7 +547,7 @@ describe("imagePaste: Ctrl+Shift+V", () => {
     });
     fake.keydown(ctrlShiftV());
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Paste blocked");
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Paste blocked", undefined, "warning");
     });
   });
 
@@ -551,7 +555,11 @@ describe("imagePaste: Ctrl+Shift+V", () => {
     stubClipboard(undefined);
     fake.keydown(ctrlShiftV());
     await vi.waitFor(() => {
-      expect(fake.toast).toHaveBeenCalledExactlyOnceWith("Clipboard unavailable");
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+        "Clipboard unavailable",
+        undefined,
+        "warning",
+      );
     });
   });
 

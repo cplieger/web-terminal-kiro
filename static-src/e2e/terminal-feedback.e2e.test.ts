@@ -6,8 +6,9 @@ import { expect, test, type Page } from "@playwright/test";
 // Needs a session that prints a line: any kiro-cli on PATH whose chat writes output.
 
 // A live region is emptied and rewritten for every message, so only a record of
-// each write shows what was said. One write can surface as several mutations, so
-// a region is noted once per callback. Installed before the page's own scripts.
+// each write shows what was said. A write reaches a region through both a record's
+// target and its added nodes, so a region is noted once per callback. Installed
+// before the page's own scripts.
 function recordFeedback(): void {
   const said: { politeness: string | null; text: string }[] = [];
   const csp: string[] = [];
@@ -177,10 +178,11 @@ test("a long paste says its progress once and its cancel once more", async ({ pa
   await expect.poll(() => said(page)).toContainEqual(expect.stringContaining("Paste cancelled"));
 
   // A region holds several messages at once, so every count a write reads is taken.
-  const spoken = (await said(page))
-    .slice(before)
-    .flatMap((t) => t.match(/Pasting: \d+ KB left/g) ?? []);
+  const since = (await said(page)).slice(before);
+  const spoken = since.flatMap((t) => t.match(/Pasting: \d+ KB left/g) ?? []);
   expect(spoken, "only the first count reaches a live region, once").toHaveLength(1);
+  const cancels = since.flatMap((t) => t.match(/Paste cancelled/g) ?? []);
+  expect(cancels, "the cancel is said once").toHaveLength(1);
 });
 
 test("a terminal that cannot start raises a danger toast, said assertively", async ({ page }) => {
