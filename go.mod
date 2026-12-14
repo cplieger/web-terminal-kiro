@@ -6,7 +6,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/cplieger/go/envx/v3 v3.0.0-dev.13
 	github.com/cplieger/go/errcode v1.0.0-dev.6
-	github.com/cplieger/go/filesafe v1.3.0-dev.3
+	github.com/cplieger/go/filesafe v1.3.0-dev.4
 	github.com/cplieger/go/health/v2 v2.1.0-dev.6
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.34
 	github.com/cplieger/go/httpwire v1.0.0-dev.49
@@ -26,7 +26,7 @@ require (
 	github.com/cplieger/go/keyenc v1.4.0-dev.2 // indirect
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.12 // indirect
 	github.com/cplieger/go/sealed v1.1.0-dev.3 // indirect
-	github.com/cplieger/go/sse/v3 v3.0.0-dev.22 // indirect
+	github.com/cplieger/go/sse/v3 v3.0.0-dev.23 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.11 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
 	github.com/creack/pty v1.1.24 // indirect
