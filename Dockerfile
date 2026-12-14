@@ -273,8 +273,9 @@ RUN set -e; mkdir -p static/vendor/fonts; \
       printf '%s  static/vendor/fonts/%s\n' "$asset_sha" "$dest" | sha256sum -c -; \
     done
 
-# Both packages ship TS source only; they are extracted side by side under
-# static-src/node_modules/@cplieger so tsc resolves the UI's engine import.
+# All three packages ship TS source only; they are extracted side by side under
+# static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
+# app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
 ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.50
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
@@ -285,6 +286,10 @@ ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=99104b21d773a6540591a645d03ed1fd07fdc1d0
 ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.16
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
 ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=b03e2ca6dabd4db35d57ac3e091545c4d81c43be6d220b5dc95a41657e880c62
+# renovate: datasource=npm depName=@cplieger/ui
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.103
+# repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
+ARG CPLIEGER_UI_SHA256=7b3cdffb1375fe3d895a428b3dea7e68d5a306d9238642a37b63242d53c9afa0
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
@@ -293,20 +298,25 @@ ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=b03e2ca6dabd4db35d57ac3e091545c4d81c43be6d22
 COPY static-src/package.json static-src/package.json
 RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p' static-src/package.json) && \
     UI_NPM=$(sed -n 's|.*"@cplieger/web-terminal-ui": "\([^"]*\)".*|\1|p' static-src/package.json) && \
+    CPLIEGER_UI_NPM=$(sed -n 's|.*"@cplieger/ui": "\([^"]*\)".*|\1|p' static-src/package.json) && \
     : "${ENGINE_NPM:?pin-gate: no @cplieger/web-terminal-engine pin found in static-src/package.json}" && \
     : "${UI_NPM:?pin-gate: no @cplieger/web-terminal-ui pin found in static-src/package.json}" && \
+    : "${CPLIEGER_UI_NPM:?pin-gate: no @cplieger/ui pin found in static-src/package.json}" && \
     if [ "$ENGINE_NPM" != "$CPLIEGER_WEB_TERMINAL_ENGINE_VERSION" ]; then \
       echo "ERROR engine-pin-mismatch: static-src/package.json pins @cplieger/web-terminal-engine ${ENGINE_NPM} but Dockerfile ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}" >&2; exit 1; \
     fi && \
     if [ "$UI_NPM" != "$CPLIEGER_WEB_TERMINAL_UI_VERSION" ]; then \
       echo "ERROR ui-pin-mismatch: static-src/package.json pins @cplieger/web-terminal-ui ${UI_NPM} but Dockerfile ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=${CPLIEGER_WEB_TERMINAL_UI_VERSION}" >&2; exit 1; \
     fi && \
+    if [ "$CPLIEGER_UI_NPM" != "$CPLIEGER_UI_VERSION" ]; then \
+      echo "ERROR cplieger-ui-pin-mismatch: static-src/package.json pins @cplieger/ui ${CPLIEGER_UI_NPM} but Dockerfile ARG CPLIEGER_UI_VERSION=${CPLIEGER_UI_VERSION}" >&2; exit 1; \
+    fi && \
     TSC_NPM=$(sed -n 's|.*"@typescript/native": "npm:typescript@\([^"]*\)".*|\1|p' static-src/package.json) && \
     : "${TSC_NPM:?pin-gate: no @typescript/native pin found in static-src/package.json}" && \
     if [ "$TSC_NPM" != "$TS_VERSION" ]; then \
       echo "ERROR tsc-pin-mismatch: static-src/package.json pins @typescript/native npm:typescript@${TSC_NPM} but Dockerfile ARG TS_VERSION=${TS_VERSION}" >&2; exit 1; \
     fi && \
-    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui && \
+    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui && \
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/engine.tgz "https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}.tgz" && \
     printf '%s  /tmp/engine.tgz\n' "$CPLIEGER_WEB_TERMINAL_ENGINE_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-engine --strip-components=1 -f /tmp/engine.tgz && \
@@ -314,7 +324,11 @@ RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/ui.tgz "https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-${CPLIEGER_WEB_TERMINAL_UI_VERSION}.tgz" && \
     printf '%s  /tmp/ui.tgz\n' "$CPLIEGER_WEB_TERMINAL_UI_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-ui --strip-components=1 -f /tmp/ui.tgz && \
-    rm /tmp/ui.tgz
+    rm /tmp/ui.tgz && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/cplieger-ui.tgz "https://registry.npmjs.org/@cplieger/ui/-/ui-${CPLIEGER_UI_VERSION}.tgz" && \
+    printf '%s  /tmp/cplieger-ui.tgz\n' "$CPLIEGER_UI_SHA256" | sha256sum -c - && \
+    tar -xz -C static-src/node_modules/@cplieger/ui --strip-components=1 -f /tmp/cplieger-ui.tgz && \
+    rm /tmp/cplieger-ui.tgz
 
 # Full source tree, after every network fetch above so source edits reuse
 # those layers. .dockerignore excludes static-src/node_modules/ and
@@ -373,28 +387,13 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
 # shell, no layer. Drop it when upstream honours the first declaration again.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Step 1: tsc --project compiles app TS — tsconfig.json's outDir is
-# "../static", so tsc writes static/app.js directly into the embed tree.
-# The lib import (`@cplieger/web-terminal-ui`) is preserved in the emit as a
-# bare specifier; the browser resolves it via the importmap in
-# static/index.html.
-#
-# Steps 2+3: compile the engine and UI TS source into static/vendor/ so the
-# browser can fetch the compiled JS via the importmap. Internal imports (the
-# UI's bare `@cplieger/web-terminal-engine` and both packages' relative `./*.js`) are
-# preserved and resolve via the importmap + vendored dirs at runtime.
-#
-# Canonical recipes: scripts/vendor-tsc.sh (the flag set, the source collection
-# and the <label>-src-empty gate) and scripts/assert-emit.sh (every module the
-# page loads was emitted non-empty), both shared with scripts/dev-build.sh -- the
-# same shape the CSS half of this build already uses via scripts/css-bundle.sh.
-# Spelling the recipe here AND in dev-build.sh meant a flag added to one gave a
-# dev binary typechecked differently from the shipped image, and assert-emit.sh
-# now DERIVES its target list from static/index.html's importmap instead of
-# restating it, so a new importmap entry cannot leave a build path unchecked.
-# Step 1 (the app tsc --project) stays at the call site: dev-build.sh has to
-# `rm -f static/app.js` first for a persistent gitignored emit the image build
-# cannot have, so that asymmetry is deliberately not shared.
+# app.ts compiles into static/app.js (tsconfig.json's outDir), then each package's
+# TS into static/vendor/; tsc leaves the bare specifiers to the importmap in
+# static/index.html. ui compiles only the importmap's entries and the modules they
+# import. vendor-tsc.sh and assert-emit.sh are shared with scripts/dev-build.sh
+# so the two builds cannot drift. Each package's LICENSE and NOTICE are served
+# beside its JS; ui's css/system.css names its icons/ and fonts/ by relative URL,
+# so they land beside its css/.
 RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc engine \
       static-src/node_modules/@cplieger/web-terminal-engine/src \
@@ -402,7 +401,15 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc ui \
       static-src/node_modules/@cplieger/web-terminal-ui/src \
       static/vendor/cplieger-web-terminal-ui && \
-    sh scripts/assert-emit.sh
+    bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
+      static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
+      feedback/toast/toast.ts feedback/announce/announce.ts && \
+    sh scripts/assert-emit.sh && \
+    for pkg in web-terminal-engine web-terminal-ui ui; do \
+      cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \
+    done && \
+    cp -R static-src/node_modules/@cplieger/ui/css static-src/node_modules/@cplieger/ui/icons \
+      static-src/node_modules/@cplieger/ui/fonts static/vendor/cplieger-ui/
 
 # Concatenate the UI package's per-feature CSS splits into the served bundle
 # (canonical recipe: scripts/css-bundle.sh, shared with scripts/dev-build.sh), then

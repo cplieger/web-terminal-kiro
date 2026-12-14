@@ -30,6 +30,7 @@
          CORS-mode, and a preload without it fills a separate cache entry and
          downloads the file twice. -->
     <link rel="preload" href="/vendor/fonts/MonaspaceNeonNF-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/vendor/cplieger-ui/css/system.css">
     <link rel="stylesheet" href="/style.css">
     <style>
       /* The loading overlay's APPEARANCE is not here any more: web-terminal-ui's
@@ -273,7 +274,9 @@
         "imports": {
           "@cplieger/web-terminal-engine": "/vendor/cplieger-web-terminal-engine/index.js",
           "@cplieger/web-terminal-ui": "/vendor/cplieger-web-terminal-ui/index.js",
-          "@cplieger/web-terminal-ui/presets": "/vendor/cplieger-web-terminal-ui/presets.js"
+          "@cplieger/web-terminal-ui/presets": "/vendor/cplieger-web-terminal-ui/presets.js",
+          "@cplieger/ui/announce": "/vendor/cplieger-ui/feedback/announce/announce.js",
+          "@cplieger/ui/toast": "/vendor/cplieger-ui/feedback/toast/toast.js"
         }
       }
     </script>
@@ -311,9 +314,9 @@
           const bootedRoot = document.getElementById("terminal");
           if (bootedRoot && bootedRoot.firstElementChild) return;
           // A failed <link rel="stylesheet"> is as fatal as a failed module:
-          // /style.css carries .wt-viewport/.term-output layout, so without it
-          // createTerminal builds an unstyled, unusable terminal (and measures
-          // cell metrics against unstyled text). Restricted to rel="stylesheet":
+          // /style.css carries .wt-viewport/.term-output layout and system.css
+          // the toasts, so without either the page is unstyled or unusable (and
+          // measures cell metrics against unstyled text). Restricted to rel="stylesheet":
           // icon/manifest links 404 in the wild and must NOT raise the dialog.
           const failedStylesheet =
             e.target instanceof HTMLLinkElement && e.target.rel === "stylesheet";
@@ -365,7 +368,7 @@
           // fires error AT THE /app.js ELEMENT for any failure in its fetch tree, so
           // that branch cannot tell the two apart and must not claim to.
           description.textContent = failedStylesheet
-            ? "Web Terminal for Kiro failed to load its stylesheet at /style.css, so the terminal cannot be displayed. Reload the page to try again."
+            ? `Web Terminal for Kiro failed to load its stylesheet at ${e.target.getAttribute("href")}, so the terminal cannot be displayed. Reload the page to try again.`
             : e.target instanceof HTMLScriptElement
               ? "Web Terminal for Kiro failed to load its program, which is /app.js or a module it imports. Check your connection and reload the page."
               : "Web Terminal for Kiro failed to load. Its program stopped with an error before the terminal appeared. Reload the page to try again.";

@@ -26,14 +26,32 @@ import pageCss from "./node_modules/@cplieger/web-terminal-ui/css/page.css?raw";
 
 // app.ts imports createTerminal and presetAgentTabbed; mock both.
 // presetAgentTabbedMock returns a sentinel the assertions match against.
-const { createTerminalMock, presetAgentTabbedMock, localScrollbackStorageMock } = vi.hoisted(
-  () => ({
+const {
+  createTerminalMock,
+  presetAgentTabbedMock,
+  localScrollbackStorageMock,
+  announceMock,
+  installAnnouncerMock,
+  toastMock,
+  toastHandle,
+} = vi.hoisted(() => {
+  const toastHandle = { update: vi.fn(), dismiss: vi.fn() };
+  return {
+    toastHandle,
+    announceMock: vi.fn(),
+    installAnnouncerMock: vi.fn(),
+    toastMock: vi.fn(() => toastHandle),
     createTerminalMock: vi.fn(),
     presetAgentTabbedMock: vi.fn(() => ["preset-features"]),
     // Sentinel: proves the app hands the library's own store through.
     localScrollbackStorageMock: vi.fn(() => ({ kind: "scrollback-store" })),
-  }),
-);
+  };
+});
+vi.mock("@cplieger/ui/announce", () => ({
+  announce: announceMock,
+  installAnnouncer: installAnnouncerMock,
+}));
+vi.mock("@cplieger/ui/toast", () => ({ toast: toastMock }));
 vi.mock("@cplieger/web-terminal-ui", () => ({
   createTerminal: createTerminalMock,
   localScrollbackStorage: localScrollbackStorageMock,
@@ -442,6 +460,8 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
       features: expect.any(Function),
       persistScrollback: { kind: "scrollback-store" },
       split: true,
+      announce: announceMock,
+      toast: expect.any(Function),
       theme: THEME,
     });
     // Passing the function must NOT call it here.
@@ -473,6 +493,49 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     expect(localScrollbackStorageMock).toHaveBeenCalledWith();
   });
 
+  it("hands the terminal ui's announcer, installed once", async () => {
+    appendTerminalRoot();
+
+    await importApp();
+
+    // ui's announce is a no-op until installAnnouncer mounts its live regions.
+    expect(installAnnouncerMock).toHaveBeenCalledExactlyOnceWith();
+    expect(installAnnouncerMock.mock.invocationCallOrder[0]).toBeLessThan(
+      createTerminalMock.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("maps the terminal's toast request onto ui's toast", async () => {
+    appendTerminalRoot();
+    await importApp();
+    const { toast } = createTerminalMock.mock.calls[0]?.[1] as {
+      toast: (t: { message: string; ms?: number; sticky?: boolean }) => {
+        update(message: string): void;
+        dismiss(): void;
+      };
+    };
+
+    const handle = toast({ message: "Pasting: 1 KiB", ms: 4000, sticky: true });
+    expect(toastMock).toHaveBeenLastCalledWith({
+      title: "Pasting: 1 KiB",
+      life: 4000,
+      sticky: true,
+    });
+    // ui's update replaces the whole options, so life and sticky must ride along.
+    handle.update("Pasting: 2 KiB");
+    expect(toastHandle.update).toHaveBeenCalledExactlyOnceWith({
+      title: "Pasting: 2 KiB",
+      life: 4000,
+      sticky: true,
+    });
+    handle.dismiss();
+    expect(toastHandle.dismiss).toHaveBeenCalledOnce();
+
+    // Absent stays absent, so ui's own defaults apply.
+    toast({ message: "Copied" });
+    expect(toastMock).toHaveBeenLastCalledWith({ title: "Copied" });
+  });
+
   it("passes the #loading element to createTerminal when it is present", async () => {
     appendTerminalRoot();
     const loading = document.createElement("div");
@@ -486,6 +549,8 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
       features: expect.any(Function),
       persistScrollback: { kind: "scrollback-store" },
       split: true,
+      announce: announceMock,
+      toast: expect.any(Function),
       theme: THEME,
       loading,
     });
@@ -698,6 +763,23 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     // since the failure is invisible in the UI (a 200 that never applied).
     expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
       "/style.css",
+    );
+  });
+
+  it("watchdog names ui's stylesheet when that is the one that failed", () => {
+    evaluateWatchdog(readWatchdogSource());
+
+    const root = appendTerminalRoot();
+    const overlay = appendPristineOverlay();
+
+    const linkEl = document.createElement("link");
+    linkEl.rel = "stylesheet";
+    linkEl.href = "/vendor/cplieger-ui/css/system.css";
+    dispatchWindowError({ target: linkEl });
+
+    expectFatalOverlayShape(overlay, root);
+    expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
+      "stylesheet at /vendor/cplieger-ui/css/system.css,",
     );
   });
 
