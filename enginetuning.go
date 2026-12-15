@@ -92,15 +92,13 @@ type engineTuning struct {
 	mu            sync.Mutex
 }
 
-// nodeCheckKey identifies the files one verdict was computed from, and the
-// runtime root the node was looked up in.
+// nodeCheckKey identifies the files one verdict was computed from.
 type nodeCheckKey struct {
 	node, engine         os.FileInfo
 	nodePath, enginePath string
-	runtimeDir           string
 }
 
-func (k *nodeCheckKey) same(o *nodeCheckKey) bool {
+func (k nodeCheckKey) same(o nodeCheckKey) bool {
 	return k.nodePath == o.nodePath && k.enginePath == o.enginePath && sameFile(k.node, o.node) && sameFile(k.engine, o.engine)
 }
 
@@ -165,24 +163,24 @@ func (t *engineTuning) env() []string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	key, why := t.stat()
+	key, root, why := t.stat()
 	if why != "" {
-		t.report(why, key.runtimeDir)
+		t.report(why, root)
 		return nil
 	}
-	if !key.same(&t.key) {
+	if !key.same(t.key) {
 		t.key, t.verdict = key, t.check(key.nodePath, key.enginePath)
 	}
 	if t.verdict != "" {
-		t.report(t.verdict, key.runtimeDir)
+		t.report(t.verdict, root)
 		return nil
 	}
 	return []string{kasNodePathKey + "=" + t.launcher, kasRealNodeKey + "=" + key.nodePath}
 }
 
-// stat finds the active version's node and reads the identity of the two files
-// a verdict depends on.
-func (t *engineTuning) stat() (key nodeCheckKey, why string) {
+// stat finds the active version's node under root, the runtime root it resolved,
+// and reads the identity of the two files a verdict depends on.
+func (t *engineTuning) stat() (key nodeCheckKey, root, why string) {
 	engine, version := "", ""
 	if t.engineBinary != nil {
 		engine = t.engineBinary()
@@ -192,34 +190,33 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 	}
 	switch {
 	case engine == "":
-		return nodeCheckKey{}, "no active kiro-cli to check its Node.js against"
+		return nodeCheckKey{}, "", "no active kiro-cli to check its Node.js against"
 	case version == "":
-		return nodeCheckKey{}, "the active kiro-cli's version is unknown (not installed by this app)"
+		return nodeCheckKey{}, "", "the active kiro-cli's version is unknown (not installed by this app)"
 	}
 	key.enginePath = engine
 	root, err := t.kiroEnv.RuntimeRoot(engine)
 	if err != nil {
-		return key, "cannot find kiro-cli's runtime root: " + err.Error()
+		return key, "", "cannot find kiro-cli's runtime root: " + err.Error()
 	}
-	key.runtimeDir = root
 	node, err := runtimeNode(root, version)
 	if errors.Is(err, fs.ErrNotExist) {
-		return key, nodeMissing + version
+		return key, root, nodeMissing + version
 	}
 	if err != nil {
-		return key, err.Error()
+		return key, root, err.Error()
 	}
 	key.nodePath = node
 	if key.node, err = os.Stat(node); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return key, nodeMissing + version
+			return key, root, nodeMissing + version
 		}
-		return key, fmt.Sprintf("cannot read %s: %v", node, err)
+		return key, root, fmt.Sprintf("cannot read %s: %v", node, err)
 	}
 	if key.engine, err = os.Stat(engine); err != nil {
-		return key, fmt.Sprintf("cannot read %s: %v", engine, err)
+		return key, root, fmt.Sprintf("cannot read %s: %v", engine, err)
 	}
-	return key, ""
+	return key, root, ""
 }
 
 // runtimeNode returns the node in version's unpacked runtime folder under dir,

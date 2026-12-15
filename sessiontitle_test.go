@@ -287,6 +287,31 @@ func TestSessionTitleTakesNoTitleBesideALinkedBucket(t *testing.T) {
 	}
 }
 
+func TestSessionTitleTakesNoTitleFromALinkedSessionDir(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", titleThreadA)
+	target := filepath.Join(t.TempDir(), titleThreadA)
+	if err := os.MkdirAll(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, kirocli.SessionRecordName), []byte(titleJSON(titleThreadA, "conversation A")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bucket := filepath.Join(f.home, ".kiro", "sessions", "hash0")
+	if err := os.MkdirAll(bucket, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(bucket, titleThreadA)); err != nil {
+		t.Fatal(err)
+	}
+
+	set := f.setter("tab1")
+	f.sync.pass(t.Context(), set)
+	if len(set.calls) != 0 {
+		t.Errorf("pushed %v, want no title through a linked session directory", set.calls)
+	}
+}
+
 // A session.json naming another id is another conversation's record, wherever it sorts.
 func TestSessionTitleSkipsAnotherConversationsRecord(t *testing.T) {
 	f := newTitleFixture(t)
@@ -553,18 +578,20 @@ func TestSessionTitleNoMappingRecord(t *testing.T) {
 	})
 }
 
-// With HOME blank, filepath.Join("", ".kiro", "sessions") is relative, so every title read
-// resolves against the server's working directory; this record is the only thing that says why.
-func TestNewSessionTitleSyncWarnsOnlyOnAnEmptyHome(t *testing.T) {
-	const record = "HOME is empty"
+// A blank or relative HOME gives a relative store path, which no lookup trusts; this record
+// is the only thing that says why.
+func TestNewSessionTitleSyncWarnsOnlyOnANonAbsoluteHome(t *testing.T) {
+	const record = "HOME is not an absolute path"
 
-	t.Run("a blank home says why no title will resolve", func(t *testing.T) {
-		logged := capturedLog(t)
-		newSessionTitleSync("")
-		if out := logged.String(); !strings.Contains(out, record) {
-			t.Errorf("logged %q, want a record naming %q", out, record)
-		}
-	})
+	for name, home := range map[string]string{"a blank home": "", "a relative home": "config/home"} {
+		t.Run(name+" says why no title will resolve", func(t *testing.T) {
+			logged := capturedLog(t)
+			newSessionTitleSync(home)
+			if out := logged.String(); !strings.Contains(out, record) {
+				t.Errorf("logged %q, want a record naming %q", out, record)
+			}
+		})
+	}
 
 	t.Run("a real home is silent", func(t *testing.T) {
 		logged := capturedLog(t)

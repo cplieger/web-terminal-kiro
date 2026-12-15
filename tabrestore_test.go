@@ -236,6 +236,26 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
+	// resumeA's record is reachable from the cwd, so its deferral is the relative root's.
+	t.Run("a relative HOME defers every local tab", func(t *testing.T) {
+		logs := capturedLog(t)
+		cwd := t.TempDir()
+		t.Chdir(cwd)
+		plantRecord(t, filepath.Join(cwd, "home"), resumeA, resumeA, "t")
+		r, _ := newRestorer(t, "home", entrySet(
+			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: resumeB, ProgramResume: localRecord(resumeB)},
+		))
+		for i := range 2 {
+			if spec, ok := planOne(t, r, i); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
+			}
+		}
+		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+			t.Errorf("store-unreadable Warns = %d, want 1", n)
+		}
+	})
+
 	sessionEntries := []struct {
 		name  string
 		root  bool // the case holds for root too

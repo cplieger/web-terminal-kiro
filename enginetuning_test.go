@@ -301,6 +301,25 @@ func TestEngineTuning_findsTheRuntimeRootKiroCLIPicks(t *testing.T) {
 			t.Errorf("env() once the binary is active = %q, want the node under KIRO_RUNTIME_DIR", got)
 		}
 	})
+	// stat needs the version to name the runtime folder, so RuntimeRoot is never reached.
+	t.Run("unmanaged mode starts stock with the version-unknown reason", func(t *testing.T) {
+		noPresetKasNode(t)
+		records := capture.Default(t)
+		in := newKiroInstall(t)
+		in.unpack(t, "v"+validatedNode, true)
+		t.Setenv("PATH", filepath.Dir(in.engine))
+		rt := unmanagedKiroRuntime(nil)
+		if got := rt.engineBinary(); got != in.engine {
+			t.Fatalf("unmanaged engineBinary() = %q, want %q from PATH", got, in.engine)
+		}
+		tuning := newEngineTuning(true, validatedNode, kirocli.Env{RuntimeDir: in.runtimeDir}, rt.engineBinary, rt.engineVersion)
+		if got := tuning.env(); got != nil {
+			t.Errorf("env() = %q, want nothing", got)
+		}
+		if !logContains(records, "version is unknown") {
+			t.Errorf("log = %q, want the version-unknown reason", records.Messages())
+		}
+	})
 	t.Run("no root to resolve starts stock with the reason", func(t *testing.T) {
 		noPresetKasNode(t)
 		records := capture.Default(t)

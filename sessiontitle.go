@@ -72,10 +72,10 @@ type sessionTitleSync struct {
 
 // newSessionTitleSync builds the syncer over the HOME kiro-cli writes.
 func newSessionTitleSync(home string) *sessionTitleSync {
-	if home == "" {
-		// An empty HOME makes sessionsRoot relative to the server's cwd.
-		slog.Warn("HOME is empty; kiro-cli session titles cannot be resolved and tabs keep the automatic name ladder",
-			"hint", "the image sets HOME=/config/home; a compose environment entry that blanks it disables tab titles")
+	if !filepath.IsAbs(home) {
+		slog.Warn("HOME is not an absolute path; kiro-cli session titles cannot be resolved, tabs keep the automatic name ladder, and tab restore keeps every local tab for the next start",
+			"home", home,
+			"hint", "the image sets HOME=/config/home; a compose environment entry that blanks or relativises it disables tab titles and local tab restore")
 	}
 	return &sessionTitleSync{
 		sessionsRoot: filepath.Join(home, ".kiro", kirocli.SessionsDirName),
@@ -239,12 +239,14 @@ const (
 	recordMissing recordState = iota
 	// recordPresent: a session.json naming the id was read.
 	recordPresent
-	// recordUnknown: kirocli.SessionDirs could not confirm where the id lives, so the record
-	// may exist; a linked bucket makes every lookup this.
+	// recordUnknown: kirocli.SessionDirs could not confirm where the id lives, or the store
+	// path is relative, so the record may exist; a linked bucket makes every lookup this.
 	recordUnknown
 	// recordUnreadable: a session.json exists that kirocli.ReadSessionRecord refuses.
 	recordUnreadable
 )
+
+var errSessionsRootNotAbs = errors.New("the kiro-cli session store path is not absolute: HOME is empty or relative")
 
 // sessionRecord looks kiroID's record up in every bucket and returns the first session.json
 // whose own "id" is kiroID, with its directory. A file naming another id is another
@@ -256,6 +258,10 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (re
 	id, err := kirocli.ParseSessionID(kiroID)
 	if err != nil {
 		return rec, "", recordMissing, nil
+	}
+	// A relative root is not a missing store: os.ReadDir would resolve it against the cwd.
+	if !filepath.IsAbs(s.sessionsRoot) {
+		return rec, "", recordUnknown, errSessionsRootNotAbs
 	}
 	dirs, err := kirocli.SessionDirs(s.sessionsRoot, id)
 	switch {
