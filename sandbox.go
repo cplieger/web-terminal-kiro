@@ -140,8 +140,9 @@ func runSandboxCommand(ctx context.Context, filter []byte, name string, args ...
 }
 
 // filterPipe returns a pipe's read end holding filter and then EOF; bwrap reads
-// its --seccomp descriptor to EOF. The write cannot block while filter fits the
-// pipe buffer (64 KiB on Linux, pipe(7)).
+// its --seccomp descriptor to EOF. The write happens before any reader exists,
+// so filter must fit a one-page pipe buffer (pipe(7)); sandboxSeccompFilter is
+// 8 bytes.
 func filterPipe(filter []byte) (*os.File, error) {
 	r, w, err := os.Pipe()
 	if err != nil {

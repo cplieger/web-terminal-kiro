@@ -4,7 +4,7 @@ This page explains what the two sandbox profiles allow and why, how the startup 
 
 ## What the sandbox is
 
-kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories, its own login database `~/.local/share/kiro-cli/data.sqlite3` and other tabs' session folders. The command's own session folder is read-only. kiro-cli also gives every command a seccomp filter of its own, which bubblewrap loads before the command starts.
+kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories. It also hides its own login database, `~/.local/share/kiro-cli/data.sqlite3`, and the folder of every other kiro-cli session, other tabs' included. The command's own session folder is read-only. kiro-cli also gives every command a seccomp filter of its own, which bubblewrap loads before the command starts.
 
 kiro-cli does the sandboxing. Web Terminal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the startup check below.
 
@@ -33,7 +33,7 @@ The `mount`, `umount2` and `pivot_root` rules do not check their arguments. The 
 
 The `clone` rules match the namespace flags exactly, so a process cannot also create new IPC, host name or cgroup namespaces. `unshare`, `setns` and `clone3` stay refused, and so do the newer mount calls `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsmount` and `fspick`, because bubblewrap does not use them here. On s390 and s390x the added `clone` rules do not apply.
 
-Loading kiro-cli's seccomp filter needs no added rule: bubblewrap loads it with `prctl`, which Docker's default profile allows.
+Loading kiro-cli's seccomp filter needs no added rule. bubblewrap loads it with `prctl`, which Docker's default profile allows.
 
 ## What the AppArmor profile adds
 
