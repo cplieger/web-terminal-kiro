@@ -169,9 +169,10 @@ func TestLoopbackRoutesAreTheLoopbackGate(t *testing.T) {
 
 // TestLoopbackExemptionNeedsTheCanonicalPath pins that only the escaped canonical
 // spelling of a loopback route skips crossOrigin. Through the chain, an empty or dot
-// segment, written or percent-encoded, is refused by CanonicalPaths, which runs
-// first; a percent-escape that CanonicalPaths passes (an escaped letter, an encoded
-// slash) loses the exemption, so a curl that sends no fetch header is refused.
+// segment, written or percent-encoded, and an encoded "/" or "\" inside a segment
+// are refused by CanonicalPaths, which runs first; a percent-escape that
+// CanonicalPaths passes (an escaped letter) loses the exemption, so a curl that
+// sends no fetch header is refused.
 func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	_, h, rescans := loopbackChain(t)
 	post := func(target string) *httptest.ResponseRecorder {
@@ -186,6 +187,8 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 		toolsPath + "/./gopls",
 		toolsPath + "/%2e%2e",
 		toolsPath + "/%2E/gopls",
+		toolsPath + "/x%2F..%2F..%2Ftools",
+		toolsPath + "/x%5Cgopls",
 		"//api/kiro-cli/rescan",
 		"/api/kiro-cli/./rescan",
 	} {
@@ -198,7 +201,6 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	for _, target := range []string{
 		"/api/%74ools",
 		toolsPath + "/%67opls",
-		toolsPath + "/x%2F..%2F..%2Ftools",
 		"/api/kiro-cli/%72escan",
 	} {
 		t.Run(strings.ReplaceAll(target, "/", "_"), func(t *testing.T) {

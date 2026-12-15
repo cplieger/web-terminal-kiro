@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/cplieger/go/kirocli"
 )
 
 // maxKiroLockBytes bounds the read of kiro-cli's {"pid","started_at",...} lock file.
@@ -48,7 +50,7 @@ func sweepKiroLocks(ctx context.Context, sessionsRoot string, proc procView) {
 	for _, hd := range hashDirs {
 		dir := filepath.Join(sessionsRoot, hd.Name())
 		switch {
-		case hd.IsDir() && hd.Name() == kiroV2SessionsDir:
+		case hd.IsDir() && hd.Name() == kirocli.CLIDirName:
 			t.sweepV2Dir(ctx, dir)
 		case hd.IsDir():
 			t.sweepHashDir(ctx, dir)
@@ -61,10 +63,6 @@ func sweepKiroLocks(ctx context.Context, sessionsRoot string, proc procView) {
 		slog.Info("kiro session locks: cleared the locks of processes that no longer run", "cleared", t.cleared)
 	}
 }
-
-// kiroV2SessionsDir holds kiro-cli's V2-engine sessions as flat <id>.json, <id>.jsonl and
-// <id>.lock files, beside the V3 hash dirs.
-const kiroV2SessionsDir = "cli"
 
 type lockSweepTally struct {
 	proc    procView
@@ -79,15 +77,16 @@ func (t *lockSweepTally) sweepHashDir(ctx context.Context, hashDir string) {
 		return
 	}
 	for _, sd := range sessions {
-		if !sd.IsDir() || !validKiroResumeID(sd.Name()) {
+		if _, err := kirocli.ParseSessionID(sd.Name()); err != nil || !sd.IsDir() {
 			continue
 		}
 		t.clear(ctx, filepath.Join(hashDir, sd.Name(), ".lock"))
 	}
 }
 
-// sweepV2Dir clears every stale <session id>.lock file in the V2 sessions dir. A directory
-// named *.lock is another lock kind (a held mkdir lock), never a session's.
+// sweepV2Dir clears every stale <session id>.lock file in the store's cli/ dir, where kiro-cli's
+// V2 engine keeps flat <id>.json, <id>.jsonl and <id>.lock files. A directory named *.lock is
+// another lock kind (a held mkdir lock), never a session's.
 func (t *lockSweepTally) sweepV2Dir(ctx context.Context, dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

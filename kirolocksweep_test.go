@@ -423,7 +423,7 @@ func TestSweepStaleKiroLocks(t *testing.T) {
 			plantFile(t, filepath.Join(root, "cli", "f1990a4c-18cc-48b7-82ca-3faf7ae61bf2.json"), "{}"),
 			plantFile(t, filepath.Join(root, "cli", "47400f57-1c2d-4e5f-8a9b-00000000000a", "task.json"), "{}"),
 			plantFile(t, filepath.Join(root, "cli", "index.json.lock", "owner.json"), "{}"),
-			plantFile(t, filepath.Join(root, "9ae94f6048039017", "sess_-", ".lock"), "not json"),
+			plantFile(t, filepath.Join(root, "9ae94f6048039017", "sess_a.b", ".lock"), "not json"),
 			plantFile(t, filepath.Join(root, "9ae94f6048039017", resumeC), "a file, not a session"),
 			plantFile(t, filepath.Join(root, "stray-file"), ""),
 		}
@@ -442,6 +442,27 @@ func TestSweepStaleKiroLocks(t *testing.T) {
 		}
 		if got := logs.String(); !strings.Contains(got, "cleared=2") || strings.Contains(got, "level=WARN") {
 			t.Errorf("want one summary naming cleared=2 and no warning, got log %q", got)
+		}
+	})
+
+	t.Run("every session dir kirocli.ParseSessionID admits is swept", func(t *testing.T) {
+		capturedLog(t)
+		root := filepath.Join(t.TempDir(), "sessions")
+		var swept []string
+		for _, id := range []string{"sess_abc", "sess_a_b", resumeA} {
+			swept = append(swept, plantStaleLock(t, filepath.Dir(plantFile(t, filepath.Join(root, "hash0", id, "session.json"), "{}"))))
+		}
+		kept := plantStaleLock(t, filepath.Dir(plantFile(t, filepath.Join(root, "hash0", "sess_a.b", "session.json"), "{}")))
+
+		sweepKiroLocks(t.Context(), root, capturedView(t))
+
+		for _, p := range swept {
+			if exists(t, p) {
+				t.Errorf("the stale lock %s survived the sweep", p)
+			}
+		}
+		if !exists(t, kept) {
+			t.Errorf("%s, outside the session id grammar, was swept", kept)
 		}
 	})
 

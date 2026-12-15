@@ -13,16 +13,13 @@ import (
 	"time"
 
 	"github.com/cplieger/go/envx/v3"
+	"github.com/cplieger/go/kirocli"
 )
 
 // skipBinaryPinningKey is kiro-cli's own switch, set by the image: with it on,
 // kiro-cli copies no chat binary into its run/ dir, so a copy there is left
 // from an image that ran with it off.
 const skipBinaryPinningKey = "KIRO_SKIP_BINARY_PINNING"
-
-// runtimeDirKey is kiro-cli's own override for where it unpacks each version's
-// runtime folder; kiro-cli ignores a value that is not an absolute path.
-const runtimeDirKey = "KIRO_RUNTIME_DIR"
 
 var (
 	// versionKeyed matches a kas/ entry kiro-cli names after a version: the
@@ -33,32 +30,6 @@ var (
 	// version before 3.10, and 3.10 when its runtime root is unwritable.
 	flatNode = []string{"node", "node.sha256"}
 )
-
-// kiroDataDir is kiro-cli's data dir, resolved the way kiro-cli resolves it
-// (XDG_DATA_HOME, else $HOME/.local/share, then kiro-cli), or "" when neither
-// is set.
-func kiroDataDir() string {
-	if d := envx.String("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "kiro-cli")
-	}
-	if h := envx.String("HOME"); h != "" {
-		return filepath.Join(h, ".local", "share", "kiro-cli")
-	}
-	return ""
-}
-
-// kiroRuntimeDir is where kiro-cli unpacks each version's runtime folder
-// (<version>-<hash>/, holding its node), resolved the way kiro-cli resolves
-// it, or "" when it cannot be resolved.
-func kiroRuntimeDir() string {
-	if d := envx.String(runtimeDirKey); filepath.IsAbs(d) {
-		return d
-	}
-	if d := kiroDataDir(); d != "" {
-		return filepath.Join(d, "runtime")
-	}
-	return ""
-}
 
 // activationPoll is how often the cleanup checks whether the install manager
 // has activated a version; the manager offers no activation callback.
@@ -75,7 +46,10 @@ type kiroDataCleanup struct {
 	done        atomic.Bool
 }
 
-func newKiroDataCleanup(dir string) *kiroDataCleanup {
+// newKiroDataCleanup cleans the data dir kiro-cli resolves from this process's
+// environment, nothing when that is unresolved.
+func newKiroDataCleanup() *kiroDataCleanup {
+	dir, _ := kirocli.EnvFromOS().DataDir()
 	return &kiroDataCleanup{dir: dir, skipPinning: envx.String(skipBinaryPinningKey) == "1"}
 }
 

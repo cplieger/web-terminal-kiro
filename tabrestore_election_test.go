@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -100,7 +101,7 @@ func fakeKiroCLIOpens(home, list, id string, cloud bool) string {
 }
 
 // jsRecordID is JSON.parse(raw).id when that is a string, "" otherwise. It walks tokens
-// rather than sharing readRecordID's decode, so the two can disagree.
+// rather than sharing kirocli.DecodeSessionRecord, so the two can disagree.
 func jsRecordID(raw []byte) string {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
@@ -661,10 +662,10 @@ func TestTabRestorer_inheritedResumeRecord(t *testing.T) {
 	})
 }
 
-// TestReadRecordID_kiroCLIProperty: the server pairs a tab with a record only when kiro-cli
-// would read the same id from it, its exact top-level "id" string (JSON.parse, last
+// TestReadSessionRecord_kiroCLIProperty: the server pairs a tab with a record only when
+// kiro-cli would read the same id from it, its exact top-level "id" string (JSON.parse, last
 // duplicate wins), and the fake kiro-cli other tests launch agrees.
-func TestReadRecordID_kiroCLIProperty(t *testing.T) {
+func TestReadSessionRecord_kiroCLIProperty(t *testing.T) {
 	cases := []struct {
 		name, body, want string
 	}{
@@ -672,7 +673,8 @@ func TestReadRecordID_kiroCLIProperty(t *testing.T) {
 		{"formatted", "{\n  \"id\" : \"" + resumeA + "\"\n}", resumeA},
 		{"last duplicate wins", `{"id":"other","id":"` + resumeA + `"}`, resumeA},
 		{"uppercase", `{"ID":"` + resumeA + `"}`, ""},
-		{"another case after the id", `{"id":"other","Id":"` + resumeA + `"}`, "other"},
+		{"another case after the id", `{"id":"` + resumeB + `","Id":"` + resumeA + `"}`, resumeB},
+		{"outside the id grammar", `{"id":"other"}`, ""},
 		{"nested", `{"meta":{"id":"` + resumeA + `"}}`, ""},
 		{"truncated", `{"id":"` + resumeA + `","title":"t`, ""},
 		{"trailing data", `{"id":"` + resumeA + `"} {}`, ""},
@@ -687,9 +689,9 @@ func TestReadRecordID_kiroCLIProperty(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			id, err := readRecordID(t.Context(), path)
-			if id != tc.want || (tc.want == "") != (err != nil) {
-				t.Errorf("readRecordID = %q, %v; want %q", id, err, tc.want)
+			rec, err := kirocli.ReadSessionRecord(t.Context(), dir)
+			if rec.ID.String() != tc.want || (tc.want == "") != (err != nil) {
+				t.Errorf("ReadSessionRecord = %q, %v; want %q", rec.ID, err, tc.want)
 			}
 			out, err := exec.CommandContext(t.Context(), fakeKiroCLI(t, home), "chat", "--resume-id", resumeA).Output()
 			want := "[not found]"

@@ -1,22 +1,10 @@
 #!/bin/sh
-# Assert every module the served page loads was emitted non-empty, and every bare
-# specifier one of them imports is an importmap key. Canonical
-# recipe, shared by the Dockerfile builder and scripts/dev-build.sh: a tsconfig
-# outDir/rootDir change or a lib src-layout move otherwise yields a clean build
-# whose page 404s at runtime.
-#
-# The vendor targets are DERIVED from static/index.html's own importmap (the same
-# extraction tests/image-smoke.conf's smoke_verify() runs against the SERVED
-# page), so adding an importmap entry cannot leave a build path unchecked. The
-# emit list used to be hardcoded twice -- once here, once in dev-build.sh -- and
-# a new entry could ship a page that 404s the module it just added. static/app.js
-# is asserted separately: it is the <script type=module src>, not an importmap
-# entry, and so is every module it imports by relative path.
-#
-# The bare specifiers are DERIVED from the emitted modules the same way: a library
-# that starts importing another package (engine 6.6.0-dev.69 imports
-# @cplieger/ui/link) otherwise ships a page whose module graph fails to resolve,
-# and the terminal never renders.
+# Asserts every module the served page loads was emitted non-empty, and every
+# bare specifier one of them imports is an importmap key. The Dockerfile builder
+# and scripts/dev-build.sh both run it: an outDir/rootDir change, a library
+# src-layout move or a newly imported package otherwise builds clean and 404s at
+# runtime. Both lists are derived from the built page and modules, so a new
+# importmap entry or import cannot go unchecked.
 #
 # Usage: assert-emit.sh [index.html] [static-dir]
 set -eu
@@ -46,7 +34,8 @@ done
 # tsc prints each static import or re-export on one line, so a line match finds
 # them all, in either quote style, and takes the specifier whatever follows its
 # closing quote (a semicolon, a comment, an import attribute). A dynamic import()
-# with a literal specifier is found anywhere on a line; a computed one is not seen.
+# is matched anywhere on a line by its leading string literal, so a concatenation
+# is checked as that literal prefix and a fully computed specifier is not seen.
 # A key is read only from a line whose value is a path, so the map's "imports"
 # wrapper is not taken for one.
 keys=$(sed -n '/<script type="importmap">/,/<\/script>/p' "$page" \
