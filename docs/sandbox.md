@@ -4,7 +4,7 @@ This page explains what the two sandbox profiles allow and why, how the startup 
 
 ## What the sandbox is
 
-kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories.
+kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories. It also hides its own login database, `~/.local/share/kiro-cli/data.sqlite3`, and the folder of every other kiro-cli session, other tabs' included. The command's own session folder is read-only. kiro-cli also gives every command a seccomp filter of its own, which bubblewrap loads before the command starts.
 
 kiro-cli does the sandboxing. Web Terminal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the startup check below.
 
@@ -33,6 +33,8 @@ The `mount`, `umount2` and `pivot_root` rules do not check their arguments. The 
 
 The `clone` rules match the namespace flags exactly, so a process cannot also create new IPC, host name or cgroup namespaces. `unshare`, `setns` and `clone3` stay refused, and so do the newer mount calls `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsmount` and `fspick`, because bubblewrap does not use them here. On s390 and s390x the added `clone` rules do not apply.
 
+Loading kiro-cli's seccomp filter needs no added rule. bubblewrap loads it with `prctl`, which Docker's default profile allows.
+
 ## What the AppArmor profile adds
 
 [`sandbox/web-terminal-kiro-sandbox`](../sandbox/web-terminal-kiro-sandbox) is Docker's `docker-default` profile, rendered from [moby/profiles](https://github.com/moby/profiles/blob/a21872828a8e5745d79e2fc1a07ee6dad8aedffa/apparmor/template.go), with its `deny mount,` replaced by the mounts bubblewrap makes:
@@ -58,7 +60,7 @@ With `KIRO_CLI_SANDBOX=true`, the server checks the sandbox once at each contain
 
 1. It reads the container's AppArmor confinement from `/proc/self/attr/apparmor/current`, or `/proc/self/attr/current` on kernels older than 5.8. Unless it names the `web-terminal-kiro-sandbox` profile in enforce mode, the sandbox is unavailable and no command runs. Docker ignores `apparmor=web-terminal-kiro-sandbox` on a host without AppArmor, and the seccomp profile's `mount` rules are then limited by nothing.
 2. It runs kiro-cli's own bubblewrap probe, which asks for a fresh `/proc`. The image adds a PID namespace to every `bwrap` call, as kiro-cli's commands already have, so the probe tests the same `/proc` mount those commands need.
-3. It runs `/bin/true` with the namespace and mount arguments kiro-cli uses for a command in "block all" mode. Like kiro-cli, it asks for a fresh `/proc` if the probe worked and an empty one if it did not.
+3. It runs `/bin/true` with the seccomp, namespace and mount arguments kiro-cli uses for a command in "block all" mode. Like kiro-cli, it asks for a fresh `/proc` if the probe worked and an empty one if it did not. In place of kiro-cli's filter it hands bubblewrap one that allows every call, so a host where bubblewrap cannot load a seccomp filter fails here instead of failing every command later.
 4. If that command ran, the sandbox is available. If it failed or took more than 5 seconds, the sandbox is unavailable.
 
 The image keeps bubblewrap off `PATH`. With the setting on, the server puts a folder holding only a `bwrap` first on each tab's `PATH`, so kiro-cli finds that one before any other. When the check passed, that `bwrap` is bubblewrap. When it failed, that `bwrap` refuses every command, and kiro-cli reports its sandbox as unavailable.

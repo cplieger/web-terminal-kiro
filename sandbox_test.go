@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -23,16 +24,18 @@ type fakeSandboxResult struct {
 	out string
 }
 
-// fakeSandboxRun answers each call with the next result and records the argv
-// and whether the call carried a deadline.
+// fakeSandboxRun answers each call with the next result and records the argv,
+// whether the call carried a filter and whether it carried a deadline.
 type fakeSandboxRun struct {
 	calls       [][]string
+	hadFilter   []bool
 	hadDeadline []bool
 	results     []fakeSandboxResult
 }
 
-func (f *fakeSandboxRun) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+func (f *fakeSandboxRun) run(ctx context.Context, filter []byte, name string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	f.hadFilter = append(f.hadFilter, filter != nil)
 	_, ok := ctx.Deadline()
 	f.hadDeadline = append(f.hadDeadline, ok)
 	r := f.results[len(f.calls)-1]
@@ -142,7 +145,7 @@ func TestSandboxProbe_check(t *testing.T) {
 	probeArgv := []string{shim, "--ro-bind", "/", "/", "--proc", "/proc", "--", "/bin/true"}
 	shapeArgv := func(proc ...string) []string {
 		argv := []string{
-			shim, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--bind", "/ws", "/ws",
+			shim, "--seccomp", "9", "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--bind", "/ws", "/ws",
 			"--bind", "/home/.kiro", "/home/.kiro", "--dev", "/dev",
 		}
 		argv = append(argv, proc...)
@@ -216,6 +219,9 @@ func TestSandboxProbe_check(t *testing.T) {
 			if !slices.Equal(f.calls[1], tc.wantShape) {
 				t.Errorf("shape argv = %q, want %q", f.calls[1], tc.wantShape)
 			}
+			if f.hadFilter[0] || !f.hadFilter[1] {
+				t.Errorf("filters = %v, want none for kiro-cli's probe and one for the command shape", f.hadFilter)
+			}
 			if !f.hadDeadline[0] || !f.hadDeadline[1] {
 				t.Errorf("deadlines = %v, want every sandboxed run bounded", f.hadDeadline)
 			}
@@ -282,7 +288,7 @@ func TestSandboxProbe_checkBoundsAHungBwrap(t *testing.T) {
 	saved := sandboxProbeTimeout
 	sandboxProbeTimeout = 20 * time.Millisecond
 	t.Cleanup(func() { sandboxProbeTimeout = saved })
-	hang := func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+	hang := func(ctx context.Context, _ []byte, _ string, _ ...string) ([]byte, error) {
 		select {
 		case <-ctx.Done():
 			return nil, errors.New("signal: killed")
@@ -305,7 +311,7 @@ func TestSandboxProbe_checkBoundsAHungBwrap(t *testing.T) {
 
 func TestRunSandboxCommand(t *testing.T) {
 	t.Run("returns stderr and the exit error", func(t *testing.T) {
-		out, err := runSandboxCommand(t.Context(), "/bin/sh", "-c", "echo out; echo 'bwrap: denied' >&2; exit 3")
+		out, err := runSandboxCommand(t.Context(), nil, "/bin/sh", "-c", "echo out; echo 'bwrap: denied' >&2; exit 3")
 		if got := strings.TrimSpace(string(out)); got != "bwrap: denied" {
 			t.Errorf("output = %q, want stderr only", got)
 		}
@@ -314,8 +320,17 @@ func TestRunSandboxCommand(t *testing.T) {
 		}
 	})
 	t.Run("a success returns no error", func(t *testing.T) {
-		if _, err := runSandboxCommand(t.Context(), "/bin/true"); err != nil {
+		if _, err := runSandboxCommand(t.Context(), nil, "/bin/true"); err != nil {
 			t.Errorf("err = %v, want nil", err)
+		}
+	})
+	t.Run("a filter is readable to EOF on descriptor 9", func(t *testing.T) {
+		out, err := runSandboxCommand(t.Context(), []byte("filter bytes"), "/bin/sh", "-c", "cat <&9 >&2")
+		if err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+		if string(out) != "filter bytes" {
+			t.Errorf("descriptor 9 held %q, want the filter", out)
 		}
 	})
 }
@@ -537,7 +552,10 @@ func writeExecutable(t *testing.T, path string, body []byte) {
 	}
 }
 
-func TestSandboxShim_execsBwrapWithTheNamespacesKiroCLIOmits(t *testing.T) {
+// shimExecing writes sandbox/bwrap.sh into dir with its bwrap replaced by a
+// script with body, and returns the shim's path.
+func shimExecing(t *testing.T, dir, body string) string {
+	t.Helper()
 	const libexecBwrap = "/opt/web-terminal-kiro/libexec/bwrap"
 	shim, err := os.ReadFile(filepath.Join("sandbox", "bwrap.sh"))
 	if err != nil {
@@ -546,12 +564,15 @@ func TestSandboxShim_execsBwrapWithTheNamespacesKiroCLIOmits(t *testing.T) {
 	if n := strings.Count(string(shim), libexecBwrap); n != 1 {
 		t.Fatalf("sandbox/bwrap.sh names %s %d times, want once", libexecBwrap, n)
 	}
-	dir := t.TempDir()
 	fake := filepath.Join(dir, "bwrap-real")
-	writeExecutable(t, fake, []byte("#!/bin/sh\necho \"pid=$$\"\nfor a; do printf '[%s]\\n' \"$a\"; done\n"))
+	writeExecutable(t, fake, []byte(body))
 	shimPath := filepath.Join(dir, "bwrap")
 	writeExecutable(t, shimPath, []byte(strings.Replace(string(shim), libexecBwrap, shellQuote(fake), 1)))
+	return shimPath
+}
 
+func TestSandboxShim_execsBwrapWithTheNamespacesKiroCLIOmits(t *testing.T) {
+	shimPath := shimExecing(t, t.TempDir(), "#!/bin/sh\necho \"pid=$$\"\nfor a; do printf '[%s]\\n' \"$a\"; done\n")
 	args := append(slices.Clone(kasProbeArgs), "two words", "")
 	cmd := exec.CommandContext(t.Context(), shimPath, args...)
 	out, err := cmd.Output()
@@ -613,5 +634,54 @@ func TestSandboxRuntime_unavailableTabsResolveOnlyTheRefusingBwrap(t *testing.T)
 	}
 	if !strings.Contains(stderr.String(), "server log") {
 		t.Errorf("stderr = %q, want it to point at the server log", stderr.String())
+	}
+}
+
+// The fake reads the descriptor each --seccomp names to EOF, as bwrap does
+// (bubblewrap.c seccomp_program_new), through the shipped shim.
+func TestSandboxProbe_checkHandsBwrapAnAllowAllFilterThroughTheShim(t *testing.T) {
+	dir := t.TempDir()
+	filter := filepath.Join(dir, "filter")
+	shim := shimExecing(t, dir, "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n"+
+		"  if [ \"$1\" = --seccomp ]; then eval \"cat <&$2\" >"+shellQuote(filter)+" || exit 1; fi\n"+
+		"  shift\ndone\n")
+	p := sandboxProbe{run: runSandboxCommand, shim: shim, workDir: dir, appArmorAttrs: shippedConfinement(t)}
+	if v := p.check(t.Context()); v.state != sandboxAvailable {
+		t.Fatalf("state = %q (err %v, output %q), want available", v.state, v.err, v.output)
+	}
+	got, err := os.ReadFile(filter)
+	if err != nil {
+		t.Fatalf("no --seccomp descriptor reached bwrap: %v", err)
+	}
+	// One struct sock_filter (linux/filter.h): BPF_RET|BPF_K is 0x06
+	// (linux/bpf_common.h), SECCOMP_RET_ALLOW is 0x7fff0000 (linux/seccomp.h).
+	if len(got) != 8 {
+		t.Fatalf("filter = % x, want one 8-byte instruction", got)
+	}
+	if code, k := binary.NativeEndian.Uint16(got[0:2]), binary.NativeEndian.Uint32(got[4:8]); code != 0x06 || got[2] != 0 || got[3] != 0 || k != 0x7fff0000 {
+		t.Errorf("filter = code %#x jt %d jf %d k %#x, want ret allow: code 0x6 jt 0 jf 0 k 0x7fff0000", code, got[2], got[3], k)
+	}
+}
+
+// Serial: capture.Default swaps the process-global logger.
+func TestStartSandboxWith_aBwrapThatCannotLoadASeccompFilterIsUnavailable(t *testing.T) {
+	const refusal = "bwrap: prctl(PR_SET_SECCOMP): Operation not permitted"
+	records := capture.Default(t)
+	shim := filepath.Join(t.TempDir(), "bwrap")
+	writeExecutable(t, shim, []byte("#!/bin/sh\nfor a; do\n"+
+		"  if [ \"$a\" = --seccomp ]; then echo "+shellQuote(refusal)+" >&2; exit 1; fi\n"+
+		"done\n"))
+	deps := &sandboxDeps{
+		probe:       sandboxProbe{run: runSandboxCommand, shim: shim, workDir: t.TempDir(), appArmorAttrs: shippedConfinement(t)},
+		runUserRoot: t.TempDir(),
+		refuseDir:   "/refuse",
+		lookPath:    fakeLookPath("").look,
+		uid:         4242,
+	}
+	if got := startSandboxWith(t.Context(), true, deps); got != (sandboxRuntime{state: sandboxUnavailable, bwrapDir: "/refuse"}) {
+		t.Errorf("runtime = %+v, want unavailable with tabs finding the refusing bwrap", got)
+	}
+	if records.CountExact(sandboxUnavailableMsg) != 1 || !records.HasAttr(sandboxUnavailableMsg, "output", refusal) {
+		t.Errorf("log = %q, want one unavailable Warn carrying bwrap's refusal", records.Messages())
 	}
 }
