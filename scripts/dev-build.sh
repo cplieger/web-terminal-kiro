@@ -308,7 +308,7 @@ bash scripts/vendor-tsc.sh "$TSC" engine "$ENGINE_PKG/src" \
 bash scripts/vendor-tsc.sh "$TSC" ui "$UI_PKG/src" \
   static/vendor/cplieger-web-terminal-ui
 bash scripts/vendor-tsc.sh "$TSC" cplieger-ui "$CPLIEGER_UI_PKG/src" static/vendor/cplieger-ui \
-  feedback/toast/toast.ts feedback/announce/announce.ts
+  feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts
 cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" static/vendor/cplieger-ui/
 cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
 cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/

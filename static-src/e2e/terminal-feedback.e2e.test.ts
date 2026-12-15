@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // The terminal raises toasts and announcements only through the callbacks app.ts
 // passes to createTerminal, so these fail when that wiring, @cplieger/ui's modules,
 // its stylesheet, the assets it loads or the CSP that admits them goes missing.
-// Needs a session that prints a line: any kiro-cli on PATH whose chat writes output.
+// Needs a session that prints a line, such as fixture-bin/kiro-cli's.
 
 // A live region is emptied and rewritten for every message, so only a record of
 // each write shows what was said. A write reaches a region through both a record's

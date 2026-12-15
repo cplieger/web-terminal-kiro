@@ -215,6 +215,30 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	}
 }
 
+// TestToolsAPIWriteWithASlashInTheName pins what a curl naming a scoped npm package
+// gets: a tool name is one path segment, so the real-segment spelling passes
+// crossOrigin and reaches the tools API, which serves no route there, and the
+// %2F spelling loses the exemption.
+func TestToolsAPIWriteWithASlashInTheName(t *testing.T) {
+	_, h, _ := loopbackChain(t)
+	for _, tc := range []struct {
+		target     string
+		wantCode   errcode.Code
+		wantStatus int
+	}{
+		{toolsPath + "/@biomejs/biome", "not_found", http.StatusNotFound},
+		{toolsPath + "/@biomejs%2Fbiome", "cross_origin_refused", http.StatusForbidden},
+	} {
+		t.Run(strings.ReplaceAll(tc.target, "/", "_"), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, loopbackRequest(http.MethodPatch, tc.target, `{"disabled":true}`))
+			if rec.Code != tc.wantStatus || envelopeCode(rec) != tc.wantCode {
+				t.Errorf("PATCH %s = %d %s, want %d %s", tc.target, rec.Code, rec.Body.String(), tc.wantStatus, tc.wantCode)
+			}
+		})
+	}
+}
+
 // TestLoopbackRoutesRefuseBrowserWrites pins the exemption's safety through the
 // chain: a write a browser sends to a loopback route carries Origin, and Sec-Fetch-
 // Site where the browser sends it, so LoopbackOnly refuses it with loopback_only;

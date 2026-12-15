@@ -12,11 +12,11 @@ require (
 	github.com/cplieger/go/httpwire v1.0.0-dev.57
 	github.com/cplieger/go/masked v1.1.0-dev.3
 	github.com/cplieger/go/pathinside v1.2.0-dev.4
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.13
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.14
 	github.com/cplieger/go/slogx v1.2.0-dev.4
 	github.com/cplieger/go/textsafe v1.2.0-dev.2
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.112
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.54
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.117
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.69
 	golang.org/x/sys v0.51.0
 )
 
@@ -27,7 +27,7 @@ require (
 	github.com/cplieger/go/keyenc v1.4.0-dev.2 // indirect
 	github.com/cplieger/go/sealed/v2 v2.0.0-dev.9 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.25 // indirect
-	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.11 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.12 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect

@@ -180,7 +180,7 @@ Web Terminal for Kiro serves no metrics and ships no alert rules. The image has 
 
 ## Credits
 
-Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui), its toasts and screen-reader announcements come from [@cplieger/ui](https://github.com/cplieger/ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All four are by the same author.
+Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui), its toasts, screen-reader announcements and the check that decides which terminal links can be opened come from [@cplieger/ui](https://github.com/cplieger/ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All four are by the same author.
 
 ## Contributing
 

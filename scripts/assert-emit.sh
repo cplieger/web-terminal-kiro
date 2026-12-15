@@ -1,5 +1,6 @@
 #!/bin/sh
-# Assert every module the served page loads was emitted non-empty. Canonical
+# Assert every module the served page loads was emitted non-empty, and every bare
+# specifier one of them imports is an importmap key. Canonical
 # recipe, shared by the Dockerfile builder and scripts/dev-build.sh: a tsconfig
 # outDir/rootDir change or a lib src-layout move otherwise yields a clean build
 # whose page 404s at runtime.
@@ -11,6 +12,11 @@
 # a new entry could ship a page that 404s the module it just added. static/app.js
 # is asserted separately: it is the <script type=module src>, not an importmap
 # entry, and so is every module it imports by relative path.
+#
+# The bare specifiers are DERIVED from the emitted modules the same way: a library
+# that starts importing another package (engine 6.6.0-dev.69 imports
+# @cplieger/ui/link) otherwise ships a page whose module graph fails to resolve,
+# and the terminal never renders.
 #
 # Usage: assert-emit.sh [index.html] [static-dir]
 set -eu
@@ -36,3 +42,36 @@ for t in /app.js $siblings $targets; do
     exit 1
   }
 done
+
+# tsc prints each static import or re-export on one line, so a line match finds
+# them all, in either quote style; a dynamic import() with a literal specifier is
+# found anywhere on a line. A computed import() specifier is not seen.
+keys=$(sed -n '/<script type="importmap">/,/<\/script>/p' "$page" \
+  | sed -n 's/^[[:space:]]*"\([^"]*\)":.*/\1/p')
+q="\"'"
+modules=$(find "${root}/vendor" -type f -name '*.js')
+specs=$(
+  # shellcheck disable=SC2086 # one path per word: emitted paths carry no space
+  {
+    sed -nE \
+      -e "s/^(import|export)[[:space:]][^${q}]*[[:space:]]from[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}];?[[:space:]]*\$/\\2/p" \
+      -e "s/^import[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}];?[[:space:]]*\$/\\1/p" \
+      "${root}/app.js" $modules
+    grep -ohE "import\([[:space:]]*[${q}][^${q}./][^${q}]*[${q}]" "${root}/app.js" $modules \
+      | sed -E "s/^import\([[:space:]]*[${q}]//; s/[${q}]\$//" || true
+  } | sort -u
+)
+[ -n "$specs" ] || {
+  printf 'ERROR vendor-imports-empty: no bare import found in %s/app.js or under %s/vendor (the extraction is broken, or nothing was emitted)\n' \
+    "$root" "$root" >&2
+  exit 1
+}
+status=0
+for s in $specs; do
+  printf '%s\n' "$keys" | grep -qxF -- "$s" || {
+    printf 'ERROR importmap-unmapped: a served module imports %s, which the importmap in %s does not map, so the page module graph fails to resolve\n' \
+      "$s" "$page" >&2
+    status=1
+  }
+done
+exit "$status"

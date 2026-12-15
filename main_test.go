@@ -379,6 +379,48 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 	}
 }
 
+// TestStartTools_invalidManifestNamesTheFieldAndKeepsInstalledTools pins what
+// docs/tools.md "When tools.json is invalid" promises: toolbelt refuses the whole
+// file, so the engine does not start and installs, updates and removes nothing,
+// while a tool installed before the edit stays linked on PATH. The start log is
+// the one place that names the field to fix, since /healthz reports only
+// tools=degraded.
+func TestStartTools_invalidManifestNamesTheFieldAndKeepsInstalledTools(t *testing.T) {
+	records := capture.Default(t)
+
+	dir := t.TempDir()
+	writeToolsManifest(t, dir, `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`)
+	// A link toolbelt wrote before the edit, standing in for an installed tool.
+	binDir := filepath.Join(dir, "tools", toolbeltBinDir)
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatalf("create bin dir: %v", err)
+	}
+	installed := filepath.Join(binDir, "rg")
+	if err := os.WriteFile(installed, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatalf("plant installed tool: %v", err)
+	}
+
+	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
+	t.Cleanup(rt.close)
+
+	if rt.engine != nil {
+		t.Fatal("engine is non-nil over an invalid tools.json; want no engine, so nothing is installed, updated or removed from that file")
+	}
+	if got := rt.state(); got != toolsStateDegraded {
+		t.Errorf("state = %q, want %q", got, toolsStateDegraded)
+	}
+	const failedMsg = "tools engine failed to start"
+	if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
+		t.Fatalf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
+	}
+	if !records.AttrContains(failedMsg, "error", "tools.jq.source") {
+		t.Errorf("log = %q, want the error field to name tools.jq.source, the field the operator must fix", records.Messages())
+	}
+	if _, err := os.Stat(installed); err != nil {
+		t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
+	}
+}
+
 // TestStartTools_bootConvergenceLiftsGate pins the bind-first boot contract on
 // the happy path: with a real (empty) config dir the engine seeds the default
 // all-disabled manifest, the boot reconcile has nothing to install, and the
