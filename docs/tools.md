@@ -112,7 +112,7 @@ The engine refuses the whole file, never one entry, when any part of it is inval
 
 The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
 
-The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, a change from the commands below (add, change or remove) answers `400` with the code `tool_manifest_invalid` and the same message, and the engine keeps working from the last valid list it read or wrote until you fix the file.
+The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, a change from the commands below (add, change or remove) answers `400` with the code `tool_manifest_invalid` and the same message, and until you fix the file the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
 
 ## From inside a session
 
