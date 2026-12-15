@@ -379,45 +379,68 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 	}
 }
 
-// TestStartTools_invalidManifestNamesTheFieldAndKeepsInstalledTools pins what
+// TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools pins what
 // docs/tools.md "When tools.json is invalid" promises: toolbelt refuses the whole
 // file, so the engine does not start and installs, updates and removes nothing,
 // while a tool installed before the edit stays linked on PATH. The start log is
-// the one place that names the field to fix, since /healthz reports only
-// tools=degraded.
-func TestStartTools_invalidManifestNamesTheFieldAndKeepsInstalledTools(t *testing.T) {
-	records := capture.Default(t)
+// the one place that names the problem, since /healthz reports only
+// tools=degraded: the field once its key is valid, the broken rule for an
+// invalid key, the parse error for a file that is not JSON. None names the
+// config dir's absolute path.
+func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+		want     string // in the error attribute
+		absent   string // never in it; empty when no value needs keeping out
+	}{
+		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", ""},
+		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@scope/name":{}}}`, "invalid tool name", "@scope/name"},
+		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			records := capture.Default(t)
 
-	dir := t.TempDir()
-	writeToolsManifest(t, dir, `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`)
-	// A link toolbelt wrote before the edit, standing in for an installed tool.
-	binDir := filepath.Join(dir, "tools", toolbeltBinDir)
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
-		t.Fatalf("create bin dir: %v", err)
-	}
-	installed := filepath.Join(binDir, "rg")
-	if err := os.WriteFile(installed, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatalf("plant installed tool: %v", err)
-	}
+			dir := t.TempDir()
+			writeToolsManifest(t, dir, tc.manifest)
+			// A link toolbelt wrote before the edit, standing in for an installed tool.
+			binDir := filepath.Join(dir, "tools", toolbeltBinDir)
+			if err := os.MkdirAll(binDir, 0o700); err != nil {
+				t.Fatalf("create bin dir: %v", err)
+			}
+			installed := filepath.Join(binDir, "rg")
+			if err := os.WriteFile(installed, []byte("#!/bin/sh\n"), 0o700); err != nil {
+				t.Fatalf("plant installed tool: %v", err)
+			}
 
-	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
-	t.Cleanup(rt.close)
+			rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
+			t.Cleanup(rt.close)
 
-	if rt.engine != nil {
-		t.Fatal("engine is non-nil over an invalid tools.json; want no engine, so nothing is installed, updated or removed from that file")
-	}
-	if got := rt.state(); got != toolsStateDegraded {
-		t.Errorf("state = %q, want %q", got, toolsStateDegraded)
-	}
-	const failedMsg = "tools engine failed to start"
-	if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
-		t.Fatalf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
-	}
-	if !records.AttrContains(failedMsg, "error", "tools.jq.source") {
-		t.Errorf("log = %q, want the error field to name tools.jq.source, the field the operator must fix", records.Messages())
-	}
-	if _, err := os.Stat(installed); err != nil {
-		t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
+			if rt.engine != nil {
+				t.Fatal("engine is non-nil over an invalid tools.json; want no engine, so nothing is installed, updated or removed from that file")
+			}
+			if got := rt.state(); got != toolsStateDegraded {
+				t.Errorf("state = %q, want %q", got, toolsStateDegraded)
+			}
+			const failedMsg = "tools engine failed to start; continuing without it"
+			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
+				t.Fatalf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
+			}
+			got, _ := records.AttrValueExact(failedMsg, "error")
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("error = %q, want it to contain %q", got, tc.want)
+			}
+			if tc.absent != "" && strings.Contains(got, tc.absent) {
+				t.Errorf("error = %q, want it without %q", got, tc.absent)
+			}
+			if strings.Contains(got, dir) {
+				t.Errorf("error = %q, want it without the config dir's absolute path %q", got, dir)
+			}
+			if _, err := os.Stat(installed); err != nil {
+				t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
+			}
+		})
 	}
 }
 

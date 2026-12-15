@@ -215,27 +215,23 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	}
 }
 
-// TestToolsAPIWriteWithASlashInTheName pins what a curl naming a scoped npm package
-// gets: a tool name is one path segment, so the real-segment spelling passes
-// crossOrigin and reaches the tools API, which serves no route there, and the
-// %2F spelling loses the exemption.
-func TestToolsAPIWriteWithASlashInTheName(t *testing.T) {
+// TestLoopbackToolInstallReachesTheToolsAPI pins that the in-container curl's
+// POST toolsPath/{name}/install, two segments under toolsPath, passes crossOrigin
+// and reaches toolbelt's install handler: toolsPath is exempt as a subtree, not
+// as one path. A disabled entry makes the handler's own answer, 409 tool_disabled,
+// the proof it ran.
+func TestLoopbackToolInstallReachesTheToolsAPI(t *testing.T) {
 	_, h, _ := loopbackChain(t)
-	for _, tc := range []struct {
-		target     string
-		wantCode   errcode.Code
-		wantStatus int
-	}{
-		{toolsPath + "/@biomejs/biome", "not_found", http.StatusNotFound},
-		{toolsPath + "/@biomejs%2Fbiome", "cross_origin_refused", http.StatusForbidden},
-	} {
-		t.Run(strings.ReplaceAll(tc.target, "/", "_"), func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, loopbackRequest(http.MethodPatch, tc.target, `{"disabled":true}`))
-			if rec.Code != tc.wantStatus || envelopeCode(rec) != tc.wantCode {
-				t.Errorf("PATCH %s = %d %s, want %d %s", tc.target, rec.Code, rec.Body.String(), tc.wantStatus, tc.wantCode)
-			}
-		})
+	add := httptest.NewRecorder()
+	h.ServeHTTP(add, loopbackRequest(http.MethodPost, toolsPath, `{"name":"gopls","source":"go:golang.org/x/tools/gopls","version":"v0.20.0","disabled":true}`))
+	if add.Code != http.StatusAccepted {
+		t.Fatalf("POST %s adding a disabled gopls = %d %s, want 202", toolsPath, add.Code, add.Body.String())
+	}
+	target := toolsPath + "/gopls/install"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, loopbackRequest(http.MethodPost, target, ""))
+	if rec.Code != http.StatusConflict || envelopeCode(rec) != "tool_disabled" {
+		t.Errorf("POST %s = %d %s, want the install handler's 409 tool_disabled", target, rec.Code, rec.Body.String())
 	}
 }
 

@@ -124,7 +124,7 @@ An `apt:` entry from [Tools](tools.md#os-packages) does not install on a read-on
 
 The package database must describe the programs already in the image, so a `tmpfs` over it would hide that record, and a mounted copy breaks as soon as dpkg fails to write `/usr`. `/usr` holds the image's own programs, so no `tmpfs` or mount can stand in for it. Leave out `read_only: true` when `tools.json` lists an `apt:` entry.
 
-When an `apt:` entry fails this way, the Docker healthcheck still shows `healthy`, and `/healthz` answers `"tools":"degraded"`. The engine does not check for a read-only root ahead, so apt-get runs and fails. The log line `toolbelt: job failed` names only the command and its exit status, and the failed install in `GET localhost:9848/api/tools/jobs` ends with apt-get's own error, which names `Read-only file system`. With a `user:` line, the install fails before apt-get runs, with the reason from [Running without root](#running-without-root) instead.
+When an `apt:` entry fails this way, the Docker healthcheck still shows `healthy`, and `/healthz` answers `"tools":"degraded"`. The engine does not check for a read-only root ahead, so apt-get runs and fails. The log line `toolbelt: job failed` carries `job`, `kind` and `reason`, whose `operation`, `exit_status` and `class` name the failed step and how it ended, without apt-get's output. The failed install in `GET localhost:9848/api/tools/jobs` ends with apt-get's own error, which names `Read-only file system`. With a `user:` line, the install fails before apt-get runs, with the reason from [Running without root](#running-without-root) instead.
 
 The [command sandbox](sandbox.md) is separate from this setting. It makes the system read-only for the agent's commands only, inside their own namespaces. This profile was checked without the sandbox profiles.
 
@@ -135,7 +135,7 @@ The [command sandbox](sandbox.md) is separate from this setting. It makes the sy
 | Debian trixie-slim | Base image, pinned by digest. `apt-get upgrade` runs at build time. |
 | `kiro-cli` | Downloaded at first start and checked against a pinned digest, never baked into the image, for licensing reasons. |
 | `web-terminal-engine`, `@cplieger/web-terminal-ui` | The terminal engine and the browser page. |
-| `@cplieger/ui` | The page's toasts and screen-reader announcements, with the stylesheet, fonts and icons they use, and the link gate that decides which terminal links open (only `http:` and `https:` links with no user info, control characters or backslash). |
+| `@cplieger/ui` | The page's toasts and screen-reader announcements, with the stylesheet, fonts and icons they use, and the link gate that decides which terminal links open: web links only, a `//host` destination opened as `https:`, refused when it holds user info, a control or bidi character, or a backslash. |
 | Monaspace Neon NF | The terminal's web font, fetched at build time and checked against a digest per face. |
 | `web-terminal-glyphs` | The overlay font for box drawing, blocks, shades, braille and mosaics, digest-checked at build time. Its cell sizes gate the build against the served CSS. |
 | `toolbelt`, `tool-catalog` | The tools engine and the catalog it installs from. |

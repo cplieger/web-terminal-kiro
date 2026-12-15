@@ -44,18 +44,21 @@ for t in /app.js $siblings $targets; do
 done
 
 # tsc prints each static import or re-export on one line, so a line match finds
-# them all, in either quote style; a dynamic import() with a literal specifier is
-# found anywhere on a line. A computed import() specifier is not seen.
+# them all, in either quote style, and takes the specifier whatever follows its
+# closing quote (a semicolon, a comment, an import attribute). A dynamic import()
+# with a literal specifier is found anywhere on a line; a computed one is not seen.
+# A key is read only from a line whose value is a path, so the map's "imports"
+# wrapper is not taken for one.
 keys=$(sed -n '/<script type="importmap">/,/<\/script>/p' "$page" \
-  | sed -n 's/^[[:space:]]*"\([^"]*\)":.*/\1/p')
+  | sed -n 's/^[[:space:]]*"\([^"]*\)":[[:space:]]*"\/.*/\1/p')
 q="\"'"
 modules=$(find "${root}/vendor" -type f -name '*.js')
 specs=$(
   # shellcheck disable=SC2086 # one path per word: emitted paths carry no space
   {
     sed -nE \
-      -e "s/^(import|export)[[:space:]][^${q}]*[[:space:]]from[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}];?[[:space:]]*\$/\\2/p" \
-      -e "s/^import[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}];?[[:space:]]*\$/\\1/p" \
+      -e "s/^(import|export)[[:space:]][^${q}]*[[:space:]]from[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}].*\$/\\2/p" \
+      -e "s/^import[[:space:]]*[${q}]([^${q}./][^${q}]*)[${q}].*\$/\\1/p" \
       "${root}/app.js" $modules
     grep -ohE "import\([[:space:]]*[${q}][^${q}./][^${q}]*[${q}]" "${root}/app.js" $modules \
       | sed -E "s/^import\([[:space:]]*[${q}]//; s/[${q}]\$//" || true
