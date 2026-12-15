@@ -6,8 +6,8 @@ import { defineConfig } from "@playwright/test";
 // no importmap targets and would fail for the wrong reason.
 // tests/image-smoke.conf already gates every served importmap target in CI, which
 // needs no browser. This suite adds the checks that need JS execution — console
-// cleanliness, shell mount, axe-core on the rendered tree — and deliberately
-// stops short of a terminal session, which needs an authenticated kiro-cli.
+// cleanliness, shell mount, axe-core on the rendered tree, and what a session
+// renders, which e2e/fixture-bin/kiro-cli prints (CONTRIBUTING "Checks").
 const baseURL = process.env["PLAYWRIGHT_BASE_URL"] ?? "http://127.0.0.1:9848";
 
 export default defineConfig({

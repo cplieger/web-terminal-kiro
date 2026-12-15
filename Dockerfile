@@ -277,19 +277,19 @@ RUN set -e; mkdir -p static/vendor/fonts; \
 # static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
 # app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.50
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.69
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
 # copied from the registry; a hand bump of the version re-runs scripts/repin-sha.sh.
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=99104b21d773a6540591a645d03ed1fd07fdc1d0eaf4b1a1b0a003fe9422cc97
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=1cb5b6e2be66c309f3b680069df9b6b0f1df966fad4058a7272579cbf3978911
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.19
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.20
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=37a842a2b7a4560d8af754d66da7870d803b47857b8c1df2add0a4472a07f068
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=9cb3e67adda55f56517a079e8c81b7bf25e1cb1d1d735d2cab841d1f76122430
 # renovate: datasource=npm depName=@cplieger/ui
-ARG CPLIEGER_UI_VERSION=1.3.0-dev.105
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.111
 # repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
-ARG CPLIEGER_UI_SHA256=388a8aedfe5f0c89c3a2f193c346e2587cec925ca16f41f897d55b521e0ab517
+ARG CPLIEGER_UI_SHA256=bc189d99f91bc504cf5a372fbb04106282c037b3b7d289c84f6575cd402a18c6
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
@@ -403,7 +403,7 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
       static/vendor/cplieger-web-terminal-ui && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
       static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
-      feedback/toast/toast.ts feedback/announce/announce.ts && \
+      feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts && \
     sh scripts/assert-emit.sh && \
     for pkg in web-terminal-engine web-terminal-ui ui; do \
       cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \

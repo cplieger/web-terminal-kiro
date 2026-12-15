@@ -24,6 +24,12 @@ A change to the wire protocol, or to how a route the engine mounts answers, belo
 
 `npm run test:e2e` in `static-src/` checks the served page in a real browser, and CI does not run it. Run it after a change to `static/index.html` or `static-src/app.ts`, against the dev binary or a running image at `PLAYWRIGHT_BASE_URL` (default `http://127.0.0.1:9848`).
 
+Some of its tests read a terminal session. Start the dev binary with `static-src/e2e/fixture-bin` first on its `PATH`, so its sessions run the stand-in `kiro-cli` there, which prints the OSC 8 links the link test checks:
+
+```sh
+PATH="$PWD/static-src/e2e/fixture-bin:$PATH" WORK_DIR=/path/to/folder ./web-terminal-kiro-dev-bin
+```
+
 With `KIRO_CLI_VERSION` or `KIRO_CLI_TOOLS_DIR` unset, the server installs nothing and runs the `kiro-cli` on your `PATH`. To exercise the managed install without a download, set both, then give it a complete version folder and a digest of the right shape:
 
 ```sh

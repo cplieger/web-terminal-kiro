@@ -215,6 +215,26 @@ func TestLoopbackExemptionNeedsTheCanonicalPath(t *testing.T) {
 	}
 }
 
+// TestLoopbackToolInstallReachesTheToolsAPI pins that the in-container curl's
+// POST toolsPath/{name}/install, two segments under toolsPath, passes crossOrigin
+// and reaches toolbelt's install handler: toolsPath is exempt as a subtree, not
+// as one path. A disabled entry makes the handler's own answer, 409 tool_disabled,
+// the proof it ran.
+func TestLoopbackToolInstallReachesTheToolsAPI(t *testing.T) {
+	_, h, _ := loopbackChain(t)
+	add := httptest.NewRecorder()
+	h.ServeHTTP(add, loopbackRequest(http.MethodPost, toolsPath, `{"name":"gopls","source":"go:golang.org/x/tools/gopls","version":"v0.20.0","disabled":true}`))
+	if add.Code != http.StatusAccepted {
+		t.Fatalf("POST %s adding a disabled gopls = %d %s, want 202", toolsPath, add.Code, add.Body.String())
+	}
+	target := toolsPath + "/gopls/install"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, loopbackRequest(http.MethodPost, target, ""))
+	if rec.Code != http.StatusConflict || envelopeCode(rec) != "tool_disabled" {
+		t.Errorf("POST %s = %d %s, want the install handler's 409 tool_disabled", target, rec.Code, rec.Body.String())
+	}
+}
+
 // TestLoopbackRoutesRefuseBrowserWrites pins the exemption's safety through the
 // chain: a write a browser sends to a loopback route carries Origin, and Sec-Fetch-
 // Site where the browser sends it, so LoopbackOnly refuses it with loopback_only;

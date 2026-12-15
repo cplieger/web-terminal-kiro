@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
 // unless every target returns successfully with a non-empty body.
 //
 // Deliberately NOT here: sending keystrokes, asserting terminal output, or
-// exercising a session. Those need an authenticated kiro-cli.
+// exercising a session: link.e2e.test.ts and terminal-feedback.e2e.test.ts do.
 
 // The server may be answering 503 on /healthz because kiro-cli is still
 // installing. That is irrelevant to every assertion below, which is the point of

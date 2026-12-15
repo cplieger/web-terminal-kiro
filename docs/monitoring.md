@@ -17,6 +17,8 @@ The server and the container's start script both write logfmt lines to standard 
 
 No alert rule reads the log. Search it by the `stage` key when the server does not start. Its one `ERROR` line, `web-terminal-kiro exited with error`, carries `stage` and the remedy in `error`. [Startup failures](how-it-works.md#startup-failures) lists the stage values, which stay the same between releases. The `terminal attach attempt` line records each WebSocket attach attempt at `/ws`, a refused one included, with the client address, the start of the session id and the request id.
 
+An invalid `/config/tools/tools.json` logs one `ERROR` line, `tools engine failed to start; continuing without it`. Its `error` names the field to fix, such as `tools.jq.source`, the rule an invalid tool name breaks, or a JSON syntax error. No tool is installed, updated or removed until the file is fixed and the container restarted. Installed tools keep working. [When tools.json is invalid](tools.md#when-toolsjson-is-invalid) has the details.
+
 Every access line for `/healthz` is logged at `debug`, whatever its status, because a prober repeats the same answer every interval. The startup and kiro-cli install lines report a fault once, and a probe refused for its host name logs one `WARN` line from the host check.
 
 ## Knowing the app is alive

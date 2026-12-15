@@ -2,9 +2,10 @@
 # Runs each *_test.sh as its own process, so stubs, traps and shell options
 # cannot leak, and runs all of them after a failure. This filename opts into
 # cplieger/ci's shell-ci.yaml and its sync of lib.sh and harness_test.sh. Scope:
-# entrypoint.sh branches a healthy boot never takes, and tests/image-test.sh's
+# entrypoint.sh branches a healthy boot never takes, tests/image-test.sh's
 # log and profile-list matching and its sound check's cleanup and verdict,
-# since that suite runs only in CI.
+# since that suite runs only in CI, and scripts/assert-emit.sh's refusals,
+# which a healthy image build never takes.
 set -u
 
 cd -- "$(dirname -- "$0")" || exit 1

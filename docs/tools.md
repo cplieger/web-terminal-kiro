@@ -34,6 +34,7 @@ Any name in the catalog works as an empty entry, and the engine fills in the res
 "tools": {
   "ripgrep": {},                            // installed at the latest version, then auto-updated
   "shellcheck": { "pin": true },            // pinned: installed once, never auto-bumped
+  "biome": { "source": "npm:@biomejs/biome" }, // a scoped npm package keeps its scope in source
   "jq-custom": {                            // full manual escape hatch
     "source": "manual",
     "version": "1.8.1",
@@ -49,6 +50,8 @@ These sources are supported:
 - `apt:package` Debian packages, described below.
 - `npm:`, `pip:`, `cargo:` and `go:` packages.
 - `manual` shell commands, with the `${VERSION}`, `${BIN}` and `${ARCH_*}` placeholders.
+
+A tool's name, its key in the list, is one word of at most 80 letters, digits, `.`, `-`, `_`, `+` or `@`, with no `/`. Name a scoped npm package by the part after the slash, as `biome` above, and the commands below by that name.
 
 Installed tools are linked into `/config/tools/bin`. The pinned kiro-cli has its own `/config/tools/kiro-cli-bin`, earlier on `PATH`, so a tool you name `kiro-cli` does not replace it.
 
@@ -69,7 +72,7 @@ Declare each Debian package as its own `apt:` entry:
 
 Compared with running `apt-get install` in a session, the entry is kept on the `/config` volume. Recreating the container reinstalls the package instead of losing it, and the entry reports the installed version.
 
-An `apt:` entry needs the container to run as root with a writable root, so leave out a `user:` line and `read_only: true` while the list has one. Otherwise each entry fails at once, and the log names the cause. [Running without root](hardening.md#running-without-root) and [Read-only root](hardening.md#read-only-root) explain why.
+An `apt:` entry needs the container to run as root with a writable root, so leave out a `user:` line and `read_only: true` while the list has one. Otherwise each entry fails at once, and `GET localhost:9848/api/tools/jobs` names the cause. [Running without root](hardening.md#running-without-root) and [Read-only root](hardening.md#read-only-root) explain why.
 
 Use plain package names only. Each of these is refused with the reason:
 
@@ -102,6 +105,14 @@ For a user that owns a folder or holds a grant on it, you can list its uid in `T
 - `tools_missing` counts enabled entries that are not installed yet. Disabled templates never count, and an entry still installing does. The key is absent when the count is unknown, so `0` always means everything is installed.
 
 kiro-cli's own readiness is the separate `status` and `reasons` keys.
+
+## When tools.json is invalid
+
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
+
+The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
+
+The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, an add, change or remove from the commands below answers `400` with the code `tool_manifest_invalid` and the same message. Until you fix the file, the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
 
 ## From inside a session
 
