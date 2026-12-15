@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -260,7 +261,7 @@ func (r *tabRestorer) plan(ctx context.Context, i int, e terminal.SessionSetEntr
 // checkRecord decides a local conversation's verdict from its record, and returns the
 // record's session.json when it exists.
 func (r *tabRestorer) checkRecord(ctx context.Context, kiroID string) (v resumeVerdict, record string) {
-	dir, state := r.titles.sessionRecord(ctx, kiroID)
+	_, dir, state, err := r.titles.sessionRecord(ctx, kiroID)
 	switch state {
 	case recordMissing:
 		// kiro-cli refuses an id it cannot find ("Failed to find session with id ...") and
@@ -274,14 +275,14 @@ func (r *tabRestorer) checkRecord(ctx context.Context, kiroID string) (v resumeV
 		if !r.warned {
 			r.warned = true
 			slog.Warn("tab restore: kiro session store unreadable; its tabs are kept for the next start",
-				"dir", r.titles.sessionsRoot)
+				"dir", r.titles.sessionsRoot, "error", err)
 		}
 		return verdictDefer, ""
 	case recordUnreadable:
 		slog.Warn("tab restore: kiro session record unreadable; its tab is kept for the next start",
-			"kiro_session", kiroID, "dir", dir)
+			"kiro_session", kiroID, "dir", dir, "error", err)
 		return verdictDefer, ""
 	case recordPresent:
 	}
-	return verdictResume, filepath.Join(dir, "session.json")
+	return verdictResume, filepath.Join(dir, kirocli.SessionRecordName)
 }

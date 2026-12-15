@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/envx/v3"
+	"github.com/cplieger/go/kirocli"
 )
 
 const (
@@ -84,17 +85,19 @@ type engineTuning struct {
 	engineVersion func() string
 	reported      map[string]bool
 	key           nodeCheckKey
-	runtimeDir    string
+	kiroEnv       kirocli.Env
 	validated     string
 	launcher      string
 	verdict       string
 	mu            sync.Mutex
 }
 
-// nodeCheckKey identifies the files one verdict was computed from.
+// nodeCheckKey identifies the files one verdict was computed from, and the
+// runtime root the node was looked up in.
 type nodeCheckKey struct {
 	node, engine         os.FileInfo
 	nodePath, enginePath string
+	runtimeDir           string
 }
 
 func (k nodeCheckKey) same(o nodeCheckKey) bool {
@@ -117,8 +120,9 @@ func parseHighThroughput() bool {
 }
 
 // newEngineTuning returns nil when the setting is off or cannot apply, logging why
-// in the second case. runtimeDir is kiroRuntimeDir.
-func newEngineTuning(on bool, validated, runtimeDir string, engineBinary, engineVersion func() string) *engineTuning {
+// in the second case. kiroEnv resolves each tab's runtime root from the active
+// kiro-cli, which changes with a version switch and is "" before the install.
+func newEngineTuning(on bool, validated string, kiroEnv kirocli.Env, engineBinary, engineVersion func() string) *engineTuning {
 	if !on {
 		return nil
 	}
@@ -132,9 +136,6 @@ func newEngineTuning(on bool, validated, runtimeDir string, engineBinary, engine
 		slog.Warn(highThroughputKey+" is on but "+kasNodePathKey+" is already set in the container; leaving it alone, so tabs start without the high-throughput flags",
 			"hint", "unset "+kasNodePathKey+" to let "+highThroughputKey+" choose kiro-cli's agent engine node")
 		return nil
-	case runtimeDir == "":
-		slog.Warn(highThroughputKey + " is on but neither XDG_DATA_HOME nor HOME is set, so kiro-cli's Node.js cannot be found; tabs start without the high-throughput flags")
-		return nil
 	}
 	// A KIRO_KAS_NODE_PATH naming nothing would stop every tab's agent engine.
 	if _, err := os.Stat(kasNodeLauncher); err != nil {
@@ -147,7 +148,7 @@ func newEngineTuning(on bool, validated, runtimeDir string, engineBinary, engine
 	return &engineTuning{
 		engineBinary:  engineBinary,
 		engineVersion: engineVersion,
-		runtimeDir:    runtimeDir,
+		kiroEnv:       kiroEnv,
 		validated:     validated,
 		launcher:      kasNodeLauncher,
 		reported:      map[string]bool{},
@@ -166,14 +167,14 @@ func (t *engineTuning) env() []string {
 	defer t.mu.Unlock()
 	key, why := t.stat()
 	if why != "" {
-		t.report(why)
+		t.report(why, key.runtimeDir)
 		return nil
 	}
 	if !key.same(t.key) {
 		t.key, t.verdict = key, t.check(key.nodePath, key.enginePath)
 	}
 	if t.verdict != "" {
-		t.report(t.verdict)
+		t.report(t.verdict, key.runtimeDir)
 		return nil
 	}
 	return []string{kasNodePathKey + "=" + t.launcher, kasRealNodeKey + "=" + key.nodePath}
@@ -196,7 +197,12 @@ func (t *engineTuning) stat() (key nodeCheckKey, why string) {
 		return nodeCheckKey{}, "the active kiro-cli's version is unknown (not installed by this app)"
 	}
 	key.enginePath = engine
-	node, err := runtimeNode(t.runtimeDir, version)
+	root, err := t.kiroEnv.RuntimeRoot(engine)
+	if err != nil {
+		return key, "cannot find kiro-cli's runtime root: " + err.Error()
+	}
+	key.runtimeDir = root
+	node, err := runtimeNode(root, version)
 	if errors.Is(err, fs.ErrNotExist) {
 		return key, nodeMissing + version
 	}
@@ -271,13 +277,13 @@ func (t *engineTuning) check(node, engine string) string {
 // report logs why once per distinct reason. A missing runtime folder, usually a
 // first boot, is logged at Info; the version case names both versions as
 // attributes.
-func (t *engineTuning) report(why string) {
+func (t *engineTuning) report(why, runtimeDir string) {
 	if t.reported[why] {
 		return
 	}
 	t.reported[why] = true
 	if version, ok := strings.CutPrefix(why, nodeMissing); ok {
-		slog.Info(nodeMissingMsg, "version", version, "runtime_dir", t.runtimeDir)
+		slog.Info(nodeMissingMsg, "version", version, "runtime_dir", runtimeDir)
 		return
 	}
 	if version, ok := strings.CutPrefix(why, "node_version "); ok {

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -39,9 +40,7 @@ const (
 
 	workflowSignalNeedInput = "need_input"
 
-	workflowsDirName      = "workflows"
-	workflowStateFileName = "workflow-state.json"
-	workflowBeatFileName  = "run.beat"
+	workflowBeatFileName = "run.beat"
 
 	// Generous because capturedOutputs holds one free-text agent report per step, and the
 	// read REFUSES an over-bound file rather than truncating it, so too small a bound drops
@@ -64,7 +63,7 @@ const (
 // record carries -- workflowName, runLabel, inputs, artifacts, capturedOutputs -- is
 // deliberately absent: none of them is decoded, so none of them can reach a log sink, which
 // is what keeps the sanitize question answerable in one place (noteUnknownStatus). The one
-// id that IS decoded, parentSessionId, is gated by validKiroSessionID before it is used and
+// id that IS decoded, parentSessionId, is gated by kirocli.ParseSessionID before it is used and
 // never logged, so the invariant survives it.
 type workflowState struct {
 	Status          string       `json:"status"`
@@ -154,10 +153,11 @@ func anyNodeNeedsInput(root *workflowNode) bool {
 // A tab's mapping is its conversation, never a step (a step never reports over OSC 7577), so
 // the launching session is the run's one join to a tab.
 func runOwner(st *workflowState) string {
-	if !validKiroSessionID(st.ParentSessionID) {
+	id, err := kirocli.ParseSessionID(st.ParentSessionID)
+	if err != nil {
 		return ""
 	}
-	return st.ParentSessionID
+	return id.String()
 }
 
 // foldWorkflowMarks folds one tab's admitted runs. Precedence input > waiting > working.
@@ -227,7 +227,7 @@ func newWorkflowWatch(home string, mapping func() map[terminal.SessionID]string)
 		probeAlive:      processAlive,
 		verdicts:        make(map[string]workflowVerdict),
 		unknownStatuses: make(map[string]struct{}),
-		sessionsRoot:    filepath.Join(home, ".kiro", "sessions"),
+		sessionsRoot:    filepath.Join(home, ".kiro", kirocli.SessionsDirName),
 	}
 }
 
@@ -381,7 +381,7 @@ func (w *workflowWatch) statePaths() []string {
 	var paths []string
 	for _, hd := range hashDirs {
 		if hd.IsDir() {
-			paths = append(paths, runStatePaths(filepath.Join(w.sessionsRoot, hd.Name(), workflowsDirName))...)
+			paths = append(paths, runStatePaths(filepath.Join(w.sessionsRoot, hd.Name(), kirocli.WorkflowsDirName))...)
 		}
 	}
 	return paths
@@ -399,7 +399,7 @@ func runStatePaths(dir string) []string {
 	paths := make([]string, 0, len(runs))
 	for _, run := range runs {
 		if run.IsDir() {
-			paths = append(paths, filepath.Join(dir, run.Name(), workflowStateFileName))
+			paths = append(paths, filepath.Join(dir, run.Name(), kirocli.RunStateName))
 		}
 	}
 	return paths

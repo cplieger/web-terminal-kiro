@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/cplieger/go/kirocli"
 )
 
 // resumeCheckArg runs the server binary as sessionCommand's record check, at the path in
@@ -27,9 +29,9 @@ func resumeCheckMain() int {
 	return resumeCheck(os.Stdout, os.Getenv(resumeRecordKey), os.Getenv(programResumeTokenEnv), os.Getppid(), time.Now())
 }
 
-// resumeCheck returns 0 when the session.json at record still names, as kiro-cli reads it, the
-// conversation its directory is named for, below a hash directory that is not a link
-// (linkedHashHolds owns why). Otherwise it writes to w an OSC 7577 clear signed
+// resumeCheck returns 0 when kirocli.ReadSessionRecord reads the session.json at record as the
+// conversation its directory is named for, below a hash directory that is not a link: kiro-cli
+// 3.8.0 refuses a linked one (tui.js rwt). Otherwise it writes to w an OSC 7577 clear signed
 // with token for pid, so the tab stops saving the conversation, and returns resumeCheckFresh;
 // it returns 1 when it cannot write that clear.
 // https://www.superlogical.com/rex/docs/build/program-resume
@@ -37,8 +39,8 @@ func resumeCheck(w io.Writer, record, token string, pid int, now time.Time) int 
 	conv := filepath.Dir(record)
 	hash, err := os.Lstat(filepath.Dir(conv)) // #nosec G703 -- the record path the server set for this launch
 	if err == nil && hash.IsDir() {
-		id, err := readRecordID(context.Background(), record)
-		if err == nil && id == filepath.Base(conv) {
+		rec, err := kirocli.ReadSessionRecord(context.Background(), conv)
+		if err == nil && rec.ID.String() == filepath.Base(conv) {
 			return 0
 		}
 	}

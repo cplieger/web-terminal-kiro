@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -182,7 +183,7 @@ func TestSessionTitleSkipsUnusableTitles(t *testing.T) {
 		"an id key in another case": `{"ID":"` + titleThreadA + `","title":"conversation A"}`,
 		"not json at all":           `this is not json`,
 		"truncated json":            `{`,
-		"over the bound":            `{"id":"` + titleThreadA + `","title":"` + strings.Repeat("a", maxRecordFileBytes) + `"}`,
+		"over the bound":            `{"id":"` + titleThreadA + `","title":"` + strings.Repeat("a", kirocli.MaxSessionRecordBytes) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -266,6 +267,23 @@ func TestSessionTitleScansEveryWorkspaceHashDir(t *testing.T) {
 	want := "tab1=Kopia audit: landed, verified, cleaned"
 	if len(set.calls) != 1 || set.calls[0] != want {
 		t.Errorf("pushed %v, want exactly [%q]: the scan must carry on past a hash directory that does not hold this session", set.calls, want)
+	}
+}
+
+// kirocli.SessionDirs reports a linked bucket rather than skip it, so no record is trusted
+// while one is in the store, a real bucket's included.
+func TestSessionTitleTakesNoTitleBesideALinkedBucket(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, "conversation A"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(f.home, ".kiro", "sessions", "hashL")); err != nil {
+		t.Fatal(err)
+	}
+
+	set := f.setter("tab1")
+	f.sync.pass(t.Context(), set)
+	if len(set.calls) != 0 {
+		t.Errorf("pushed %v, want no title while a bucket is a link", set.calls)
 	}
 }
 
@@ -402,12 +420,12 @@ func TestSessionTitleSameIDSourceSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the running fixture: %v", err)
 	}
-	run := filepath.Join(f.home, ".kiro", "sessions", "hash0", workflowsDirName, "wf_1111")
+	run := filepath.Join(f.home, ".kiro", "sessions", "hash0", kirocli.WorkflowsDirName, "wf_1111")
 	if err := os.MkdirAll(run, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	body := strings.ReplaceAll(string(raw), workflowFixtureParent, titleThreadA)
-	if err := os.WriteFile(filepath.Join(run, workflowStateFileName), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(run, kirocli.RunStateName), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	watch := newWorkflowWatch(f.home, f.sync.mappedSessions)
@@ -490,35 +508,6 @@ func TestSessionTitleForgetsAClosedTab(t *testing.T) {
 	if got := f.sync.mappedSessions(); len(got) != 0 {
 		t.Errorf("mappedSessions() = %v after the tab closed, want none", got)
 	}
-}
-
-func TestValidKiroSessionID(t *testing.T) {
-	for _, bad := range []string{
-		"../../../etc", "sess_../..", "sess_", "", "notasession",
-		"sess_" + strings.Repeat("a", 200), "sess_abc/def",
-		"sess_ZZZZZZZZ-0000-1111-2222-333333333333",
-	} {
-		if validKiroSessionID(bad) {
-			t.Errorf("validKiroSessionID(%q) = true, want false", bad)
-		}
-	}
-	for _, good := range []string{titleThreadA, "sess_ABCDEF01-2345-6789-ABCD-EF0123456789"} {
-		if !validKiroSessionID(good) {
-			t.Errorf("validKiroSessionID(%q) = false, want true", good)
-		}
-	}
-	t.Run("the length cap is inclusive", func(t *testing.T) {
-		atLimit := "sess_" + strings.Repeat("a", 123)
-		if len(atLimit) != 128 {
-			t.Fatalf("the fixture is %d characters, want 128", len(atLimit))
-		}
-		if !validKiroSessionID(atLimit) {
-			t.Error("validKiroSessionID(a 128-character id) = false, want true")
-		}
-		if validKiroSessionID(atLimit + "a") {
-			t.Error("validKiroSessionID(a 129-character id) = true, want false")
-		}
-	})
 }
 
 // capturedLog swaps the process-global default logger for a Debug-level handler writing into

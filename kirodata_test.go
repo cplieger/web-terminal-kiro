@@ -43,9 +43,9 @@ func plant(t *testing.T, dir string, dirs, files []string) {
 
 // cleanFor runs the cleanup to completion as the server does once the install
 // manager activates version.
-func cleanFor(t *testing.T, dir, version string) *kiroDataCleanup {
+func cleanFor(t *testing.T, version string) *kiroDataCleanup {
 	t.Helper()
-	c := newKiroDataCleanup(dir)
+	c := newKiroDataCleanup()
 	c.watch(t.Context(), func() string { return version })
 	if !c.settled() {
 		t.Fatal("cleanup not settled after watch returned on an active version")
@@ -58,7 +58,7 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 		dir := newDataDir(t)
 		kas := filepath.Join(dir, "kas")
 		plant(t, kas, []string{"2.14.2-abc", "2.13.0-def", "2.12.1-ghi"}, []string{"2.14.2-abc.lock", "2.13.0-def.lock"})
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		if !exists(t, filepath.Join(kas, "2.14.2-abc")) || !exists(t, filepath.Join(kas, "2.14.2-abc.lock")) {
 			t.Error("the active version's runtime or lock was removed")
 		}
@@ -72,7 +72,7 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 		dir := newDataDir(t)
 		kas := filepath.Join(dir, "kas")
 		plant(t, kas, []string{"2.13.0-fallback"}, nil)
-		cleanFor(t, dir, "2.13.0")
+		cleanFor(t, "2.13.0")
 		if !exists(t, filepath.Join(kas, "2.13.0-fallback")) {
 			t.Error("the active fallback's runtime was pruned, so its first tab unpacks it again")
 		}
@@ -81,7 +81,7 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 		dir := newDataDir(t)
 		kas := filepath.Join(dir, "kas")
 		plant(t, kas, []string{"2.1.0-abc", "2.1.01-def"}, nil)
-		cleanFor(t, dir, "2.1.0")
+		cleanFor(t, "2.1.0")
 		if !exists(t, filepath.Join(kas, "2.1.0-abc")) || exists(t, filepath.Join(kas, "2.1.01-def")) {
 			t.Error("want 2.1.0-abc kept and 2.1.01-def pruned")
 		}
@@ -90,7 +90,7 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 		dir := newDataDir(t)
 		kas := filepath.Join(dir, "kas")
 		plant(t, kas, []string{"unpack-scratch", "index"}, []string{"store.lock"})
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		for _, kept := range []string{"unpack-scratch", "index", "store.lock"} {
 			if !exists(t, filepath.Join(kas, kept)) {
 				t.Errorf("%s was removed, want it left alone", kept)
@@ -105,7 +105,7 @@ func TestKiroDataCleanupKeepsOnlyTheActiveRuntime(t *testing.T) {
 		if err := os.Symlink(victim, link); err != nil {
 			t.Fatal(err)
 		}
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		if !exists(t, filepath.Join(victim, "data")) {
 			t.Error("the cleanup deleted through a symlink in the store")
 		}
@@ -119,7 +119,7 @@ func TestKiroDataCleanupRemovesTheFlatNode(t *testing.T) {
 	t.Run("the Node.js an older kiro-cli unpacked at the data dir's root goes", func(t *testing.T) {
 		dir := newDataDir(t)
 		plant(t, dir, nil, []string{"node", "node.sha256"})
-		cleanFor(t, dir, "3.10.0")
+		cleanFor(t, "3.10.0")
 		for _, gone := range []string{"node", "node.sha256"} {
 			if exists(t, filepath.Join(dir, gone)) {
 				t.Errorf("%s survived, want it removed", gone)
@@ -134,7 +134,7 @@ func TestKiroDataCleanupRemovesTheFlatNode(t *testing.T) {
 		if err := os.Symlink(victim, filepath.Join(dir, "node.sha256")); err != nil {
 			t.Fatal(err)
 		}
-		cleanFor(t, dir, "3.10.0")
+		cleanFor(t, "3.10.0")
 		if !exists(t, filepath.Join(dir, "node")) || !exists(t, filepath.Join(dir, "node.sha256")) || !exists(t, victim) {
 			t.Error("the cleanup removed a node entry that is not a regular file, or its target")
 		}
@@ -145,7 +145,7 @@ func TestKiroDataCleanupLeavesRuntimeFolders(t *testing.T) {
 	dir := newDataDir(t)
 	runtime := filepath.Join(dir, "runtime")
 	plant(t, runtime, []string{"3.10.0-684e1e0685aebdae", "3.9.0-965522ca20defcba"}, []string{"3.10.0-684e1e0685aebdae/node", "3.10.0-684e1e0685aebdae.lock", "3.9.0-965522ca20defcba/node"})
-	cleanFor(t, dir, "3.10.0")
+	cleanFor(t, "3.10.0")
 	for _, kept := range []string{"3.10.0-684e1e0685aebdae/node", "3.10.0-684e1e0685aebdae.lock", "3.9.0-965522ca20defcba/node"} {
 		if !exists(t, filepath.Join(runtime, kept)) {
 			t.Errorf("%s was removed, want kiro-cli's runtime folders left to kiro-cli", kept)
@@ -178,7 +178,7 @@ func TestKiroDataCleanupRefusesARedirectedStore(t *testing.T) {
 			victim := filepath.Join(t.TempDir(), "victim")
 			bait := tc.redirect(t, dir, victim)
 			plant(t, bait, []string{"2.13.0-victim"}, []string{"2.13.0-victim/data"})
-			cleanFor(t, dir, "2.14.2")
+			cleanFor(t, "2.14.2")
 			if !exists(t, filepath.Join(bait, "2.13.0-victim", "data")) {
 				t.Error("the cleanup deleted through the symlink")
 			}
@@ -207,7 +207,7 @@ func TestKiroDataCleanupPurgesPinnedCopies(t *testing.T) {
 		dir := newDataDir(t)
 		run := filepath.Join(dir, "run")
 		plant(t, run, nil, copies)
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		for _, c := range copies {
 			if exists(t, filepath.Join(run, c)) {
 				t.Errorf("%s survived, want it removed", c)
@@ -220,7 +220,7 @@ func TestKiroDataCleanupPurgesPinnedCopies(t *testing.T) {
 			dir := newDataDir(t)
 			run := filepath.Join(dir, "run")
 			plant(t, run, nil, copies)
-			cleanFor(t, dir, "2.14.2")
+			cleanFor(t, "2.14.2")
 			for _, c := range copies {
 				if !exists(t, filepath.Join(run, c)) {
 					t.Errorf("%s was removed while pinning is on", c)
@@ -238,7 +238,7 @@ func TestKiroDataCleanupPurgesPinnedCopies(t *testing.T) {
 		if err := os.Symlink(bait, filepath.Join(run, "chat-cli-8.8.8")); err != nil {
 			t.Fatal(err)
 		}
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		for _, kept := range []string{"turn-markers/m", "run-receipts", "chat-cli-notes", ".chat-cli-notes.heartbeat", "chat-cli-9.9.9", "chat-cli-8.8.8"} {
 			if !exists(t, filepath.Join(run, kept)) {
 				t.Errorf("%s was removed, want it left alone", kept)
@@ -254,7 +254,7 @@ func TestKiroDataCleanupPurgesPinnedCopies(t *testing.T) {
 		victim := filepath.Join(t.TempDir(), "victim")
 		mustSwap(t, filepath.Join(dir, "run"), victim)
 		plant(t, victim, nil, []string{"chat-cli-1.0.0"})
-		cleanFor(t, dir, "2.14.2")
+		cleanFor(t, "2.14.2")
 		if !exists(t, filepath.Join(victim, "chat-cli-1.0.0")) {
 			t.Error("the purge deleted through the symlink")
 		}
@@ -269,7 +269,7 @@ func TestKiroDataCleanupWatch(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var active atomic.Value
 			active.Store("")
-			c := newKiroDataCleanup(dir)
+			c := newKiroDataCleanup()
 			go c.watch(t.Context(), func() string { return active.Load().(string) })
 			time.Sleep(2 * activationPoll)
 			synctest.Wait()
@@ -293,7 +293,8 @@ func TestKiroDataCleanupWatch(t *testing.T) {
 		})
 	})
 	t.Run("it stops unsettled when its context ends", func(t *testing.T) {
-		c := newKiroDataCleanup(newDataDir(t))
+		newDataDir(t)
+		c := newKiroDataCleanup()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		c.watch(ctx, func() string { return "" })
@@ -302,7 +303,8 @@ func TestKiroDataCleanupWatch(t *testing.T) {
 		}
 	})
 	t.Run("no data dir settles with nothing to clean", func(t *testing.T) {
-		c := cleanFor(t, "", "2.14.2")
+		noDataDir(t)
+		c := cleanFor(t, "2.14.2")
 		if !c.settled() {
 			t.Error("not settled")
 		}
@@ -310,7 +312,8 @@ func TestKiroDataCleanupWatch(t *testing.T) {
 }
 
 func TestManagedReadyWaitsForTheCleanup(t *testing.T) {
-	c := newKiroDataCleanup("")
+	noDataDir(t)
+	c := newKiroDataCleanup()
 	ready := managedReady(func() (bool, pin.Reason) { return true, pin.ReasonReady }, c)
 	if ok, why := ready(); ok || why != reasonInstalling {
 		t.Errorf("before the cleanup ran: ready() = %v, %q, want false, %q", ok, why, reasonInstalling)
@@ -325,46 +328,26 @@ func TestManagedReadyWaitsForTheCleanup(t *testing.T) {
 	}
 }
 
-func TestKiroDataDir(t *testing.T) {
-	t.Run("XDG_DATA_HOME wins", func(t *testing.T) {
-		t.Setenv("XDG_DATA_HOME", "/data")
-		t.Setenv("HOME", "/config/home")
-		if got := kiroDataDir(); got != "/data/kiro-cli" {
-			t.Errorf("kiroDataDir() = %q, want /data/kiro-cli", got)
-		}
-	})
-	t.Run("HOME otherwise", func(t *testing.T) {
-		t.Setenv("XDG_DATA_HOME", "")
-		t.Setenv("HOME", "/config/home")
-		if got := kiroDataDir(); got != "/config/home/.local/share/kiro-cli" {
-			t.Errorf("kiroDataDir() = %q, want /config/home/.local/share/kiro-cli", got)
-		}
-	})
-	t.Run("neither set", func(t *testing.T) {
-		t.Setenv("XDG_DATA_HOME", "")
-		t.Setenv("HOME", "")
-		if got := kiroDataDir(); got != "" {
-			t.Errorf("kiroDataDir() = %q, want \"\"", got)
-		}
-	})
+// noDataDir leaves kiro-cli's data dir unresolved.
+func noDataDir(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", "")
 }
 
-func TestKiroRuntimeDir(t *testing.T) {
-	cases := []struct {
-		name, runtimeDir, xdg, home, want string
-	}{
-		{"an absolute KIRO_RUNTIME_DIR wins", "/srv/kiro-runtime", "/data", "/config/home", "/srv/kiro-runtime"},
-		{"a relative KIRO_RUNTIME_DIR is ignored, as kiro-cli ignores it", "rel/runtime", "", "/config/home", "/config/home/.local/share/kiro-cli/runtime"},
-		{"the data dir's runtime/ otherwise", "", "/data", "/config/home", "/data/kiro-cli/runtime"},
-		{"nothing to resolve from", "", "", "", ""},
+func TestNewKiroDataCleanup_dataDir(t *testing.T) {
+	cases := []struct{ name, xdg, home, want string }{
+		{"an absolute XDG_DATA_HOME wins", "/data", "/config/home", "/data/kiro-cli"},
+		{"a relative XDG_DATA_HOME is ignored, as kiro-cli ignores it", "rel/data", "/config/home", "/config/home/.local/share/kiro-cli"},
+		{"HOME otherwise", "", "/config/home", "/config/home/.local/share/kiro-cli"},
+		{"nothing to resolve from", "", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(runtimeDirKey, tc.runtimeDir)
 			t.Setenv("XDG_DATA_HOME", tc.xdg)
 			t.Setenv("HOME", tc.home)
-			if got := kiroRuntimeDir(); got != tc.want {
-				t.Errorf("kiroRuntimeDir() = %q, want %q", got, tc.want)
+			if got := newKiroDataCleanup().dir; got != tc.want {
+				t.Errorf("newKiroDataCleanup().dir = %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -33,6 +33,7 @@ import (
 
 	"github.com/cplieger/go/envx/v3"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
@@ -460,7 +461,7 @@ func run() error {
 		trustedInstallUIDs: trustedInstallUIDs,
 	})
 	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String("HOME"))
-	tuning := newEngineTuning(parseHighThroughput(), envx.String(nodeValidatedKey), kiroRuntimeDir(), kiro.engineBinary, kiro.engineVersion)
+	tuning := newEngineTuning(parseHighThroughput(), envx.String(nodeValidatedKey), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
 
 	mux := http.NewServeMux()
 	var ready atomic.Bool
@@ -753,7 +754,7 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 		return unavailableKiroRuntime()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cleanup := newKiroDataCleanup(kiroDataDir())
+	cleanup := newKiroDataCleanup()
 	go cleanup.watch(ctx, mgr.Version)
 	go func() {
 		// EnsureWithRetry already logs the error with the attempt count and the

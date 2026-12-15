@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/web-terminal-engine/v6/osc52copy"
 )
@@ -111,7 +112,7 @@ func (in *kiroInstall) tuning() *engineTuning {
 }
 
 func (in *kiroInstall) tuningFor(validated string, engine, version func() string) *engineTuning {
-	return newEngineTuning(true, validated, in.runtimeDir, engine, version)
+	return newEngineTuning(true, validated, kirocli.Env{RuntimeDir: in.runtimeDir}, engine, version)
 }
 
 // noPresetKasNode clears an inherited KIRO_KAS_NODE_PATH and points the launcher
@@ -129,7 +130,7 @@ func noPresetKasNode(t *testing.T) {
 
 func TestEngineTuning_offAddsNothingAndLogsNothing(t *testing.T) {
 	records := capture.Default(t)
-	tuning := newEngineTuning(false, validatedNode, t.TempDir(), func() string { return "/bin/sh" }, func() string { return activeVersion })
+	tuning := newEngineTuning(false, validatedNode, kirocli.Env{RuntimeDir: t.TempDir()}, func() string { return "/bin/sh" }, func() string { return activeVersion })
 	if tuning != nil {
 		t.Fatalf("newEngineTuning(off) = %+v, want nil", tuning)
 	}
@@ -253,6 +254,68 @@ func TestEngineTuning_followsTheFilesKiroCLIUnpacks(t *testing.T) {
 	}
 }
 
+// prefixInstall is a kiro-cli at <prefix>/bin/kiro-cli whose runtime root is runtimeDir, with
+// an empty <prefix>/lib/kiro-cli beside it.
+func prefixInstall(t *testing.T, runtimeDir func(prefix string) string) *kiroInstall {
+	t.Helper()
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"bin", filepath.Join("lib", "kiro-cli")} {
+		if err := os.MkdirAll(filepath.Join(prefix, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := &kiroInstall{runtimeDir: runtimeDir(prefix), engine: filepath.Join(prefix, "bin", "kiro-cli")}
+	in.node = filepath.Join(in.runtimeDir, activeFolder, "node")
+	return in
+}
+
+// The runtime root is the one kiro-cli picks, resolved per tab from the binary active then.
+func TestEngineTuning_findsTheRuntimeRootKiroCLIPicks(t *testing.T) {
+	version := func() string { return activeVersion }
+	t.Run("lib/kiro-cli beside the binary before the data dir", func(t *testing.T) {
+		noPresetKasNode(t)
+		capture.Default(t)
+		in := prefixInstall(t, func(prefix string) string { return filepath.Join(prefix, "lib", "kiro-cli") })
+		in.unpack(t, "v"+validatedNode, true)
+		tuning := newEngineTuning(true, validatedNode, kirocli.Env{Home: t.TempDir()}, func() string { return in.engine }, version)
+		if got := tuning.env(); !slices.Contains(got, kasRealNodeKey+"="+in.node) {
+			t.Errorf("env() = %q, want the node under lib/kiro-cli beside the binary", got)
+		}
+	})
+	t.Run("an absolute KIRO_RUNTIME_DIR first, once a binary is active", func(t *testing.T) {
+		noPresetKasNode(t)
+		records := capture.Default(t)
+		runtimeDir := filepath.Join(t.TempDir(), "runtime")
+		in := prefixInstall(t, func(string) string { return runtimeDir })
+		in.unpack(t, "v"+validatedNode, true)
+		var engine string
+		tuning := newEngineTuning(true, validatedNode, kirocli.Env{RuntimeDir: runtimeDir}, func() string { return engine }, version)
+		if got := tuning.env(); got != nil || !logContains(records, "no active kiro-cli") {
+			t.Fatalf("env() with no binary yet = %q, log %q; want nothing and the no-binary reason", got, records.Messages())
+		}
+		engine = in.engine
+		if got := tuning.env(); !slices.Contains(got, kasRealNodeKey+"="+in.node) {
+			t.Errorf("env() once the binary is active = %q, want the node under KIRO_RUNTIME_DIR", got)
+		}
+	})
+	t.Run("no root to resolve starts stock with the reason", func(t *testing.T) {
+		noPresetKasNode(t)
+		records := capture.Default(t)
+		in := newKiroInstall(t)
+		in.unpack(t, "v"+validatedNode, true)
+		tuning := newEngineTuning(true, validatedNode, kirocli.Env{}, func() string { return in.engine }, version)
+		if got := tuning.env(); got != nil {
+			t.Errorf("env() = %q, want nothing", got)
+		}
+		if !logContains(records, "cannot find kiro-cli's runtime root") {
+			t.Errorf("log = %q, want the unresolved-root reason", records.Messages())
+		}
+	})
+}
+
 func TestEngineTuning_usesOnlyTheActiveVersionsRuntimeFolder(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -314,7 +377,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 	t.Run("an operator's own KIRO_KAS_NODE_PATH", func(t *testing.T) {
 		t.Setenv(kasNodePathKey, "/usr/local/bin/node")
 		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine, version); got != nil {
+		if got := newEngineTuning(true, validatedNode, kirocli.Env{RuntimeDir: t.TempDir()}, engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil so the operator's override stays", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -324,7 +387,7 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 	t.Run("no validated version exported", func(t *testing.T) {
 		noPresetKasNode(t)
 		records := capture.Default(t)
-		if got := newEngineTuning(true, " ", t.TempDir(), engine, version); got != nil {
+		if got := newEngineTuning(true, " ", kirocli.Env{RuntimeDir: t.TempDir()}, engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
@@ -335,18 +398,8 @@ func TestNewEngineTuning_refusesWhatItCannotApply(t *testing.T) {
 		noPresetKasNode(t)
 		kasNodeLauncher = filepath.Join(t.TempDir(), "absent")
 		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, t.TempDir(), engine, version); got != nil {
+		if got := newEngineTuning(true, validatedNode, kirocli.Env{RuntimeDir: t.TempDir()}, engine, version); got != nil {
 			t.Errorf("newEngineTuning = %+v, want nil: a KIRO_KAS_NODE_PATH naming nothing stops the agent engine", got)
-		}
-		if records.CountLevel(slog.LevelWarn, "") != 1 {
-			t.Errorf("log = %q, want one Warn", records.Messages())
-		}
-	})
-	t.Run("no data home", func(t *testing.T) {
-		noPresetKasNode(t)
-		records := capture.Default(t)
-		if got := newEngineTuning(true, validatedNode, "", engine, version); got != nil {
-			t.Errorf("newEngineTuning = %+v, want nil", got)
 		}
 		if records.CountLevel(slog.LevelWarn, "") != 1 {
 			t.Errorf("log = %q, want one Warn", records.Messages())

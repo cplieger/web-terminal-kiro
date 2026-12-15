@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -205,7 +206,7 @@ func shortGroupWithout(group string, dropped func(chatOption) bool) (kept string
 // validKiroResumeID is the shape kiro-cli gives a local conversation: "sess_" plus a
 // canonical UUID, 41 bytes, within the engine's 64-byte alias bound.
 func validKiroResumeID(id string) bool {
-	rest, ok := strings.CutPrefix(id, "sess_")
+	rest, ok := strings.CutPrefix(id, kirocli.SessionIDPrefix)
 	return ok && validCanonicalUUID(rest)
 }
 

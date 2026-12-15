@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -77,11 +78,11 @@ func (f *workflowFixture) run(hash, runID, fixture, parent string, modTime time.
 // no committed fixture should carry.
 func (f *workflowFixture) stage(hash, runID, body string, modTime time.Time) string {
 	f.t.Helper()
-	dir := filepath.Join(f.home, ".kiro", "sessions", hash, workflowsDirName, runID)
+	dir := filepath.Join(f.home, ".kiro", "sessions", hash, kirocli.WorkflowsDirName, runID)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		f.t.Fatalf("mkdir run %s: %v", runID, err)
 	}
-	path := filepath.Join(dir, workflowStateFileName)
+	path := filepath.Join(dir, kirocli.RunStateName)
 	f.write(path, body, modTime)
 	return path
 }
@@ -101,7 +102,7 @@ func (f *workflowFixture) beat(hash, runID string, pid int, modTime time.Time) {
 // no committed fixture should carry.
 func (f *workflowFixture) beatBody(hash, runID, body string, modTime time.Time) {
 	f.t.Helper()
-	dir := filepath.Join(f.home, ".kiro", "sessions", hash, workflowsDirName, runID)
+	dir := filepath.Join(f.home, ".kiro", "sessions", hash, kirocli.WorkflowsDirName, runID)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		f.t.Fatalf("mkdir run %s: %v", runID, err)
 	}
@@ -318,6 +319,22 @@ func TestWorkflowFold(t *testing.T) {
 			t.Errorf("foldWorkflowMarks([queued working]) = %+v, want %+v", got, want)
 		}
 	})
+}
+
+// runOwner admits kirocli.ParseSessionID's grammar: "sess_" then any of A-Z, a-z, 0-9, '-'
+// and '_', at most 255 bytes.
+func TestWorkflowRunOwner(t *testing.T) {
+	atBound := kirocli.SessionIDPrefix + strings.Repeat("a", 250)
+	for _, id := range []string{workflowFixtureParent, "sess_step", "sess_a_b", atBound} {
+		if got := runOwner(&workflowState{ParentSessionID: id}); got != id {
+			t.Errorf("runOwner(%.20q) = %q, want the id", id, got)
+		}
+	}
+	for _, id := range []string{"", "notasession", "sess_", "sess_../..", "sess_a.b", atBound + "a"} {
+		if got := runOwner(&workflowState{ParentSessionID: id}); got != "" {
+			t.Errorf("runOwner(%.20q) = %q, want no owner", id, got)
+		}
+	}
 }
 
 // permuteThree returns every ordering of three values, so a precedence claim is
@@ -751,7 +768,7 @@ func TestWorkflowWatchTolerates(t *testing.T) {
 		f.run("hash0", "wf_aaaa", "running.json", kiro, tabStart.Add(time.Minute))
 		// workflows/generated/ holds gen_*.workflow.json and no run state, which
 		// is why directory names are not filtered on a wf_ prefix.
-		generated := filepath.Join(f.home, ".kiro", "sessions", "hash0", workflowsDirName, "generated")
+		generated := filepath.Join(f.home, ".kiro", "sessions", "hash0", kirocli.WorkflowsDirName, "generated")
 		if err := os.MkdirAll(generated, 0o750); err != nil {
 			t.Fatalf("mkdir generated: %v", err)
 		}

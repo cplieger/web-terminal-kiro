@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
@@ -148,7 +149,7 @@ func TestTabRestorer_plan(t *testing.T) {
 	// kiro-cli 3.8.0 resumes a remote session under an id whose local record it cannot load
 	// (tui.js Lgn), so a record whose content cannot be checked keeps its tab for a next start.
 	for name, body := range map[string][]byte{
-		"an oversized record": bytes.Repeat([]byte(" "), maxRecordFileBytes+1),
+		"an oversized record": bytes.Repeat([]byte(" "), kirocli.MaxSessionRecordBytes+1),
 		"a truncated record":  []byte(`{"id":"` + resumeA + `","ti`),
 		"a record with no id": []byte(`{"title":"t"}`),
 	} {
@@ -185,7 +186,7 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	})
 
-	t.Run("a symlinked record kiro-cli reads resumes", func(t *testing.T) {
+	t.Run("a symlinked record defers its tab", func(t *testing.T) {
 		home := t.TempDir()
 		dir := plantRecord(t, home, resumeA, resumeA, "t")
 		target := filepath.Join(t.TempDir(), "session.json")
@@ -195,9 +196,9 @@ func TestTabRestorer_plan(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(dir, "session.json")); err != nil {
 			t.Fatal(err)
 		}
-		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
-		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
-			t.Errorf("plan = %+v ok=%v, want a resume of %s", spec, ok, resumeA)
+		r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+		if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+			t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
 		}
 	})
 
@@ -213,30 +214,83 @@ func TestTabRestorer_plan(t *testing.T) {
 		}
 	}
 
-	t.Run("a record under a symlinked hash directory defers its tab", func(t *testing.T) {
+	// kirocli.SessionDirs reports what it cannot confirm absent, and a linked bucket fails
+	// every lookup, so each local tab is kept, a real bucket's record included.
+	t.Run("a symlinked hash directory defers every local tab", func(t *testing.T) {
 		logs := capturedLog(t)
-		home := t.TempDir()
-		plantRecord(t, home, resumeA, resumeA, "t")
-		linkHashDir(t, home)
-		r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
-		if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
-			t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
-		}
-		if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
-			t.Errorf("record-unreadable Warns = %d, want 1", n)
-		}
-	})
-
-	t.Run("a symlinked hash directory without the conversation is passed over", func(t *testing.T) {
 		home := t.TempDir()
 		plantRecord(t, home, resumeB, resumeB, "other")
 		linkHashDir(t, home)
 		plantRecord(t, home, resumeA, resumeA, "t")
-		r, built := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
-		if spec, ok := planOne(t, r, 0); !ok || built(spec) != resumeA {
-			t.Errorf("plan = %+v ok=%v built %q, want a resume of %s", spec, ok, built(spec), resumeA)
+		r, _ := newRestorer(t, home, entrySet(
+			terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)},
+			terminal.SessionSetEntry{Alias: resumeB, ProgramResume: localRecord(resumeB)},
+		))
+		for i := range 2 {
+			if spec, ok := planOne(t, r, i); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
+			}
+		}
+		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+			t.Errorf("store-unreadable Warns = %d, want 1", n)
 		}
 	})
+
+	sessionEntries := []struct {
+		name  string
+		root  bool // the case holds for root too
+		spoil func(t *testing.T, dir string)
+	}{
+		{name: "a symlinked session directory", root: true, spoil: func(t *testing.T, dir string) {
+			target := filepath.Join(t.TempDir(), "conv")
+			if err := os.Rename(dir, target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, dir); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a link loop at the session path", root: true, spoil: func(t *testing.T, dir string) {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, dir); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a file at the session path", root: true, spoil: func(t *testing.T, dir string) {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dir, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a bucket this user cannot search", spoil: func(t *testing.T, dir string) {
+			bucket := filepath.Dir(dir)
+			if err := os.Chmod(bucket, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(bucket, 0o700) })
+		}},
+	}
+	for _, tt := range sessionEntries {
+		t.Run(tt.name+" defers its tab", func(t *testing.T) {
+			if !tt.root && os.Geteuid() == 0 {
+				t.Skip("root searches a directory of any mode")
+			}
+			logs := capturedLog(t)
+			home := t.TempDir()
+			tt.spoil(t, plantRecord(t, home, resumeA, resumeA, "t"))
+			r, _ := newRestorer(t, home, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)}))
+			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
+				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
+			}
+			if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+				t.Errorf("store-unreadable Warns = %d, want 1", n)
+			}
+		})
+	}
 
 	// kiro-cli 3.8.0 reads a record it cannot open as missing and resumes a remote session
 	// with the same id (tui.js Lgn), so such a record keeps its tab for a next start.

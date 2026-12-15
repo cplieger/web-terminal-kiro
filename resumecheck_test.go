@@ -42,6 +42,26 @@ func TestResumeCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "tab-token", resumeCheckFresh, clear},
+		{"a linked record", func(t *testing.T, path string) {
+			target := filepath.Join(t.TempDir(), "session.json")
+			writeRecord(`{"id":"`+resumeA+`"}`)(t, target)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+		}, "tab-token", resumeCheckFresh, clear},
+		{"a linked session directory", func(t *testing.T, path string) {
+			target := filepath.Join(t.TempDir(), resumeA)
+			writeRecord(`{"id":"`+resumeA+`"}`)(t, filepath.Join(target, "session.json"))
+			if err := os.MkdirAll(filepath.Dir(filepath.Dir(path)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Dir(path)); err != nil {
+				t.Fatal(err)
+			}
+		}, "tab-token", resumeCheckFresh, clear},
 		{"no token to sign with", writeRecord(`{"id":"` + resumeB + `"}`), "", 1, ""},
 	}
 	for _, tc := range cases {
