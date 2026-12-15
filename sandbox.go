@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/go/envx/v3"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -38,6 +40,17 @@ const (
 	// sandboxAppArmorLabel is the label of a process under the profile
 	// sandbox/web-terminal-kiro-sandbox declares, in enforce mode.
 	sandboxAppArmorLabel = "web-terminal-kiro-sandbox (enforce)"
+	// sandboxSeccompFD is the descriptor kiro-cli hands bwrap its filter on
+	// (`bwrap --seccomp 9`, KAS withSeccompFilter, kiro-cli 3.10.3).
+	sandboxSeccompFD = 9
+)
+
+// sandboxSeccompFilter is one classic BPF instruction that allows every call
+// (linux/filter.h struct sock_filter: code, jt, jf, k): the check proves bwrap
+// can load a filter, not what kiro-cli's filter refuses.
+var sandboxSeccompFilter = binary.NativeEndian.AppendUint32(
+	append(binary.NativeEndian.AppendUint16(nil, unix.BPF_RET|unix.BPF_K), 0, 0),
+	unix.SECCOMP_RET_ALLOW,
 )
 
 // The AppArmor-only attr file exists from Linux 5.8
@@ -78,14 +91,18 @@ func parseSandboxOptIn() bool {
 }
 
 // kasProbeArgs and sandboxShapeArgs mirror kiro-cli's own bwrap probe and the
-// namespace and mount argv of a command in its default "block all" network mode
-// (KAS LocalSandbox isAvailable and buildArgs, kiro-cli 2.32.0). The app probes
-// at all because kiro-cli reports its sandbox as on when bwrap cannot start one
+// seccomp, namespace and mount argv of a command in its default "block all"
+// network mode (KAS LocalSandbox isAvailable and buildArgs, kiro-cli 2.32.0;
+// withSeccompFilter, kiro-cli 3.10.3). The app probes at all because kiro-cli
+// reports its sandbox as on when bwrap cannot start one
 // (https://github.com/kirodotdev/Kiro/issues/11941).
 var kasProbeArgs = []string{"--ro-bind", "/", "/", "--proc", "/proc", "--", "/bin/true"}
 
 func sandboxShapeArgs(workDir, kiroDir string, procSupported bool) []string {
-	args := []string{"--ro-bind", "/", "/", "--tmpfs", "/tmp", "--bind", workDir, workDir}
+	args := []string{
+		"--seccomp", strconv.Itoa(sandboxSeccompFD),
+		"--ro-bind", "/", "/", "--tmpfs", "/tmp", "--bind", workDir, workDir,
+	}
 	if kiroDir != "" {
 		args = append(args, "--bind", kiroDir, kiroDir)
 	}
@@ -99,16 +116,43 @@ func sandboxShapeArgs(workDir, kiroDir string, procSupported bool) []string {
 		"--tmpfs", "/run", "--clearenv", "--unshare-net", "--", "/bin/true")
 }
 
-// sandboxRunner runs one command and returns its stderr.
-type sandboxRunner func(ctx context.Context, name string, args ...string) ([]byte, error)
+// sandboxRunner runs one command and returns its stderr. A non-nil filter is
+// readable on descriptor sandboxSeccompFD.
+type sandboxRunner func(ctx context.Context, filter []byte, name string, args ...string) ([]byte, error)
 
-func runSandboxCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+func runSandboxCommand(ctx context.Context, filter []byte, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = sandboxWaitDelay
+	if filter != nil {
+		r, err := filterPipe(filter)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		// A nil entry is closed in the child, so only the filter lands past stderr.
+		cmd.ExtraFiles = make([]*os.File, sandboxSeccompFD-2)
+		cmd.ExtraFiles[sandboxSeccompFD-3] = r
+	}
 	err := cmd.Run()
 	return stderr.Bytes(), err
+}
+
+// filterPipe returns a pipe's read end holding filter and then EOF; bwrap reads
+// its --seccomp descriptor to EOF. The write cannot block while filter fits the
+// pipe buffer (64 KiB on Linux, pipe(7)).
+func filterPipe(filter []byte) (*os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("seccomp filter pipe: %w", err)
+	}
+	_, werr := w.Write(filter)
+	if err := errors.Join(werr, w.Close()); err != nil {
+		_ = r.Close()
+		return nil, fmt.Errorf("seccomp filter pipe: %w", err)
+	}
+	return r, nil
 }
 
 type sandboxProbe struct {
@@ -158,9 +202,9 @@ func (p *sandboxProbe) check(ctx context.Context) sandboxVerdict {
 	if err := checkAppArmorConfinement(p.appArmorAttrs); err != nil {
 		return sandboxVerdict{state: sandboxUnavailable, err: err}
 	}
-	_, probeErr := p.runOne(ctx, kasProbeArgs)
+	_, probeErr := p.runOne(ctx, nil, kasProbeArgs)
 	procSupported := probeErr == nil
-	out, err := p.runOne(ctx, sandboxShapeArgs(p.workDir, p.kiroDir, procSupported))
+	out, err := p.runOne(ctx, sandboxSeccompFilter, sandboxShapeArgs(p.workDir, p.kiroDir, procSupported))
 	if err != nil {
 		return sandboxVerdict{state: sandboxUnavailable, err: err, output: capSandboxOutput(out)}
 	}
@@ -171,10 +215,10 @@ func (p *sandboxProbe) check(ctx context.Context) sandboxVerdict {
 	return sandboxVerdict{state: sandboxAvailable, proc: proc}
 }
 
-func (p *sandboxProbe) runOne(ctx context.Context, args []string) ([]byte, error) {
+func (p *sandboxProbe) runOne(ctx context.Context, filter []byte, args []string) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, sandboxProbeTimeout)
 	defer cancel()
-	out, err := p.run(runCtx, p.shim, args...)
+	out, err := p.run(runCtx, filter, p.shim, args...)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:

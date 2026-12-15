@@ -47,7 +47,7 @@ exit 0
 func TestStripInheritedResumeToken(t *testing.T) {
 	t.Setenv(programResumeTokenEnv, "outer-token")
 	stripInheritedResumeToken()
-	out, err := runSandboxCommand(t.Context(), "/bin/sh", "-c", `printf '%s' "${OSC7577_TOKEN-unset}" >&2`)
+	out, err := runSandboxCommand(t.Context(), nil, "/bin/sh", "-c", `printf '%s' "${OSC7577_TOKEN-unset}" >&2`)
 	if err != nil {
 		t.Fatalf("helper run: %v", err)
 	}

@@ -3,10 +3,10 @@
 # the chime's DECPS notes on the status stream (needs Docker and jq). Sandbox:
 # "available" with real sandboxed commands under the shipped profiles;
 # "unavailable" under Docker's defaults (tabs find only the refusing bwrap), a
-# renamed AppArmor profile, AppArmor off and Docker's default seccomp; "off"
-# without KIRO_CLI_SANDBOX; each added allowance red-checked (needs an AppArmor
-# host with passwordless sudo that has not loaded the shipped profile). Each
-# check prints SKIP without its prerequisites, and fails under GITHUB_ACTIONS.
+# renamed AppArmor profile, AppArmor off, Docker's default seccomp or no filter
+# loading; "off" without KIRO_CLI_SANDBOX; each added allowance red-checked
+# (needs an AppArmor host with passwordless sudo that has not loaded the shipped
+# profile). Each check prints SKIP without its prerequisites, fails in CI.
 set -euo pipefail
 
 image=${1:-ci-smoke:latest}
@@ -227,8 +227,9 @@ load_profile() {
 }
 
 # shape_args <block|allow> sets argv to the bwrap arguments kiro-cli builds for
-# one command in its "block all" or "allow all" network mode (the server's
-# startup check uses the block-all shape), with a PATH for the command.
+# one command in its "block all" or "allow all" network mode, less its
+# `--seccomp 9` filter (arm F covers loading one; the server's startup check
+# uses the block-all shape with a filter), with a PATH for the command.
 argv=()
 shape_args() {
   argv=(--ro-bind / / --tmpfs /tmp --bind /workspace /workspace --dev /dev
@@ -432,6 +433,24 @@ wait_for_log "$s" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox u
 log_has "$s" 'kiro-cli sandbox unavailable' 'output="bwrap: ' \
   || fail "under Docker's default seccomp profile the unavailable warning does not carry bwrap's own error"
 docker rm -f "$s" >/dev/null
+
+# ---- F: a seccomp profile that refuses loading a filter ----------------------
+# bwrap loads each kiro-cli command's filter through prctl(PR_SET_SECCOMP),
+# option 22. With only that refused, a command without a filter still runs, so
+# the startup check must load one to report unavailable.
+jq '(.syscalls[] | select(any(.names[]; . == "prctl")) | .names) -= ["prctl"]
+  | .syscalls += [{names: ["prctl"], action: "SCMP_ACT_ALLOW", args: [{index: 0, value: 22, op: "SCMP_CMP_NE"}]}]' \
+  "$seccomp" >"$tmp/no-filter-load.json"
+f=smoke-web-terminal-kiro-sbx-F-$$
+start_server "$f" --security-opt "seccomp=$tmp/no-filter-load.json" --security-opt "apparmor=$aa_public" \
+  --security-opt no-new-privileges -e KIRO_CLI_SANDBOX=true
+state=$(sandbox_state "$f")
+[ "$state" = unavailable ] || fail "under a seccomp profile refusing PR_SET_SECCOMP /healthz reports sandbox \"$state\", want unavailable"
+wait_for_log "$f" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under a seccomp profile refusing PR_SET_SECCOMP"
+log_has "$f" 'kiro-cli sandbox unavailable' 'prctl(PR_SET_SECCOMP)' \
+  || fail "under a seccomp profile refusing PR_SET_SECCOMP the unavailable warning does not carry bwrap's prctl error"
+sandboxed "$f" block true || fail "control: a sandboxed command without a filter failed under the profile refusing only PR_SET_SECCOMP"
+docker rm -f "$f" >/dev/null
 
 # ---- D: Docker's defaults and the switch -------------------------------------
 # A bwrap already on PATH at start, and one installed after it, must both stay
