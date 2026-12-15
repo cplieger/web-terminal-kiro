@@ -108,11 +108,11 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 
 ## When tools.json is invalid
 
-The engine refuses the whole file, never one entry, when any part of it is invalid: a JSON syntax error, an unknown source kind, a `probe` that is a path or a name with a `/`. Until you fix the file and restart the container, the engine installs, updates and removes nothing, the commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
 
 The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
 
-The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, a change from the commands below (add, change or remove) answers `400` with the code `tool_manifest_invalid` and the same message, and until you fix the file the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
+The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, an add, change or remove from the commands below answers `400` with the code `tool_manifest_invalid` and the same message. Until you fix the file, the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
 
 ## From inside a session
 
