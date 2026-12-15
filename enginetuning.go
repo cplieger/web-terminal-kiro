@@ -100,7 +100,7 @@ type nodeCheckKey struct {
 	runtimeDir           string
 }
 
-func (k nodeCheckKey) same(o nodeCheckKey) bool {
+func (k *nodeCheckKey) same(o *nodeCheckKey) bool {
 	return k.nodePath == o.nodePath && k.enginePath == o.enginePath && sameFile(k.node, o.node) && sameFile(k.engine, o.engine)
 }
 
@@ -170,7 +170,7 @@ func (t *engineTuning) env() []string {
 		t.report(why, key.runtimeDir)
 		return nil
 	}
-	if !key.same(t.key) {
+	if !key.same(&t.key) {
 		t.key, t.verdict = key, t.check(key.nodePath, key.enginePath)
 	}
 	if t.verdict != "" {

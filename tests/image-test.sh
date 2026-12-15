@@ -562,5 +562,5 @@ done < <(grep -E '^  (mount |remount |pivot_root,)' "$aa_src" | sed 's/^  //')
 [ "$n" -eq 7 ] || fail "red-checked $n AppArmor allowances, want the 7 the profile adds"
 
 ok=1
-printf 'web-terminal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, off without KIRO_CLI_SANDBOX; %s allowances red-checked\n' "$proc" "$checked"
+printf 'web-terminal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, unavailable with bwrap'\''s prctl error logged under a seccomp profile refusing PR_SET_SECCOMP, off without KIRO_CLI_SANDBOX; %s allowances red-checked\n' "$proc" "$checked"
 printf 'web-terminal-kiro image test: ok\n'
