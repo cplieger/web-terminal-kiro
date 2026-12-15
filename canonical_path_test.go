@@ -38,9 +38,9 @@ func pageRequest(method, target, body string) *http.Request {
 // TestCanonicalPaths_refusesEveryRoute pins the refusal as httpserver's
 // requests-and-responses.md "CanonicalPaths" states it: on every route, a path
 // ServeMux would clean, or one with a segment that percent-decodes to "." or
-// "..", answers 400 non_canonical_path with the fixed message "request path is
-// not canonical", never a redirect and never the path echoed, and the handler
-// does not run.
+// "..", or to a string holding "/" or "\", answers 400 non_canonical_path with
+// the fixed message "request path is not canonical", never a redirect and never
+// the path echoed, and the handler does not run.
 func TestCanonicalPaths_refusesEveryRoute(t *testing.T) {
 	_, h, rescans := loopbackChain(t)
 	wantRemediation := httpserver.CodeSpecs()["non_canonical_path"].Remediation
@@ -59,6 +59,10 @@ func TestCanonicalPaths_refusesEveryRoute(t *testing.T) {
 		{http.MethodPost, "//api/kiro-cli/rescan"},
 		{http.MethodPost, "/api/kiro-cli/./rescan"},
 		{http.MethodPost, kiroRescanPath + "/.%2e"},
+		{http.MethodGet, toolsPath + "/a%2Fb"},
+		{http.MethodPatch, toolsPath + "/a%2fb"},
+		{http.MethodGet, toolsPath + "/a%5Cb"},
+		{http.MethodPost, kiroRescanPath + "%5c"},
 		{http.MethodGet, "//"},
 		{http.MethodGet, "//index.html"},
 		{http.MethodGet, "/./index.html"},
@@ -69,6 +73,8 @@ func TestCanonicalPaths_refusesEveryRoute(t *testing.T) {
 		{http.MethodGet, "/api//sessions/events"},
 		{http.MethodGet, terminal.SessionsPath + "/%2e%2e"},
 		{http.MethodGet, terminal.SessionsPath + "/x/%2e."},
+		{http.MethodGet, terminal.SessionsPath + "/x%2F..%2Fy"},
+		{http.MethodGet, "/a%2Fapp.js"},
 		{http.MethodPost, "/api//uploads"},
 	} {
 		t.Run(tc.method+" "+strings.ReplaceAll(tc.target, "/", "_"), func(t *testing.T) {
