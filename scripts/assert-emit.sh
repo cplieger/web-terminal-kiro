@@ -1,6 +1,7 @@
 #!/bin/sh
-# Asserts every module the served page loads was emitted non-empty, and every
-# bare specifier one of them imports is an importmap key. The Dockerfile builder
+# Asserts the page's entry modules were emitted non-empty (app.js, the sibling
+# modules app.js imports and every importmap target), and every bare specifier
+# app.js or a vendored module imports is an importmap key. The Dockerfile builder
 # and scripts/dev-build.sh both run it: an outDir/rootDir change, a library
 # src-layout move or a newly imported package otherwise builds clean and 404s at
 # runtime. Both lists are derived from the built page and modules, so a new

@@ -245,8 +245,8 @@ cp "$ENGINE_DIR/web/package.json" "$ENGINE_PKG/package.json"
 cp "$ENGINE_DIR/web/wire-compatibility.json" "$ENGINE_PKG/wire-compatibility.json"
 # Copy the list captured in preflight (recursive, matching the UI loop below: the
 # engine's src tree is flat today, but a future nested module must not be silently
-# dropped — the emit assertions only check index.js, so the miss would surface as a
-# runtime 404, not a build failure).
+# dropped: assert-emit checks only the importmap targets, the engine's index.js,
+# so the miss would surface as a runtime 404, not a build failure).
 for f in "${engine_src[@]}"; do
   mkdir -p "$ENGINE_PKG/src/$(dirname "$f")"
   cp "$ENGINE_DIR/web/src/$f" "$ENGINE_PKG/src/$f"
@@ -308,16 +308,17 @@ bash scripts/vendor-tsc.sh "$TSC" engine "$ENGINE_PKG/src" \
 bash scripts/vendor-tsc.sh "$TSC" ui "$UI_PKG/src" \
   static/vendor/cplieger-web-terminal-ui
 bash scripts/vendor-tsc.sh "$TSC" cplieger-ui "$CPLIEGER_UI_PKG/src" static/vendor/cplieger-ui \
-  feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts
+  feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts
 cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" static/vendor/cplieger-ui/
 cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
 cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/
 cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-ui/
-# Assert the emit produced every module static/index.html loads: a tsconfig
-# outDir/rootDir change or a lib src-layout move otherwise yields a clean
-# build whose page 404s at runtime. Canonical recipe: scripts/assert-emit.sh,
-# shared with the Dockerfile builder, and it DERIVES the target list from the
-# page's own importmap rather than restating it here.
+# Assert the emit produced the page's entry modules (app.js, its siblings and
+# every importmap target): a tsconfig outDir/rootDir change or a lib src-layout
+# move otherwise yields a clean build whose page 404s at runtime. Canonical
+# recipe: scripts/assert-emit.sh, shared with the Dockerfile builder, and it
+# DERIVES the target list from the page's own importmap rather than restating
+# it here.
 sh scripts/assert-emit.sh
 
 printf '[5/7] fonts (Monaspace Neon NF + the Web Terminal Glyphs overlay, cached) + CSS bundle (from UI package)\n'
