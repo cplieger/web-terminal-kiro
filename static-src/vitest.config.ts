@@ -76,15 +76,10 @@ export default defineConfig({
         // actually read, because setting this option replaces Vite's default
         // rather than adding to it.
         server: { fs: { allow: [".", "../static"] } },
-        // image-paste.test.ts mounts the REAL library while app.test.ts mocks it, so
-        // on a cold cache Vite discovered these mid-run and reloaded a test file.
-        optimizeDeps: {
-          include: [
-            "@cplieger/web-terminal-ui",
-            "@cplieger/web-terminal-ui/presets",
-            "@cplieger/web-terminal-ui/features/clipboard",
-          ],
-        },
+        // app.test.ts imports app.ts through a computed, @vite-ignore dynamic import,
+        // which Vite's startup scan cannot follow, so app.ts is a scan entry. A package
+        // found only later is optimized mid-run and reloads the test with its mocks unbound.
+        optimizeDeps: { entries: ["app.ts"] },
         test: {
           name: "browser",
           // Test files co-located with source, named *.test.ts

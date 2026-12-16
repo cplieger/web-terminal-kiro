@@ -243,10 +243,6 @@ cp "$ENGINE_DIR/web/package.json" "$ENGINE_PKG/package.json"
 # web/src/wire-manifest.ts, so a local checkout has it (preflight asserts so
 # before the destructive overlay starts).
 cp "$ENGINE_DIR/web/wire-compatibility.json" "$ENGINE_PKG/wire-compatibility.json"
-# Copy the list captured in preflight (recursive, matching the UI loop below: the
-# engine's src tree is flat today, but a future nested module must not be silently
-# dropped: assert-emit checks only the importmap targets, the engine's index.js,
-# so the miss would surface as a runtime 404, not a build failure).
 for f in "${engine_src[@]}"; do
   mkdir -p "$ENGINE_PKG/src/$(dirname "$f")"
   cp "$ENGINE_DIR/web/src/$f" "$ENGINE_PKG/src/$f"

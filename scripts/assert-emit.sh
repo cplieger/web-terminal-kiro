@@ -4,8 +4,7 @@
 # app.js or a vendored module imports is an importmap key. The Dockerfile builder
 # and scripts/dev-build.sh both run it: an outDir/rootDir change, a library
 # src-layout move or a newly imported package otherwise builds clean and 404s at
-# runtime. Both lists are derived from the built page and modules, so a new
-# importmap entry or import cannot go unchecked.
+# runtime.
 #
 # Usage: assert-emit.sh [index.html] [static-dir]
 set -eu

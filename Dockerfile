@@ -389,12 +389,10 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # app.ts compiles into static/app.js (tsconfig.json's outDir), then each package's
 # TS into static/vendor/; tsc leaves the bare specifiers to the importmap in
-# static/index.html. ui compiles only the importmap's entries and the modules they
-# import. vendor-tsc.sh and assert-emit.sh are shared with scripts/dev-build.sh.
-# Each build passes its own ui entry list, and assert-emit checks that build's
-# output against the importmap. Each package's LICENSE and NOTICE are served
-# beside its JS; ui's css/system.css names its icons/ and fonts/ by relative URL,
-# so they land beside its css/.
+# static/index.html. Keep the cplieger-ui compilation roots in sync with the
+# @cplieger/ui targets in static/index.html. Each package's LICENSE and NOTICE
+# are served beside its JS; ui's css/system.css names its icons/ and fonts/ by
+# relative URL, so they land beside its css/.
 RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc engine \
       static-src/node_modules/@cplieger/web-terminal-engine/src \
