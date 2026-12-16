@@ -283,13 +283,13 @@ ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.69
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
 ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=1cb5b6e2be66c309f3b680069df9b6b0f1df966fad4058a7272579cbf3978911
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.20
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.24
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=9cb3e67adda55f56517a079e8c81b7bf25e1cb1d1d735d2cab841d1f76122430
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=d14741a12ba61e17e4dc8c45c3ed1a6f4faa24648317c63aed8c1a1f63850399
 # renovate: datasource=npm depName=@cplieger/ui
-ARG CPLIEGER_UI_VERSION=1.3.0-dev.111
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.119
 # repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
-ARG CPLIEGER_UI_SHA256=bc189d99f91bc504cf5a372fbb04106282c037b3b7d289c84f6575cd402a18c6
+ARG CPLIEGER_UI_SHA256=a494cc5ab27f17dc57e5df66dc5b5128ccbb2c12379a0b1b50c0e499eac9126e
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
@@ -389,11 +389,10 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # app.ts compiles into static/app.js (tsconfig.json's outDir), then each package's
 # TS into static/vendor/; tsc leaves the bare specifiers to the importmap in
-# static/index.html. ui compiles only the importmap's entries and the modules they
-# import. vendor-tsc.sh and assert-emit.sh are shared with scripts/dev-build.sh
-# so the two builds cannot drift. Each package's LICENSE and NOTICE are served
-# beside its JS; ui's css/system.css names its icons/ and fonts/ by relative URL,
-# so they land beside its css/.
+# static/index.html. Keep the cplieger-ui compilation roots in sync with the
+# @cplieger/ui targets in static/index.html. Each package's LICENSE and NOTICE
+# are served beside its JS; ui's css/system.css names its icons/ and fonts/ by
+# relative URL, so they land beside its css/.
 RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc engine \
       static-src/node_modules/@cplieger/web-terminal-engine/src \
@@ -403,7 +402,7 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
       static/vendor/cplieger-web-terminal-ui && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
       static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
-      feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts && \
+      feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts && \
     sh scripts/assert-emit.sh && \
     for pkg in web-terminal-engine web-terminal-ui ui; do \
       cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \

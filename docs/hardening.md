@@ -135,7 +135,7 @@ The [command sandbox](sandbox.md) is separate from this setting. It makes the sy
 | Debian trixie-slim | Base image, pinned by digest. `apt-get upgrade` runs at build time. |
 | `kiro-cli` | Downloaded at first start and checked against a pinned digest, never baked into the image, for licensing reasons. |
 | `web-terminal-engine`, `@cplieger/web-terminal-ui` | The terminal engine and the browser page. |
-| `@cplieger/ui` | The page's toasts and screen-reader announcements, with the stylesheet, fonts and icons they use, and the link gate that decides which terminal links open: web links only, a `//host` destination opened as `https:`, refused when it holds user info, a control or bidi character, or a backslash. |
+| `@cplieger/ui` | The page's toasts, screen-reader announcements and split view divider, with the stylesheet, fonts and icons they use. Its link gate decides which terminal links open: web links only, a `//host` destination opened as `https:`, refused when it holds user info, a control or bidi character, or a backslash. |
 | Monaspace Neon NF | The terminal's web font, fetched at build time and checked against a digest per face. |
 | `web-terminal-glyphs` | The overlay font for box drawing, blocks, shades, braille and mosaics, digest-checked at build time. Its cell sizes gate the build against the served CSS. |
 | `toolbelt`, `tool-catalog` | The tools engine and the catalog it installs from. |
