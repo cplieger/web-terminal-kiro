@@ -28,7 +28,7 @@ require (
 	github.com/cplieger/go/keyenc v1.4.0-dev.2 // indirect
 	github.com/cplieger/go/sealed/v2 v2.0.0-dev.10 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.29 // indirect
-	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.12 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.13 // indirect
 	github.com/cplieger/go/systembin v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
 	github.com/creack/pty v1.1.24 // indirect
