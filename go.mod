@@ -26,7 +26,7 @@ require (
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.18 // indirect
 	github.com/cplieger/go/jsonx v1.2.0-dev.10 // indirect
 	github.com/cplieger/go/keyenc v1.4.0-dev.2 // indirect
-	github.com/cplieger/go/sealed/v2 v2.0.0-dev.11 // indirect
+	github.com/cplieger/go/sealed/v2 v2.0.0-dev.12 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.33 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.14 // indirect
 	github.com/cplieger/go/systembin v1.0.0-dev.2 // indirect
