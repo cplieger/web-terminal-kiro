@@ -2,8 +2,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=
 github.com/coder/websocket v1.8.17/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
-github.com/cplieger/go/apptest v1.0.0-dev.17 h1:6WjiSXigwYcK9lrN1LsnJPGWc7FEszY1hucl8vq4o3Y=
-github.com/cplieger/go/apptest v1.0.0-dev.17/go.mod h1:F1uYqmU7Hdd9HZg+dq4HAZmhlpKz0DcToM0WGd7M57E=
+github.com/cplieger/go/apptest v1.0.0-dev.18 h1:gZ9OrBEbgzxgrIkuLJQ7qovHu9mOvfVYMxmAz5by+aQ=
+github.com/cplieger/go/apptest v1.0.0-dev.18/go.mod h1:3krtQQwz+BdID4Xs92LH+ZnecMXlkcCDfP3VO3m48aU=
 github.com/cplieger/go/envx/v3 v3.0.0-dev.16 h1:ykVdStkl0QEf3DrtkEC+qonPaerkSufuZcVBVUEJOEQ=
 github.com/cplieger/go/envx/v3 v3.0.0-dev.16/go.mod h1:WFj+/itc4ZzupZ6KYPmHHPAh5MakMhyOBrADpiR4pRI=
 github.com/cplieger/go/errcode v1.0.0-dev.9 h1:EiWsHdI7gobSlYHJZiY8zWpR83GqfjLBAr+z5ITMldQ=
@@ -46,8 +46,8 @@ github.com/cplieger/go/textsafe v1.2.0-dev.3 h1:TvyPxET3BOu9Rflte2zXyILuVtDh3Cv0
 github.com/cplieger/go/textsafe v1.2.0-dev.3/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
 github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocvkBm5UPO1ug=
 github.com/cplieger/go/urlform v1.3.0-dev.2/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.155 h1:AJkmXc8adLSISauT98CbMbbP1fllzZtrfcZdLYtoZq4=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.155/go.mod h1:V5W0aLBfZAIhdbaieWjcKgOVwb1F17v+GYFYW5mLcNM=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.156 h1:TYJK7/57rddnGEsEU+ouReqxAtkN+fZGCbR8QuyHIfo=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.156/go.mod h1:BDvggC06A2pm8VKC0WxEGs0eNiFg3u0cN89IWX9HU8c=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.97 h1:EbUUCPk9toB0DSGXhmQSP0LKmQ/3HcIjvBgaKFm1nmE=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.97/go.mod h1:GcRbhVtDzcJWz1nWZeIVK4AvaVG/X3LkaE/etr2GliY=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
