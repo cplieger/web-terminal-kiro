@@ -44,6 +44,6 @@
   "overrides": {
     "qs": "^6.17.2",
     "playwright-core": "$playwright",
-    "minimatch": "^11.0.14"
+    "minimatch": "^11.0.15"
   }
 }
