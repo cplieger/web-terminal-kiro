@@ -47,7 +47,7 @@ ENV PATH="/usr/local/go/bin:${PATH}"
 # metapackage). Runtime LSPs are not baked — the toolbelt engine installs
 # them on demand from the /config/tools/tools.json manifest.
 # renovate: datasource=npm depName=typescript
-ARG TS_VERSION=7.0.2
+ARG TS_VERSION=7.1.2
 # sha256 of the platform-specific tsc tarball, per arch. npm publishes SHA-512
 # (dist.integrity), not this SHA-256, so the digests come from a different
 # source than the version: Renovate bumps TS_VERSION and the repin
@@ -65,9 +65,9 @@ ARG TS_VERSION=7.0.2
 # `govulncheck -mode=binary` as the gate. Never drop these sha256 checks or
 # substitute an unpinned latest package while waiting.
 # repin: dep=typescript url=https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-{version}.tgz
-ARG TS_SHA256_X64=7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3
+ARG TS_SHA256_X64=aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866
 # repin: dep=typescript url=https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-{version}.tgz
-ARG TS_SHA256_ARM64=c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea
+ARG TS_SHA256_ARM64=4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea
 RUN ARCH=$(dpkg --print-architecture) && \
     case "$ARCH" in \
       amd64) TS_ARCH="x64";   TS_SHA256="$TS_SHA256_X64" ;; \
