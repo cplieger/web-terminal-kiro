@@ -16,7 +16,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/typescript-checker": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
@@ -27,7 +27,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
     "knip": "6.56.2",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "postcss-html": "2.0.1",
     "prettier": "3.10.3",
     "stylelint": "18.2.0",
