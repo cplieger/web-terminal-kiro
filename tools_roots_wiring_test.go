@@ -50,17 +50,27 @@ func entrypointSecuredToolsDirs(t *testing.T) []string {
 	return rels
 }
 
-func refusedRoots(t *testing.T, root string, err error) []string {
+func refusedRoots(t *testing.T, err error) []string {
 	t.Helper()
 	unfit, ok := errors.AsType[*toolbelt.RootIntegrityError](err)
 	if !ok {
 		t.Fatalf("toolbelt.New error = %v, want a *toolbelt.RootIntegrityError", err)
 	}
+	// toolbelt names a directory beneath ToolsDir by its path relative to it,
+	// and the shared root, which ConfigDir and ToolsDir both name, once, as
+	// ToolsDir (docs/migrating.md, "Errors name no absolute path" and "Each root
+	// is judged by its cleaned path").
 	var rels []string
 	for _, f := range unfit.Findings {
-		rel, relErr := filepath.Rel(root, f.Path)
-		if relErr != nil {
-			t.Fatalf("finding %q is not under %s: %v", f.Path, root, relErr)
+		if f.Path == "ConfigDir" {
+			t.Errorf("a finding names ConfigDir; the root ConfigDir shares with ToolsDir is named ToolsDir")
+		}
+		rel := filepath.Clean(f.Path)
+		if f.Path == "ToolsDir" {
+			rel = "."
+		}
+		if f.Path == "ToolsDir" && slices.Contains(rels, rel) {
+			t.Errorf("the shared root is named by more than one ToolsDir finding")
 		}
 		if !slices.Contains(rels, rel) {
 			rels = append(rels, rel)
@@ -88,16 +98,27 @@ func TestEntrypointSecuresEveryRootTheEngineJudges(t *testing.T) {
 			t.Fatalf("loosen %s: %v", dir, err)
 		}
 	}
-	cfg := toolsConfig(&baseTools{catalogPath: filepath.Join(t.TempDir(), "absent-catalog.json")}, root, nil)
+	cfg := toolsConfig(&baseTools{catalogPath: filepath.Join(t.TempDir(), "absent-catalog.json")}, root, nil, nil)
 
 	// Precondition: the engine refuses every planted directory, so the second
 	// half cannot pass over one it never looks at. A directory a newer toolbelt
 	// adds is not planted, so a bump re-reads that docs section.
 	_, err := toolbelt.New(cfg)
+	if unfit, ok := errors.AsType[*toolbelt.RootIntegrityError](err); ok {
+		n := 0
+		for _, f := range unfit.Findings {
+			if f.Path == "ToolsDir" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%d findings name ToolsDir, want 1 for the shared root ConfigDir and ToolsDir both name", n)
+		}
+	}
 	want := slices.Clone(engineJudgedRoots)
 	want[0] = "."
 	slices.Sort(want)
-	if got := refusedRoots(t, root, err); !slices.Equal(got, want) {
+	if got := refusedRoots(t, err); !slices.Equal(got, want) {
 		t.Fatalf("over a fully group-writable tree the engine refused %q, want every planted %q; update engineJudgedRoots and entrypoint.sh together", got, want)
 	}
 
@@ -113,7 +134,7 @@ func TestEntrypointSecuresEveryRootTheEngineJudges(t *testing.T) {
 	eng, err := toolbelt.New(cfg)
 	if err != nil {
 		if _, ok := errors.AsType[*toolbelt.RootIntegrityError](err); ok {
-			t.Fatalf("after the entrypoint's tightening the engine still refuses %q; add them to entrypoint.sh's managed-tree loops", refusedRoots(t, root, err))
+			t.Fatalf("after the entrypoint's tightening the engine still refuses %q; add them to entrypoint.sh's managed-tree loops", refusedRoots(t, err))
 		}
 		t.Fatalf("toolbelt.New after tightening: %v", err)
 	}
@@ -133,7 +154,7 @@ func TestFreshVolumeEngineCreatesTheManagedTree(t *testing.T) {
 			t.Fatalf("create %s: %v", rel, err)
 		}
 	}
-	cfg := toolsConfig(&baseTools{catalogPath: filepath.Join(t.TempDir(), "absent-catalog.json")}, root, nil)
+	cfg := toolsConfig(&baseTools{catalogPath: filepath.Join(t.TempDir(), "absent-catalog.json")}, root, nil, nil)
 	eng, err := toolbelt.New(cfg)
 	if err != nil {
 		t.Fatalf("toolbelt.New over a fresh tools root: %v", err)

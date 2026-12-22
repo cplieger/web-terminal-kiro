@@ -298,6 +298,18 @@ func TestRefusalEnvelopes(t *testing.T) {
 	if rec.Header().Get("Retry-After") == "" {
 		t.Error("throttled create has no Retry-After header")
 	}
+	var wait struct {
+		RetryAfterMs *int64 `json:"retry_after_ms"`
+	}
+	// The gate refills one token a second, so the wait is at most a second:
+	// one whole second in the header, up to 1000 ms in the body.
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Errorf("throttled create Retry-After = %q, want %q", got, "1")
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &wait); err != nil || wait.RetryAfterMs == nil ||
+		*wait.RetryAfterMs <= 0 || *wait.RetryAfterMs > 1000 {
+		t.Errorf("throttled create body %s: want retry_after_ms in 1 to 1000 (decode error %v)", rec.Body.String(), err)
+	}
 
 	for _, tc := range []struct{ method, path, message string }{
 		{http.MethodGet, kiroRescanPath, "kiro-cli rescan is POST-only"},

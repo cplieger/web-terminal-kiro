@@ -46,7 +46,7 @@ Any name in the catalog works as an empty entry, and the engine fills in the res
 These sources are supported:
 
 - `aqua:owner/repo` binaries, checked against a checksum when upstream publishes one.
-- `release:github/owner/repo` GitHub release files, picked by matching your architecture.
+- `release:github/owner/repo` GitHub release files, and `release:gitlab/group/project` GitLab release files, subgroups included, picked by matching your architecture.
 - `apt:package` Debian packages, described below.
 - `npm:`, `pip:`, `cargo:` and `go:` packages.
 - `manual` shell commands, with the `${VERSION}`, `${BIN}` and `${ARCH_*}` placeholders.
@@ -57,7 +57,9 @@ Installed tools are linked into `/config/tools/bin`. The pinned kiro-cli has its
 
 ## The catalog
 
-Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails. [Configuration](configuration.md) lists the catalog settings.
+Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails.
+
+At start, before any refresh, the server uses the last catalog it downloaded, unless the catalog built into the image is newer, by the time each was built. A download that fails the checks a refresh makes is not used. [Configuration](configuration.md) lists the catalog settings.
 
 ## OS packages
 
@@ -83,11 +85,18 @@ Use plain package names only. Each of these is refused with the reason:
 
 Removing an `apt:` entry logs a message and uninstalls nothing. Packages are shared, and the engine will not remove one it cannot prove nothing else needs.
 
-## GitHub's request limit
+## GitHub's and GitLab's request limits
 
-Version checks and installs from GitHub releases go through GitHub's API. Without a token, GitHub allows 60 of those requests an hour for each IP address, so a long tool list can reach the limit. Set `GH_TOKEN`, described in [Configuration](configuration.md#gh_token), to raise it.
+Version checks and installs from GitHub releases go through GitHub's API. Without a token, GitHub allows 60 of those requests an hour for each IP address, so a long tool list can reach the limit. Set `GH_TOKEN`, described in [Configuration](configuration.md#gh_token), to raise it. Installs from GitLab releases go through GitLab's API, which has a limit of its own. The server sends GitLab no token.
 
-When GitHub refuses a request for its limit, the install or update that needed it fails until the limit resets. The next start retries it, and so does an install from the commands below. The log has one warning per refusal that names the fix, and the reset time when GitHub sends one. Inside the container, `GET localhost:9848/api/tools/jobs` shows the failed job with `error_code` set to `github_rate_limited` and a `rate_limit` object. An add that needs the latest version answers `503` with the same code.
+When a limit stops a request, the install or update that needed it fails. Requests the server then holds back, without sending them, fail the same way. The next start retries them, and so does an install from the commands below. The log warns at most once a minute for each forge and token, with the fix. Each failed job, and each `503`, carries its own time to retry.
+
+Inside the container, `GET localhost:9848/api/tools/jobs` shows the failed job with `error_code` set to `forge_rate_limited` and a `rate_limit` object. An add that needs the latest version answers `503` with the same code and object. The object has these fields:
+
+- `family`: `github` or `gitlab`.
+- `authenticated`: whether the client that read has a token.
+- `secondary`: present and `true` for GitHub's limit on bursts of requests, rather than its hourly one.
+- `reset_at`: when to try again, in Unix milliseconds, when it is known.
 
 ## When tabs open
 

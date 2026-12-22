@@ -50,7 +50,7 @@ type kiroDataCleanup struct {
 // environment, nothing when that is unresolved.
 func newKiroDataCleanup() *kiroDataCleanup {
 	dir, _ := kirocli.EnvFromOS().DataDir()
-	return &kiroDataCleanup{dir: dir, skipPinning: envx.String(skipBinaryPinningKey) == "1"}
+	return &kiroDataCleanup{dir: dir, skipPinning: envx.String(envx.K(skipBinaryPinningKey)) == "1"}
 }
 
 // watch waits for active to name a version, cleans for it, and marks the

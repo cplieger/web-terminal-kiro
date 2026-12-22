@@ -16,7 +16,7 @@ const healthProbeTimeout = 4 * time.Second
 
 // listenAddr is the server's bind address, which the health command also probes.
 func listenAddr() string {
-	return httpserver.ListenAddr(envx.String("LISTEN_ADDR"), ":9848")
+	return httpserver.ListenAddr(envx.String(envx.K("LISTEN_ADDR")), ":9848")
 }
 
 // healthCommand is the image's healthcheck: it asks /healthz on the address

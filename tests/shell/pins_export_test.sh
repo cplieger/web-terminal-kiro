@@ -185,7 +185,7 @@ any_pinning=$(grep -c 'KIRO_SKIP_BINARY_PINNING' "$DOCKERFILE")
   && ok "the runtime stage sets ENV KIRO_SKIP_BINARY_PINNING=1 exactly once" \
   || no "binary pinning ENV" "final stage reads '$pinning_env' ($any_pinning mentions); the purge's gate and the image default disagree"
 grep -q 'skipBinaryPinningKey = "KIRO_SKIP_BINARY_PINNING"' "$GO_SOURCE_ROOT/kirodata.go" \
-  && grep -q 'envx.String(skipBinaryPinningKey) == "1"' "$GO_SOURCE_ROOT/kirodata.go" \
+  && grep -q 'envx.String(envx.K(skipBinaryPinningKey)) == "1"' "$GO_SOURCE_ROOT/kirodata.go" \
   && ok "the purge is gated on the same exact value" \
   || no "purge gate" "kirodata.go no longer gates the purge on KIRO_SKIP_BINARY_PINNING = 1"
 
