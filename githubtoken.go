@@ -5,118 +5,124 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/go/envx/v3"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/toolbelt/v3"
 )
 
+// githubTokenKeys are the variables githubToken reads, in gh's own order for
+// github.com.
+var githubTokenKeys = [...]envx.Key{envx.K("GH_TOKEN"), envx.K("GITHUB_TOKEN")}
+
 // githubToken returns the token the tools engine sends with its api.github.com
-// requests and the variable it came from: GH_TOKEN, else GITHUB_TOKEN, gh's own
-// order for github.com. Only an empty value counts as unset. The bytes are sent
-// as set, because GitHub compares them: a value net/http cannot put in a header
-// fails each request rather than authenticating as something not configured.
-func githubToken() (token masked.Secret, key envx.Key) {
-	for _, k := range [...]envx.Key{"GH_TOKEN", "GITHUB_TOKEN"} {
+// requests and the name of the variable it came from, "" when neither is set.
+// Only an empty value counts as unset. The bytes are sent as set, because
+// GitHub compares them: a value net/http cannot put in a header fails each
+// request rather than authenticating as something not configured.
+func githubToken() (token masked.Secret, env string) {
+	for _, k := range githubTokenKeys {
 		if v := envx.String(k); v != "" {
-			return masked.NewSecret(v), k
+			return masked.NewSecret(v), k.String()
 		}
 	}
 	return masked.Secret{}, ""
 }
 
-// githubTokenSource adapts a fixed token to toolbelt.Config.GitHubToken,
-// revealing it per request. Nil for the zero token is toolbelt's anonymous mode.
-func githubTokenSource(token masked.Secret) func(context.Context) (string, error) {
+// openGitHubReader opens the read-only GitHub client that carries token, for
+// the tools engine's GitHub API reads, and returns the function that closes
+// it. Open sends nothing, because the connection names its forge. The zero
+// token returns a nil reader, which the engine replaces with an anonymous
+// client of its own, and a close that does nothing. opts are added to the
+// client's own, so a test can answer without a network.
+func openGitHubReader(ctx context.Context, token masked.Secret, opts ...forgeapi.Option) (toolbelt.ForgeReader, func(), error) {
 	if token.IsZero() {
-		return nil
+		return nil, func() {}, nil
 	}
-	return func(context.Context) (string, error) { return token.Reveal(), nil }
+	opts = append([]forgeapi.Option{forgeapi.WithMutations(false)}, opts...)
+	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+	src, err := forgeapi.NewStaticSource(conn, token, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn.Credential = src
+	client, err := forgeapi.Open(ctx, conn, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, client.Close, nil
 }
 
 // announceGitHubToken records which variable supplied the GitHub token, never
-// its value.
-func announceGitHubToken(key envx.Key) {
-	if key != "" {
-		slog.Info("tools: GitHub API requests carry a token", "env", string(key))
+// its value; env is "" when none did.
+func announceGitHubToken(env string) {
+	if env != "" {
+		slog.Info("tools: GitHub API requests carry a token", "env", env)
 		return
 	}
 	slog.Info("tools: GitHub API requests carry no token; GitHub allows 60 an hour per IP address",
 		"hint", "set GH_TOKEN to a GitHub token in the container environment to raise the limit")
 }
 
-// githubLimitReporter turns GitHub rate-limit job failures into one Warn per
-// refusal GitHub sent. observe runs under toolbelt's queue lock, so it only
-// hands the refusal to run's goroutine.
-type githubLimitReporter struct {
-	// until is when the engine next sends a request with the credential last
-	// refused; an equal refusal before then is the engine's copy of it.
-	until    time.Time
-	refusals chan toolbelt.GitHubRateLimit
-	// tokenEnv names the variable the token came from, "" when none was set.
-	tokenEnv envx.Key
-	last     toolbelt.GitHubRateLimit
+// forgeLimitReporter turns the engine's forge rate-limit job failures into
+// warnings, at most one a minute for each client: after a limit, the reads
+// the forge library holds back fail their jobs with it too, so one limit can
+// fail many jobs. Each job carries its own time to retry. The engine reports
+// job changes one at a time, so the reporter needs no lock.
+type forgeLimitReporter struct {
+	// last is when each client's last warning was logged.
+	last map[forgeClient]time.Time
+	// tokenEnv names the variable the GitHub token came from, "" when none was set.
+	tokenEnv string
 }
 
-// minRefusalHold is toolbelt's floor on how long it holds a refused
-// credential's requests (githubapi.go minRateLimitWait).
-const minRefusalHold = time.Minute
-
-func newGitHubLimitReporter(tokenEnv envx.Key) *githubLimitReporter {
-	return &githubLimitReporter{refusals: make(chan toolbelt.GitHubRateLimit, 1), tokenEnv: tokenEnv}
+// forgeClient is the client a limit stopped: the forge, and whether its reads
+// carry a credential.
+type forgeClient struct {
+	family        string
+	authenticated bool
 }
 
-// observe is the Config.OnJobChanged half. A send that would block is dropped:
-// the pending refusal already carries the same news.
-func (r *githubLimitReporter) observe(j *toolbelt.Job) {
-	if j.State != toolbelt.JobFailed || j.ErrorCode != toolbelt.ErrorCodeGitHubRateLimited || j.RateLimit == nil {
+// limitLineGap is the shortest time between two warnings about one client's
+// limits.
+const limitLineGap = time.Minute
+
+func newForgeLimitReporter(tokenEnv string) *forgeLimitReporter {
+	return &forgeLimitReporter{last: map[forgeClient]time.Time{}, tokenEnv: tokenEnv}
+}
+
+// observe is the Config.OnJobChanged half.
+func (r *forgeLimitReporter) observe(j *toolbelt.Job) {
+	if j.State != toolbelt.JobFailed || j.ErrorCode != toolbelt.ErrorCodeForgeRateLimited || j.RateLimit == nil {
 		return
 	}
-	select {
-	case r.refusals <- *j.RateLimit:
-	default:
-	}
+	r.report(*j.RateLimit, time.Now())
 }
 
-// run logs queued refusals until ctx ends.
-func (r *githubLimitReporter) run(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case rl := <-r.refusals:
-			r.report(rl, time.Now())
-		}
-	}
-}
-
-// report logs rl unless it is the engine's copy of the last refusal: until the
-// reset, and for at least minRefusalHold, the engine answers each request with
-// that credential with one instead of sending it. Called from run only.
-func (r *githubLimitReporter) report(rl toolbelt.GitHubRateLimit, now time.Time) {
-	if rl == r.last && now.Before(r.until) {
+// report logs rl unless its client's last warning is less than limitLineGap
+// old.
+func (r *forgeLimitReporter) report(rl toolbelt.ForgeRateLimit, now time.Time) {
+	client := forgeClient{family: rl.Family, authenticated: rl.Authenticated}
+	if last, ok := r.last[client]; ok && now.Sub(last) < limitLineGap {
 		return
 	}
-	r.last, r.until = rl, now.Add(minRefusalHold)
+	r.last[client] = now
 	attrs := []any{"secondary", rl.Secondary}
-	wait := "for at least a minute, because GitHub named no reset time"
+	retry := "the forge named no time to retry"
 	if rl.ResetAt > 0 {
-		reset := time.UnixMilli(int64(rl.ResetAt))
-		if reset.After(r.until) {
-			r.until = reset
-		}
-		attrs = append(attrs, "reset_at", reset.UTC().Format(time.RFC3339))
-		wait = "until reset_at"
+		attrs = append(attrs, "reset_at", time.UnixMilli(int64(rl.ResetAt)).UTC().Format(time.RFC3339))
+		retry = "retry after reset_at"
 	}
-	if rl.Limit > 0 {
-		attrs = append(attrs, "limit", int(rl.Limit))
-	}
-	if rl.Authenticated {
-		attrs = append(attrs, "token_env", string(r.tokenEnv),
-			"hint", "the tools engine sends no GitHub API request with this token "+wait)
+	switch {
+	case rl.Family == forgeapi.FamilyGitLab.String():
+		attrs = append(attrs, "hint", "GitLab limits requests without a token; "+retry)
+		slog.Warn("tools: GitLab's rate limit was reached; GitLab release installs fail until it resets", attrs...)
+	case rl.Authenticated:
+		attrs = append(attrs, "token_env", r.tokenEnv, "hint", "the limit is the configured token's own; "+retry)
 		slog.Warn("tools: GitHub's rate limit for the configured token was reached; tool version checks and GitHub release installs fail until it resets", attrs...)
-		return
+	default:
+		attrs = append(attrs,
+			"hint", retry+". To raise the limit, set GH_TOKEN (or GITHUB_TOKEN) to a GitHub token in the container environment and recreate the container: GitHub allows 60 requests an hour per IP address without a token and 5,000 with a personal access token")
+		slog.Warn("tools: GitHub's rate limit for requests without a token was reached; tool version checks and GitHub release installs fail until it resets", attrs...)
 	}
-	attrs = append(attrs,
-		"hint", "the tools engine sends no GitHub API request without a token "+wait+". To raise the limit, set GH_TOKEN (or GITHUB_TOKEN) to a GitHub token in the container environment and recreate the container: GitHub allows 60 requests an hour per IP address without a token and 5,000 with a personal access token")
-	slog.Warn("tools: GitHub's rate limit for requests without a token was reached; tool version checks and GitHub release installs fail until it resets", attrs...)
 }

@@ -1,15 +1,17 @@
 package main
 
 import (
-	"context"
+	"io"
 	"log/slog"
+	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/go/envx/v3"
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/toolbelt/v3"
@@ -21,51 +23,121 @@ func TestGitHubToken_readsGHTokenThenGITHUBToken(t *testing.T) {
 		ghToken     string
 		githubToken string
 		wantToken   string
-		wantKey     envx.Key
+		wantEnv     string
 	}{
 		"neither set means no token": {},
-		"GH_TOKEN alone":             {ghToken: "gh-tok", wantToken: "gh-tok", wantKey: "GH_TOKEN"},
-		"GITHUB_TOKEN alone":         {githubToken: "github-tok", wantToken: "github-tok", wantKey: "GITHUB_TOKEN"},
+		"GH_TOKEN alone":             {ghToken: "gh-tok", wantToken: "gh-tok", wantEnv: "GH_TOKEN"},
+		"GITHUB_TOKEN alone":         {githubToken: "github-tok", wantToken: "github-tok", wantEnv: "GITHUB_TOKEN"},
 		"GH_TOKEN wins over GITHUB_TOKEN": {
-			ghToken: "gh-tok", githubToken: "github-tok", wantToken: "gh-tok", wantKey: "GH_TOKEN",
+			ghToken: "gh-tok", githubToken: "github-tok", wantToken: "gh-tok", wantEnv: "GH_TOKEN",
 		},
 		"a whitespace-only GH_TOKEN still wins over GITHUB_TOKEN": {
-			ghToken: " \n", githubToken: "github-tok", wantToken: " \n", wantKey: "GH_TOKEN",
+			ghToken: " \n", githubToken: "github-tok", wantToken: " \n", wantEnv: "GH_TOKEN",
 		},
-		"a trailing newline is kept": {ghToken: "gh-tok\n", wantToken: "gh-tok\n", wantKey: "GH_TOKEN"},
+		"a trailing newline is kept": {ghToken: "gh-tok\n", wantToken: "gh-tok\n", wantEnv: "GH_TOKEN"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("GH_TOKEN", tc.ghToken)
 			t.Setenv("GITHUB_TOKEN", tc.githubToken)
-			token, key := githubToken()
-			if token.Reveal() != tc.wantToken || key != tc.wantKey {
-				t.Errorf("githubToken() = (%q, %q), want (%q, %q)", token.Reveal(), key, tc.wantToken, tc.wantKey)
+			token, env := githubToken()
+			if token.Reveal() != tc.wantToken || env != tc.wantEnv {
+				t.Errorf("githubToken() = (%q, %q), want (%q, %q)", token.Reveal(), env, tc.wantToken, tc.wantEnv)
 			}
 		})
 	}
 }
 
-func TestToolsConfig_sendsTheConfiguredGitHubToken(t *testing.T) {
-	t.Parallel()
-	cfg := toolsConfig(&baseTools{githubToken: masked.NewSecret("gh-tok"), githubTokenEnv: "GH_TOKEN"}, t.TempDir(), nil)
-	if cfg.GitHubToken == nil {
-		t.Fatal("toolsConfig(token gh-tok).GitHubToken = nil, want a source returning the token")
+// recordingTransport answers as GitHub would, without a network: its API
+// versions, and 404 for anything else. It records where each request went and
+// the credential it carried.
+type recordingTransport struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (rt *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	rt.mu.Lock()
+	rt.seen = append(rt.seen, r.URL.Host+r.URL.Path+" "+r.Header.Get("Authorization"))
+	rt.mu.Unlock()
+	status, body := http.StatusNotFound, `{"message":"Not Found"}`
+	if r.URL.Path == "/versions" {
+		status, body = http.StatusOK, `["2022-11-28"]`
 	}
-	got, err := cfg.GitHubToken(t.Context())
-	if got != "gh-tok" || err != nil {
-		t.Errorf("toolsConfig(token gh-tok).GitHubToken() = (%q, %v), want (%q, nil)", got, err, "gh-tok")
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": {"application/json"}, "X-Github-Request-Id": {"0:0:0:0:0"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}, nil
+}
+
+func (rt *recordingTransport) requests() []string {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return append([]string(nil), rt.seen...)
+}
+
+// The configured token must reach api.github.com as the credential of the
+// engine's reads, and opening the client must send nothing, so a start
+// without a network still brings the engine up.
+func TestOpenGitHubReader_sendsTheTokenWithEachRead(t *testing.T) {
+	t.Parallel()
+	wire := &recordingTransport{}
+	reader, closeReader, err := openGitHubReader(t.Context(), masked.NewSecret("gh-tok"), forgeapi.WithWireTransport(wire), forgeapi.WithRetries(0))
+	if err != nil {
+		t.Fatalf("openGitHubReader(token) = %v, want a reader", err)
+	}
+	t.Cleanup(closeReader)
+	if reader == nil {
+		t.Fatal("openGitHubReader(token) returned a nil reader")
+	}
+	if got := wire.requests(); len(got) != 0 {
+		t.Fatalf("opening the client sent %q, want nothing", got)
+	}
+
+	repo, err := forgeapi.RepoAt(forgeapi.FamilyGitHub, "owner/repo")
+	if err != nil {
+		t.Fatalf("RepoAt: %v", err)
+	}
+	_, _ = reader.LatestRelease(t.Context(), repo)
+	sent := wire.requests()
+	if !slices.Contains(sent, "api.github.com/repos/owner/repo/releases/latest Bearer gh-tok") {
+		t.Errorf("no latest-release read carried the token to api.github.com; requests %q", sent)
+	}
+	for _, r := range sent {
+		if !strings.HasPrefix(r, "api.github.com/") || !strings.HasSuffix(r, " Bearer gh-tok") {
+			t.Errorf("request %q went elsewhere than api.github.com or without the token", r)
+		}
 	}
 }
 
-func TestToolsConfig_withoutATokenGoesAnonymous(t *testing.T) {
+// The zero token must give the engine no reader at all: a non-nil interface
+// holding a nil client would replace the engine's own anonymous client with
+// one that panics on its first read.
+func TestOpenGitHubReader_withoutATokenLeavesTheEngineItsOwnClient(t *testing.T) {
 	t.Parallel()
-	cfg := toolsConfig(&baseTools{}, t.TempDir(), nil)
-	if cfg.GitHubToken == nil {
-		return
+	reader, closeReader, err := openGitHubReader(t.Context(), masked.Secret{})
+	if err != nil || reader != nil || closeReader == nil {
+		t.Fatalf("openGitHubReader(zero) = (%v, close set %v, %v), want (nil, close set true, nil)", reader, closeReader != nil, err)
 	}
-	got, err := cfg.GitHubToken(t.Context())
-	if got != "" || err != nil {
-		t.Errorf("toolsConfig(no token).GitHubToken() = (%q, %v), want (\"\", nil): an error would fail every GitHub request instead of sending it anonymously", got, err)
+	closeReader()
+	if cfg := toolsConfig(&baseTools{}, t.TempDir(), reader, nil); cfg.GitHub != nil {
+		t.Errorf("toolsConfig(no reader).GitHub = %v, want nil, the engine's anonymous client", cfg.GitHub)
+	}
+}
+
+func TestToolsConfig_passesTheGitHubReader(t *testing.T) {
+	t.Parallel()
+	reader, closeReader, err := openGitHubReader(t.Context(), masked.NewSecret("gh-tok"), forgeapi.WithWireTransport(&recordingTransport{}))
+	if err != nil {
+		t.Fatalf("openGitHubReader(token): %v", err)
+	}
+	t.Cleanup(closeReader)
+	if cfg := toolsConfig(&baseTools{}, t.TempDir(), reader, nil); cfg.GitHub != reader {
+		t.Errorf("toolsConfig(reader).GitHub = %v, want the reader that carries the token", cfg.GitHub)
+	}
+	if cfg := toolsConfig(&baseTools{}, t.TempDir(), reader, nil); cfg.GitLab != nil {
+		t.Errorf("toolsConfig(reader).GitLab = %v, want nil: the token is GitHub's", cfg.GitLab)
 	}
 }
 
@@ -119,196 +191,158 @@ func TestStartTools_saysWhenGitHubRequestsCarryNoToken(t *testing.T) {
 	}
 }
 
-// rateLimitedJob is a failed job in the shape toolbelt reports for a GitHub
-// rate-limit refusal.
-func rateLimitedJob(rl toolbelt.GitHubRateLimit) *toolbelt.Job {
-	return &toolbelt.Job{
-		State:     toolbelt.JobFailed,
-		Error:     "GitHub API rate limit reached",
-		ErrorCode: toolbelt.ErrorCodeGitHubRateLimited,
-		RateLimit: &rl,
-	}
+// rateLimitedJob is a failed job in the shape toolbelt reports for a forge
+// rate limit.
+func rateLimitedJob(rl toolbelt.ForgeRateLimit) *toolbelt.Job {
+	return &toolbelt.Job{State: toolbelt.JobFailed, ErrorCode: toolbelt.ErrorCodeForgeRateLimited, RateLimit: &rl}
 }
 
-func TestGitHubLimitReporter_observeQueuesOnlyRateLimitFailures(t *testing.T) {
-	t.Parallel()
-	r := newGitHubLimitReporter("")
-	r.observe(&toolbelt.Job{State: toolbelt.JobDone})
-	r.observe(&toolbelt.Job{State: toolbelt.JobFailed, Error: "checksum mismatch"})
-	select {
-	case rl := <-r.refusals:
-		t.Fatalf("observe queued %+v for a job no rate limit failed", rl)
-	default:
-	}
+const (
+	gitHubLimitMsg   = "tools: GitHub's rate limit"
+	anonymousMsg     = "tools: GitHub's rate limit for requests without a token was reached"
+	tokenLimitMsg    = "tools: GitHub's rate limit for the configured token was reached"
+	gitLabLimitMsg   = "tools: GitLab's rate limit was reached"
+	gitHubFamily     = "github"
+	gitLabFamily     = "gitlab"
+	limitResetMillis = 1791192600000
+)
 
-	want := toolbelt.GitHubRateLimit{ResetAt: 1791192600000, Limit: 60}
-	r.observe(rateLimitedJob(want))
-	select {
-	case got := <-r.refusals:
-		if got != want {
-			t.Errorf("observe queued %+v, want %+v", got, want)
+// Each fixture lacks exactly one of the three marks of a rate-limit failure,
+// so dropping any one check logs for it. Serial: capture.Default mutates the
+// global logger.
+func TestForgeLimitReporter_observeReportsOnlyRateLimitFailures(t *testing.T) {
+	records := capture.Default(t)
+	limit := toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: limitResetMillis}
+	for name, j := range map[string]*toolbelt.Job{
+		"a job that did not fail":   {State: toolbelt.JobDone, ErrorCode: toolbelt.ErrorCodeForgeRateLimited, RateLimit: &limit},
+		"a failure of another kind": {State: toolbelt.JobFailed, RateLimit: &limit},
+		"a failure with no limit":   {State: toolbelt.JobFailed, ErrorCode: toolbelt.ErrorCodeForgeRateLimited},
+	} {
+		newForgeLimitReporter("").observe(j)
+		if got := records.Count("rate limit"); got != 0 {
+			t.Fatalf("observe logged %q for %s", records.Messages(), name)
 		}
-	default:
-		t.Fatal("observe queued nothing for a rate-limited job")
 	}
-}
-
-// observe runs under toolbelt's queue lock, so a pending refusal must make it
-// drop the next one rather than wait.
-func TestGitHubLimitReporter_observeNeverBlocks(t *testing.T) {
-	t.Parallel()
-	r := newGitHubLimitReporter("")
-	done := make(chan struct{})
-	go func() {
-		for range 3 {
-			r.observe(rateLimitedJob(toolbelt.GitHubRateLimit{ResetAt: 1}))
-		}
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("observe blocked with a refusal already pending; it runs under the engine's queue lock")
+	newForgeLimitReporter("").observe(rateLimitedJob(limit))
+	if got := records.CountLevel(slog.LevelWarn, gitHubLimitMsg); got != 1 {
+		t.Errorf("log = %q, want one rate-limit Warn for the rate-limited job, got %d", records.Messages(), got)
 	}
 }
 
 // Serial: capture.Default mutates the global logger.
-func TestGitHubLimitReporter_reportNamesTheFixForAnonymousRequests(t *testing.T) {
+func TestForgeLimitReporter_reportNamesTheFixForAnonymousRequests(t *testing.T) {
 	records := capture.Default(t)
-	r := newGitHubLimitReporter("")
+	r := newForgeLimitReporter("")
 	resetAt := time.Date(2026, 10, 5, 21, 30, 0, 0, time.UTC)
-	r.report(toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli()), Limit: 60}, resetAt.Add(-time.Hour))
+	r.report(toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli())}, resetAt.Add(-time.Hour))
 
-	const msg = "tools: GitHub's rate limit for requests without a token was reached"
-	if got := records.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Fatalf("log = %q, want exactly one %q Warn (got %d)", records.Messages(), msg, got)
+	if got := records.CountLevel(slog.LevelWarn, anonymousMsg); got != 1 {
+		t.Fatalf("log = %q, want exactly one %q Warn (got %d)", records.Messages(), anonymousMsg, got)
 	}
-	if got, _ := records.AttrValue(msg, "reset_at"); got != "2026-10-05T21:30:00Z" {
+	if got, _ := records.AttrValue(anonymousMsg, "reset_at"); got != "2026-10-05T21:30:00Z" {
 		t.Errorf("reset_at = %q, want %q", got, "2026-10-05T21:30:00Z")
 	}
-	if got, _ := records.AttrValue(msg, "limit"); got != "60" {
-		t.Errorf("limit = %q, want %q", got, "60")
-	}
-	if !records.AttrContains(msg, "hint", "GH_TOKEN") {
+	if !records.AttrContains(anonymousMsg, "hint", "GH_TOKEN") {
 		t.Errorf("hint does not name GH_TOKEN as the fix; log = %q", records.Messages())
+	}
+	if !records.AttrContains(anonymousMsg, "hint", "retry after reset_at") {
+		t.Errorf("hint does not point at reset_at as the time to retry; log = %q", records.Messages())
 	}
 }
 
 // Serial: capture.Default mutates the global logger.
-func TestGitHubLimitReporter_reportNamesTheTokenVariableWhenOneWasSent(t *testing.T) {
+func TestForgeLimitReporter_reportNamesTheTokenVariableWhenOneWasSent(t *testing.T) {
 	records := capture.Default(t)
-	r := newGitHubLimitReporter("GITHUB_TOKEN")
+	r := newForgeLimitReporter("GITHUB_TOKEN")
 	resetAt := time.Date(2026, 10, 5, 22, 0, 0, 0, time.UTC)
-	r.report(toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli()), Authenticated: true}, resetAt.Add(-time.Hour))
+	r.report(toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: toolbelt.UnixMillis(resetAt.UnixMilli()), Authenticated: true}, resetAt.Add(-time.Hour))
 
-	const msg = "tools: GitHub's rate limit for the configured token was reached"
-	if got := records.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Fatalf("log = %q, want exactly one %q Warn (got %d)", records.Messages(), msg, got)
+	if got := records.CountLevel(slog.LevelWarn, tokenLimitMsg); got != 1 {
+		t.Fatalf("log = %q, want exactly one %q Warn (got %d)", records.Messages(), tokenLimitMsg, got)
 	}
-	if got, _ := records.AttrValue(msg, "token_env"); got != "GITHUB_TOKEN" {
+	if got, _ := records.AttrValue(tokenLimitMsg, "token_env"); got != "GITHUB_TOKEN" {
 		t.Errorf("token_env = %q, want %q", got, "GITHUB_TOKEN")
 	}
 	if got := records.Count("without a token"); got != 0 {
-		t.Errorf("an authenticated refusal logged the anonymous message; log = %q", records.Messages())
+		t.Errorf("an authenticated limit logged the anonymous message; log = %q", records.Messages())
 	}
 }
 
-// The engine answers every request in one refusal window with a copy of the
-// same refusal, so a burst of failed jobs must produce one line, and a new
-// window a new one. Serial: capture.Default mutates the global logger.
-func TestGitHubLimitReporter_reportLogsEachRefusalWindowOnce(t *testing.T) {
-	records := capture.Default(t)
-	r := newGitHubLimitReporter("")
-	now := time.UnixMilli(1791192600000).Add(-time.Hour)
-	first := toolbelt.GitHubRateLimit{ResetAt: 1791192600000, Limit: 60}
-	r.report(first, now)
-	r.report(first, now)
-	r.report(toolbelt.GitHubRateLimit{ResetAt: 1791196200000, Limit: 60}, now)
-
-	if got := records.CountLevel(slog.LevelWarn, "tools: GitHub's rate limit"); got != 2 {
-		t.Errorf("log = %q, want 2 rate-limit Warns (one per refusal window), got %d", records.Messages(), got)
-	}
-}
-
-// The engine sends a credential's next GitHub request at its reset, or a minute
-// after the refusal when that is later, so a refusal equal to the last one is a
-// copy only before then and news after. Serial: capture.Default mutates the
-// global logger.
-func TestGitHubLimitReporter_reportLogsAnEqualRefusalAgainOnceTheEngineSendsAgain(t *testing.T) {
-	refusedAt := time.Date(2026, 10, 5, 21, 0, 0, 0, time.UTC)
-	for name, tc := range map[string]struct {
-		rl       toolbelt.GitHubRateLimit
-		copyAt   time.Duration
-		resentAt time.Duration
-	}{
-		"no reset time holds a minute": {
-			rl: toolbelt.GitHubRateLimit{Limit: 60}, copyAt: 59 * time.Second, resentAt: 61 * time.Second,
-		},
-		"a reset time holds until it": {
-			rl:     toolbelt.GitHubRateLimit{ResetAt: toolbelt.UnixMillis(refusedAt.Add(30 * time.Minute).UnixMilli()), Limit: 60},
-			copyAt: 10 * time.Minute, resentAt: 31 * time.Minute,
-		},
+// One limit can fail a burst of jobs through its client, so the client's
+// warnings are a minute apart at least, whatever reset_at each failure
+// carries, a short one included. Serial: capture.Default mutates the global
+// logger.
+func TestForgeLimitReporter_reportLogsAtMostOneLineAMinutePerClient(t *testing.T) {
+	limitedAt := time.UnixMilli(limitResetMillis).Add(-time.Hour)
+	for name, rl := range map[string]toolbelt.ForgeRateLimit{
+		"a reset five seconds away": {Family: gitHubFamily, ResetAt: toolbelt.UnixMillis(limitedAt.Add(5 * time.Second).UnixMilli())},
+		"no reset time":             {Family: gitHubFamily},
 	} {
 		t.Run(name, func(t *testing.T) {
 			records := capture.Default(t)
-			r := newGitHubLimitReporter("")
-			r.report(tc.rl, refusedAt)
-			r.report(tc.rl, refusedAt.Add(tc.copyAt))
-			if got := records.CountLevel(slog.LevelWarn, "tools: GitHub's rate limit"); got != 1 {
-				t.Fatalf("report(%+v) at +0 and +%v: %d Warns, want 1 (the second is a copy); log = %q", tc.rl, tc.copyAt, got, records.Messages())
+			r := newForgeLimitReporter("")
+			r.report(rl, limitedAt)
+			r.report(rl, limitedAt.Add(6*time.Second))
+			r.report(toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: limitResetMillis}, limitedAt.Add(time.Minute-time.Millisecond))
+			if got := records.CountLevel(slog.LevelWarn, gitHubLimitMsg); got != 1 {
+				t.Fatalf("log = %q, want 1 rate-limit Warn within the first minute, got %d", records.Messages(), got)
 			}
-			r.report(tc.rl, refusedAt.Add(tc.resentAt))
-			if got := records.CountLevel(slog.LevelWarn, "tools: GitHub's rate limit"); got != 2 {
-				t.Errorf("report(%+v) again at +%v: %d Warns, want 2 (GitHub refused a new request); log = %q", tc.rl, tc.resentAt, got, records.Messages())
+			r.report(rl, limitedAt.Add(time.Minute))
+			if got := records.CountLevel(slog.LevelWarn, gitHubLimitMsg); got != 2 {
+				t.Errorf("log = %q, want 2 rate-limit Warns once a minute has passed, got %d", records.Messages(), got)
 			}
 		})
 	}
 }
 
-// A primary refusal can arrive with no reset time, and the line must then say
-// how long the engine waits instead of pointing at an attribute it omitted.
-// Serial: capture.Default mutates the global logger.
-func TestGitHubLimitReporter_reportSaysHowLongItWaitsWithoutAResetTime(t *testing.T) {
+// GitHub with a token, GitHub without one and GitLab are three clients, so
+// none hides another's limit, and the GitLab line offers no GitHub token as
+// its fix. Serial: capture.Default mutates the global logger.
+func TestForgeLimitReporter_reportJudgesEachClientApart(t *testing.T) {
+	records := capture.Default(t)
+	r := newForgeLimitReporter("GH_TOKEN")
+	now := time.UnixMilli(limitResetMillis).Add(-time.Hour)
+	r.report(toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: limitResetMillis, Authenticated: true}, now)
+	r.report(toolbelt.ForgeRateLimit{Family: gitHubFamily, ResetAt: limitResetMillis}, now)
+	r.report(toolbelt.ForgeRateLimit{Family: gitLabFamily, ResetAt: limitResetMillis}, now)
+
+	for _, msg := range []string{tokenLimitMsg, anonymousMsg, gitLabLimitMsg} {
+		if got := records.CountLevel(slog.LevelWarn, msg); got != 1 {
+			t.Errorf("log = %q, want one %q Warn, got %d", records.Messages(), msg, got)
+		}
+	}
+	if records.AttrContains(gitLabLimitMsg, "hint", "GH_TOKEN") {
+		t.Errorf("the GitLab line names GH_TOKEN, which raises no GitLab limit; log = %q", records.Messages())
+	}
+}
+
+// A limit can arrive with no reset time, and the line must then say so
+// instead of pointing at an attribute it omitted. Serial: capture.Default
+// mutates the global logger.
+func TestForgeLimitReporter_reportSaysWhenNoResetTimeWasNamed(t *testing.T) {
 	for name, tc := range map[string]struct {
-		tokenEnv      envx.Key
-		authenticated bool
-		msg           capture.Message
+		tokenEnv string
+		rl       toolbelt.ForgeRateLimit
+		msg      capture.Message
 	}{
-		"with a token":    {tokenEnv: "GH_TOKEN", authenticated: true, msg: "tools: GitHub's rate limit for the configured token was reached"},
-		"without a token": {msg: "tools: GitHub's rate limit for requests without a token was reached"},
+		"with a token":    {tokenEnv: "GH_TOKEN", rl: toolbelt.ForgeRateLimit{Family: gitHubFamily, Authenticated: true}, msg: tokenLimitMsg},
+		"without a token": {rl: toolbelt.ForgeRateLimit{Family: gitHubFamily}, msg: anonymousMsg},
+		"on GitLab":       {rl: toolbelt.ForgeRateLimit{Family: gitLabFamily}, msg: gitLabLimitMsg},
 	} {
 		t.Run(name, func(t *testing.T) {
 			records := capture.Default(t)
-			r := newGitHubLimitReporter(tc.tokenEnv)
-			r.report(toolbelt.GitHubRateLimit{Limit: 60, Authenticated: tc.authenticated}, time.Date(2026, 10, 5, 21, 0, 0, 0, time.UTC))
+			r := newForgeLimitReporter(tc.tokenEnv)
+			r.report(tc.rl, time.Date(2026, 10, 5, 21, 0, 0, 0, time.UTC))
 
 			if got, ok := records.AttrValue(tc.msg, "reset_at"); ok {
-				t.Errorf("reset_at = %q for a refusal with no reset time, want it absent; log = %q", got, records.Messages())
+				t.Errorf("reset_at = %q for a limit with no reset time, want it absent; log = %q", got, records.Messages())
 			}
-			if !records.AttrContains(tc.msg, "hint", "at least a minute") {
-				t.Errorf("hint does not say the engine waits at least a minute; log = %q", records.Messages())
+			if !records.AttrContains(tc.msg, "hint", "named no time") {
+				t.Errorf("hint does not say the forge named no time; log = %q", records.Messages())
 			}
 			if records.AttrContains(tc.msg, "hint", "reset_at") {
 				t.Errorf("hint names reset_at, which this line does not carry; log = %q", records.Messages())
 			}
 		})
 	}
-}
-
-// run is what carries a refusal from the queue-lock callback to the log.
-// Serial: capture.Default mutates the global logger.
-func TestGitHubLimitReporter_runLogsWhatObserveQueued(t *testing.T) {
-	records := capture.Default(t)
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		r := newGitHubLimitReporter("")
-		go r.run(ctx)
-		r.observe(rateLimitedJob(toolbelt.GitHubRateLimit{ResetAt: 1791192600000}))
-		synctest.Wait()
-		if got := records.CountLevel(slog.LevelWarn, "tools: GitHub's rate limit"); got != 1 {
-			t.Errorf("log = %q, want the queued refusal logged once, got %d", records.Messages(), got)
-		}
-		cancel()
-		synctest.Wait()
-	})
 }

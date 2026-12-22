@@ -29,8 +29,8 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | `WORK_DIR` | The folder each new tab starts in. It must exist. | `/workspace` |
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
-| `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
-| `TOOL_CATALOG_PATH` | The catalog built into the image, used at first start and offline until a fetched catalog replaces it. | `/app/tool-catalog.json` |
+| `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. The download carries no GitHub token, so the address must be readable without one. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
+| `TOOL_CATALOG_PATH` | The catalog built into the image. [Tools](tools.md#the-catalog) says when it is used. | `/app/tool-catalog.json` |
 | `BUNDLED_TOOLS_PATH` | The file in the image naming the four language servers no registry carries, merged over every loaded catalog. | `/app/bundled-tools.json` |
 | `GH_TOKEN` | A GitHub token for tool version checks, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
 | `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
@@ -91,7 +91,7 @@ The tools engine asks GitHub's API for the latest version of each tool and for t
 
 The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes every GitHub request fail. The startup log names the variable it used, never the value. The token is sent only to `api.github.com`. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
 
-Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-request-limit) describes what happens when the limit is reached.
+Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
 
 ## TRUSTED_INSTALL_UIDS
 

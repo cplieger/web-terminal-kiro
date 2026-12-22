@@ -395,7 +395,7 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 		absent   string // never in it; empty when no value needs keeping out
 	}{
 		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", ""},
-		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@scope/name":{}}}`, "invalid tool name", "@scope/name"},
+		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget"},
 		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", ""},
 	}
 	for _, tc := range cases {
@@ -541,9 +541,12 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 	const perPathMsg = "tools engine refused a managed root"
 
 	for name, tc := range map[string]struct {
-		// unfit makes the tools root at path unfit for the engine.
+		// unfit makes the tools root at path, or a directory beneath it, unfit
+		// for the engine.
 		unfit      func(t *testing.T, path string)
 		wantReason string
+		// rel is the refused directory, relative to the tools root.
+		rel string
 	}{
 		"symlinked root": {
 			unfit: func(t *testing.T, path string) {
@@ -568,6 +571,20 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 				}
 			},
 			wantReason: "can be modified by",
+		},
+		"group- or other-writable directory beneath the root": {
+			unfit: func(t *testing.T, path string) {
+				t.Helper()
+				child := filepath.Join(path, "npm", "lib")
+				if err := os.MkdirAll(child, 0o755); err != nil {
+					t.Fatalf("create npm/lib: %v", err)
+				}
+				if err := os.Chmod(child, 0o777); err != nil {
+					t.Fatalf("loosen npm/lib: %v", err)
+				}
+			},
+			wantReason: "can be modified by",
+			rel:        filepath.Join("npm", "lib"),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -605,14 +622,13 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 			if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
 				t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 			}
-			// ConfigDir and ToolsDir are the same path, and toolbelt judges each
-			// of its arguments in turn, so the root is reported twice: the app
-			// collapses that into ONE line per path+reason.
+			// ConfigDir and ToolsDir are the same path, which toolbelt judges once
+			// and names ToolsDir: ONE line, naming the root's directory.
 			if got := records.CountLevel(slog.LevelError, perPathMsg); got != 1 {
-				t.Errorf("log = %q, want exactly one per-root Error naming the offending root (got %d); ConfigDir == ToolsDir makes toolbelt report it twice", records.Messages(), got)
+				t.Errorf("log = %q, want exactly one per-root Error naming the offending root (got %d)", records.Messages(), got)
 			}
-			if !records.HasAttr(perPathMsg, "root", root) {
-				t.Errorf("log = %q, want a root=%s field so an operator can see WHICH root was refused", records.Messages(), root)
+			if refused := filepath.Join(root, tc.rel); !records.HasAttr(perPathMsg, "root", refused) {
+				t.Errorf("log = %q, want a root=%s field so an operator can see WHICH root was refused", records.Messages(), refused)
 			}
 			if !records.AttrContains(perPathMsg, "reason", tc.wantReason) {
 				t.Errorf("log = %q, want a reason field containing %q so an operator can see WHY", records.Messages(), tc.wantReason)
@@ -2835,7 +2851,7 @@ func TestKiroSettingsRequiresOnlyTheAutoUpdateGate(t *testing.T) {
 // TestToolsConfigCarriesTheTrustedInstallUIDs pins that TRUSTED_INSTALL_UIDS reaches the
 // tools engine's integrity check as well as the kiro-cli install.
 func TestToolsConfigCarriesTheTrustedInstallUIDs(t *testing.T) {
-	cfg := toolsConfig(&baseTools{trustedUIDs: []int{1000, 1001}}, t.TempDir(), nil)
+	cfg := toolsConfig(&baseTools{trustedUIDs: []int{1000, 1001}}, t.TempDir(), nil, nil)
 	if !slices.Equal(cfg.TrustedUIDs, []int{1000, 1001}) {
 		t.Errorf("toolsConfig().TrustedUIDs = %v, want [1000 1001]", cfg.TrustedUIDs)
 	}

@@ -82,7 +82,7 @@ const (
 // parseSandboxOptIn reads KIRO_CLI_SANDBOX (default false). A malformed value
 // leaves the check off and warns by name only.
 func parseSandboxOptIn() bool {
-	on, _, err := envx.BoolStrict(sandboxOptInKey)
+	on, _, err := envx.BoolStrict(envx.K(sandboxOptInKey))
 	if err != nil {
 		slog.Warn(sandboxOptInBadMsg, "hint", "use true, 1, yes or on to turn it on, or false, 0, no or off, in any letter case")
 		return false

@@ -61,7 +61,7 @@ var staticFS embed.FS
 // mistake could put a credential in an entry.
 func parseTrustedProxies() []netip.Prefix {
 	const key = "TRUSTED_PROXIES"
-	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(envx.String(key), ","))
+	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(envx.String(envx.K(key)), ","))
 	if len(invalid) > 0 {
 		slog.Warn(key+" has refused entries; trusting no proxy until they are fixed",
 			"positions", entryPositions(invalid),
@@ -87,7 +87,7 @@ func entryPositions(indexes []int) []int {
 // position only, since a compose mistake could put a credential here.
 func allowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
-	policy, refused := httpserver.ParseHostSetting(key, httpserver.SplitHostSetting(envx.String(key)),
+	policy, refused := httpserver.ParseHostSetting(key, httpserver.SplitHostSetting(envx.String(envx.K(key))),
 		httpserver.WithLoopbackExempt(true),
 		httpserver.WithHostResponder(errorResponder))
 	switch {
@@ -111,7 +111,7 @@ func allowedHosts() *httpserver.HostPolicy {
 func resolveScrollback() *int {
 	// The error is deliberately NOT logged — it wraps *strconv.NumError, which
 	// carries the rejected value.
-	n, ok, err := envx.IntStrict(terminal.ScrollbackEnvVar)
+	n, ok, err := envx.IntStrict(envx.K(terminal.ScrollbackEnvVar))
 	if err != nil {
 		slog.Warn("ignoring a malformed retained-history depth; using the engine default",
 			"env", terminal.ScrollbackEnvVar, "default_lines", terminal.DefaultScrollbackCapacity)
@@ -155,7 +155,7 @@ func parseCatalogRefresh(raw string) time.Duration {
 // is DROPPED, which is fail-closed: a uid that never lands keeps the check enforcing.
 func parseTrustedInstallUIDs() []int {
 	const key = "TRUSTED_INSTALL_UIDS"
-	uids, rejected := pin.ParseIdentities(envx.String(key))
+	uids, rejected := pin.ParseIdentities(envx.String(envx.K(key)))
 	if rejected > 0 {
 		slog.Warn("dropping unusable "+key+" entries; the kiro-cli install and the tools engine keep enforcing custody against those identities",
 			"invalid_count", rejected,
@@ -319,7 +319,7 @@ func stageOf(err error) string {
 // handler installs at the configured level; warn AFTER Setup so the warning emits
 // through the configured handler (the slogx contract).
 func setupLogging() {
-	logLevel, ok := slogx.ParseLevel(envx.String("LOG_LEVEL"), slog.LevelInfo)
+	logLevel, ok := slogx.ParseLevel(envx.String(envx.K("LOG_LEVEL")), slog.LevelInfo)
 	slogx.Setup(slogx.Options{Format: logFormat, Level: logLevel})
 	if !ok {
 		// Field-name-only: a compose expansion mistake could put a secret in the
@@ -402,7 +402,7 @@ func run() error {
 	warnIfExposed(addr)
 	// First side effect outside the process: TestPaplayToneReachesStatusStream relies on a
 	// missing WORK_DIR exiting here before anything under /config is touched.
-	workDir := cmp.Or(envx.String("WORK_DIR"), "/workspace")
+	workDir := cmp.Or(envx.String(envx.K("WORK_DIR")), "/workspace")
 	if err := checkWorkDir(workDir); err != nil {
 		return err
 	}
@@ -410,7 +410,7 @@ func run() error {
 
 	// One read of the tools root, for toolbelt (ConfigDir and ToolsDir) and the
 	// kiro-cli install manager (Root). Empty outside the container.
-	kiroToolsDir := envx.String("KIRO_CLI_TOOLS_DIR")
+	kiroToolsDir := envx.String(envx.K("KIRO_CLI_TOOLS_DIR"))
 	ghToken, ghTokenEnv := githubToken()
 
 	// ONE parse for both custody checks, the tools engine's (baseTools below) and the
@@ -419,16 +419,14 @@ func run() error {
 	tools := startTools(baseCtx, &baseTools{
 		configDir:   configMountDir,
 		toolsDir:    kiroToolsDir,
-		catalogPath: cmp.Or(envx.String("TOOL_CATALOG_PATH"), "/app/tool-catalog.json"),
+		catalogPath: cmp.Or(envx.String(envx.K("TOOL_CATALOG_PATH")), "/app/tool-catalog.json"),
 		bundledToolsPaths: []string{
-			cmp.Or(envx.String("BUNDLED_TOOLS_PATH"), "/app/bundled-tools.json"),
+			cmp.Or(envx.String(envx.K("BUNDLED_TOOLS_PATH")), "/app/bundled-tools.json"),
 		},
-		// The baked catalog above is only the first-boot/offline fallback; the
-		// engine fetches the published catalog at boot and every
-		// TOOL_CATALOG_REFRESH, re-verifying the embedded required-tools list
-		// before a swap, and the last good catalog stands on any failure.
-		catalogURL:      cmp.Or(envx.String("TOOL_CATALOG_URL"), toolbelt.DefaultCatalogURL),
-		refreshInterval: parseCatalogRefresh(envx.String(catalogRefreshKey)),
+		// docs/tools.md, The catalog, says which catalog the engine uses at start
+		// and how a refresh replaces it.
+		catalogURL:      cmp.Or(envx.String(envx.K("TOOL_CATALOG_URL")), toolbelt.DefaultCatalogURL),
+		refreshInterval: parseCatalogRefresh(envx.String(envx.K(catalogRefreshKey))),
 		githubToken:     ghToken,
 		githubTokenEnv:  ghTokenEnv,
 		trustedUIDs:     trustedInstallUIDs,
@@ -441,7 +439,7 @@ func run() error {
 	// KIRO_CLI_CHAT_ARGS appends extra launch flags to the per-session `kiro-cli
 	// chat` command (whitespace-separated, e.g. "--effort high"). The values reach chat as
 	// positional shell params (see sessionCommand), never via string splicing.
-	chatArgs := strings.Fields(envx.String("KIRO_CLI_CHAT_ARGS"))
+	chatArgs := strings.Fields(envx.String(envx.K("KIRO_CLI_CHAT_ARGS")))
 	if len(chatArgs) > 0 {
 		// Field-count-only: a compose expansion mistake or a value-bearing flag
 		// could put a secret in the args.
@@ -452,16 +450,16 @@ func run() error {
 	// resume feature. The create-rate limiter in routes.go is the bound instead.
 	tainted := os.Getenv("KIRO_CLI_TOOLS_TAINTED") == "1"
 	kiro := startKiroCLI(&baseKiro{
-		version:            envx.String("KIRO_CLI_VERSION"),
-		sha256:             envx.String("KIRO_CLI_SHA256"),
-		sha256ARM64:        envx.String("KIRO_CLI_SHA256_ARM64"),
+		version:            envx.String(envx.K("KIRO_CLI_VERSION")),
+		sha256:             envx.String(envx.K("KIRO_CLI_SHA256")),
+		sha256ARM64:        envx.String(envx.K("KIRO_CLI_SHA256_ARM64")),
 		toolsDir:           kiroToolsDir,
 		tainted:            tainted,
 		chatArgs:           chatArgs,
 		trustedInstallUIDs: trustedInstallUIDs,
 	})
-	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String("HOME"))
-	tuning := newEngineTuning(parseHighThroughput(), envx.String(nodeValidatedKey), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
+	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String(envx.K("HOME")))
+	tuning := newEngineTuning(parseHighThroughput(), envx.String(envx.K(nodeValidatedKey)), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
 
 	mux := http.NewServeMux()
 	var ready atomic.Bool
@@ -478,7 +476,7 @@ func run() error {
 	var restorePending atomic.Bool
 	restorePending.Store(restoreOK && len(set.Sessions) > 0)
 
-	pollers := newSessionPollers(envx.String("HOME"), restorePending.Load)
+	pollers := newSessionPollers(envx.String(envx.K("HOME")), restorePending.Load)
 
 	// The subsystem teardown, named once and deferred once, so a third subsystem is
 	// added in one place. Every return below runs it.
@@ -900,7 +898,7 @@ type baseTools struct {
 	// githubToken is sent with the engine's api.github.com requests; the zero value sends
 	// them anonymously. githubTokenEnv names the variable it came from.
 	githubToken    masked.Secret
-	githubTokenEnv envx.Key
+	githubTokenEnv string
 	// trustedUIDs are TRUSTED_INSTALL_UIDS, the users whose write access to the
 	// tools tree does not fail the engine's integrity check.
 	trustedUIDs []int
@@ -928,6 +926,9 @@ var requiredToolsList string
 // outside the container.
 type toolsRuntime struct {
 	engine *toolbelt.Engine
+	// closeGitHub closes the engine's GitHub client; close calls it once the
+	// engine has stopped. Nil when the runtime has no engine.
+	closeGitHub func()
 	// stop cancels and joins the goroutines startTools started; nil when it started none.
 	stop func()
 	// syncing reports whether the boot convergence pass is still running; session
@@ -979,12 +980,12 @@ func toolsHealth(state string, missing int, counted bool) string {
 type toolsStatus struct {
 	// state is the current value, and — through the syncing state — the
 	// session-create gate's only predicate. atomic rather than a mutex because
-	// OnJobChanged fires under toolbelt's own queue lock and must not block.
+	// the job callback writes it while request handlers read it.
 	state atomic.Value // string: syncing | ok | degraded
 	// poke asks the convergence watcher for a recount. Buffered depth 1 and
-	// written with a NON-BLOCKING send, because every writer either runs under
-	// toolbelt's queue lock or is recordBoot. Coalescing is the intent: several job
-	// transitions in a burst need one recount, not one each.
+	// written with a NON-BLOCKING send, so the job callback never waits on a
+	// count. Coalescing is the intent: several job transitions in a burst need
+	// one recount, not one each.
 	poke chan struct{}
 	// missing is the whole-tree convergence count: enabled manifest entries not
 	// installed. Negative means "not counted yet", a THIRD state a plain count
@@ -1022,11 +1023,10 @@ func (s *toolsStatus) missingCount() (int, bool) {
 // requestRecount asks the watcher for a fresh convergence count without ever
 // blocking the caller.
 //
-// Non-blocking is not an optimisation, it is the whole reason this indirection
-// exists: the natural place to recount is OnJobChanged, but that fires under
-// toolbelt's job-queue lock and Engine.Inventory() takes the same lock, so counting
-// there deadlocks the engine. The callback pokes; a goroutine that holds no lock
-// does the counting.
+// The natural place to recount is OnJobChanged, but the engine delivers every
+// later job change only after that callback returns, and Engine.Inventory()
+// probes the whole tree. The callback pokes; the watcher goroutine counts, once
+// for a burst of changes.
 func (s *toolsStatus) requestRecount() {
 	select {
 	case s.poke <- struct{}{}:
@@ -1107,8 +1107,9 @@ func (s *toolsStatus) recordBoot(v string) {
 }
 
 // observeJob is the Config.OnJobChanged reducer: it folds one job state transition
-// into the field. Fires from toolbelt's job worker under the queue lock, so it does
-// exactly one atomic store, one non-blocking poke, and never blocks.
+// into the field. The engine calls it one change at a time and delivers the
+// next change only after it returns, so it never blocks: counting the tree is
+// the watcher's.
 func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 	// Every settled job changes the tree, so each asks for a recount, cancelled ones
 	// included; toolsStatusCounts is the state verdict's policy, not this.
@@ -1126,7 +1127,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 		s.state.Store(toolsStateDegraded)
 	}
 	// JobQueued/JobRunning are in-flight, and JobCancelled is not a fault
-	// (Engine.Close cancels the active job on every shutdown) — both leave the last
+	// (Engine.Shutdown cancels the active job on every shutdown); both leave the last
 	// settled value in place.
 }
 
@@ -1167,9 +1168,10 @@ func degradedRuntime() toolsRuntime {
 // an apt install it interrupted reports dpkg as interrupted on the next attempt.
 const toolsShutdownGrace = 3 * time.Second
 
-// close stops the runtime's goroutines and waits for them, then shuts the engine
-// down within toolsShutdownGrace, so none of them logs or calls the engine after
-// close returns.
+// close stops the runtime's goroutines and waits for them, so none of them logs
+// or calls the engine after close returns. It then waits up to
+// toolsShutdownGrace for the engine to stop, and closes the engine's GitHub
+// client once it has.
 func (t *toolsRuntime) close() {
 	if t.stop != nil {
 		t.stop()
@@ -1180,9 +1182,13 @@ func (t *toolsRuntime) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), toolsShutdownGrace)
 	defer cancel()
 	if err := t.engine.Shutdown(ctx); err != nil {
+		// The engine may still be ending its work, so its GitHub client stays
+		// open until the process exits.
 		slog.Warn("tools engine did not stop within its grace; the commands it still ran were killed",
 			"grace", toolsShutdownGrace, "error", err)
+		return
 	}
+	t.closeGitHub()
 }
 
 // warnIfToolsBinUnreachable warns when the engine's single PATH directory
@@ -1211,29 +1217,32 @@ func warnIfToolsBinUnreachable(toolsDir string) {
 // operator-queryable line per offending root. toolbelt logs the refusal too, but as
 // a single joined string, so without this the degraded /healthz verdict is backed
 // only by a message nothing can be filtered on.
-func logRootIntegrityFindings(err error) {
+func logRootIntegrityFindings(err error, toolsRoot string) {
 	var unfit *toolbelt.RootIntegrityError
 	if !errors.As(err, &unfit) {
 		return
 	}
-	// ConfigDir and ToolsDir are the SAME directory for this app, and toolbelt
-	// judges each of its two arguments in turn, so a finding about the root ITSELF
-	// arrives twice. The library sorts findings by path then reason, which puts any
-	// such pair adjacent.
-	var prev toolbelt.RootIntegrityFinding
-	for i, f := range unfit.Findings {
-		if i > 0 && f == prev {
-			continue
-		}
-		prev = f
+	for _, f := range unfit.Findings {
 		slog.Error("tools engine refused a managed root as unfit to execute from; it stays unmanaged until the volume is repaired",
-			"root", f.Path, "reason", f.Reason)
+			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason)
 	}
 }
 
-// toolsConfig builds the engine configuration for one tools root. onJob is the
-// engine's OnJobChanged callback, so it must not block.
-func toolsConfig(cfg *baseTools, toolsRoot string, onJob func(*toolbelt.Job)) *toolbelt.Config {
+// findingDir is the directory a root-integrity finding names. toolbelt names
+// the roots by their settings, ConfigDir and ToolsDir, both toolsRoot here, and
+// a directory beneath ToolsDir by its path relative to it.
+func findingDir(toolsRoot, path string) string {
+	if path == "ConfigDir" || path == "ToolsDir" {
+		return toolsRoot
+	}
+	return filepath.Join(toolsRoot, path)
+}
+
+// toolsConfig builds the engine configuration for one tools root. github is the
+// reader of the engine's GitHub API reads, nil for the engine's anonymous one.
+// onJob is the engine's OnJobChanged callback: the engine calls it one change
+// at a time, so a slow one delays every later change.
+func toolsConfig(cfg *baseTools, toolsRoot string, github toolbelt.ForgeReader, onJob func(*toolbelt.Job)) *toolbelt.Config {
 	return &toolbelt.Config{
 		ConfigDir:   toolsRoot,
 		ToolsDir:    toolsRoot,
@@ -1251,7 +1260,7 @@ func toolsConfig(cfg *baseTools, toolsRoot string, onJob func(*toolbelt.Job)) *t
 		Logger:       slog.Default(),
 		OnJobChanged: onJob,
 		TrustedUIDs:  cfg.trustedUIDs,
-		GitHubToken:  githubTokenSource(cfg.githubToken),
+		GitHub:       github,
 		// Refuses a managed root writable by anyone but root, this process or TrustedUIDs:
 		// toolbelt's install probe executes what it finds in <ToolsDir>/bin, as root.
 		// Additive to entrypoint.sh, which cannot see a root reshaped after it ran.
@@ -1305,17 +1314,24 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	// callback: from here on the health field follows live job outcomes, not just
 	// the boot verdict.
 	status := newToolsStatus()
-	limits := newGitHubLimitReporter(cfg.githubTokenEnv)
-	eng, err := toolbelt.New(toolsConfig(cfg, toolsRoot, func(j *toolbelt.Job) {
+	limits := newForgeLimitReporter(cfg.githubTokenEnv)
+	github, closeGitHub, err := openGitHubReader(ctx, cfg.githubToken)
+	if err != nil {
+		slog.Error("tools engine failed to start: its GitHub client could not be opened; continuing without it",
+			"env", cfg.githubTokenEnv, "error", err)
+		return degradedRuntime()
+	}
+	eng, err := toolbelt.New(toolsConfig(cfg, toolsRoot, github, func(j *toolbelt.Job) {
 		status.observeJob(j)
 		limits.observe(j)
 	}))
 	if err != nil {
+		closeGitHub()
 		slog.Error("tools engine failed to start; continuing without it", "error", err)
 		// A root-integrity refusal names every offending path; break those out into
 		// their own lines so "degraded" is diagnosable (no-op for any other error
 		// class).
-		logRootIntegrityFindings(err)
+		logRootIntegrityFindings(err, toolsRoot)
 		// Unlike the missing-config-dir path, a FAILED production subsystem must
 		// stay visible on /healthz. The engine stays nil and syncing reports
 		// false, so sessions remain ungated.
@@ -1324,7 +1340,6 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	announceGitHubToken(cfg.githubTokenEnv)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Go(func() { limits.run(ctx) })
 
 	// recordBoot arms the reducer and lifts the session-create gate, derived from
 	// the one-way "syncing" state, so tools=ok and "tools installing" never coexist.
@@ -1357,11 +1372,12 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
 
 	return toolsRuntime{
-		engine:  eng,
-		stop:    func() { cancel(); wg.Wait() },
-		syncing: func() bool { return status.get() == toolsStateSyncing },
-		state:   status.get,
-		missing: status.missingCount,
+		engine:      eng,
+		closeGitHub: closeGitHub,
+		stop:        func() { cancel(); wg.Wait() },
+		syncing:     func() bool { return status.get() == toolsStateSyncing },
+		state:       status.get,
+		missing:     status.missingCount,
 	}
 }
 
@@ -1386,12 +1402,12 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		slog.Warn("tools: boot reconcile wait failed", "error", werr)
 		finish(toolsStateDegraded)
 	case final.State == toolbelt.JobCancelled:
-		// Cancellation comes from Engine.Close or an operator CancelJob, not a fault, so
+		// Cancellation comes from Engine.Shutdown or an operator CancelJob, not a fault, so
 		// Info. The verdict still degrades, and the tail is skipped: on shutdown Update()
 		// can only fail.
 		slog.Info("tools: boot convergence cancelled; not a tool failure",
 			"cause", final.CancelCause.String(),
-			"hint", "expected during shutdown (the engine cancels the running job on Close) or after an explicit tools-API job cancel")
+			"hint", "expected during shutdown (the engine cancels the running job when it stops) or after an explicit tools-API job cancel")
 		finish(toolsStateDegraded)
 		return
 	case final.State != toolbelt.JobDone:

@@ -169,13 +169,14 @@ RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
 # font fetch, or npm vendor fetch layers. The full tree lands after.
 COPY required-tools.txt bundled-tools.json ./
 
-# Bake the published tool catalog as the first-boot/offline fallback.
+# Bake the published tool catalog into the image. At start the engine
+# picks between this copy and its cached download (docs/tools.md, The
+# catalog).
 # The catalog (install knowledge for ~700 tools joined from the mise +
 # aqua registries by cplieger/tool-catalog's daily publisher; both
 # registries' MIT license texts travel INSIDE the JSON) is DATA on a
 # daily upstream cadence — the runtime engine refreshes it at boot and
-# on a schedule (TOOL_CATALOG_REFRESH), so this baked copy only serves
-# a container that has never reached the publisher. Fetched from an
+# on a schedule (TOOL_CATALOG_REFRESH). Fetched from an
 # IMMUTABLE release asset and gated on TOOL_CATALOG_SHA256 before use:
 # `latest/download` was mutable, and TLS authenticates GitHub, not the
 # artifact, so a swapped release asset (compromised publisher account)
@@ -195,7 +196,7 @@ COPY required-tools.txt bundled-tools.json ./
 # same trailer model as the kiro-cli/golang per-arch sha pins; the
 # grouping + repin rule lives in cplieger/.github's default.json, never
 # in this repo's inherited renovate.json. The publisher's cadence is
-# daily; the pin means the baked fallback is a REVIEWED catalog, while
+# daily; the pin means the baked copy is a REVIEWED catalog, while
 # the runtime refresh keeps a running container current.
 # renovate: datasource=github-releases depName=cplieger/tool-catalog
 ARG TOOL_CATALOG_VERSION=v2026.12.21

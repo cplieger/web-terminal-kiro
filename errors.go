@@ -33,7 +33,7 @@ var catalog = func() *httpwire.Catalog {
 	maps.Copy(app, httpwire.PlainSpecs(httpserver.HostRefusalSpecs("ALLOWED_HOSTS")))
 	app[httpwire.CodeCrossOriginRefused] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Send the request from the web page itself, opened at a host name or IP that ALLOWED_HOSTS lists, localhost included. A script sends the header Sec-Fetch-Site: same-origin.", NoEffect: true, PreLookup: true}
 	app[httpwire.CodeRateLimited] = httpwire.Spec{Status: http.StatusTooManyRequests, Remediation: "Wait for the Retry-After delay, then open the tab again.", NoEffect: true, PreLookup: true}
-	app[httpwire.CodeLoopbackOnly] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address.", NoEffect: true}
+	app[httpwire.CodeLoopbackOnly] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address.", NoEffect: true, PreLookup: true}
 	c, err := httpwire.NewCatalog(toolsSpecs(), httpwire.PlainSpecs(terminal.CodeSpecs()), app)
 	if err != nil {
 		panic(err)
@@ -59,6 +59,6 @@ func toolsSpecs() map[errcode.Code]httpwire.Spec {
 	return out
 }
 
-// errorResponder writes every refusal the app's own layers and the tools API
-// answer, at the catalog's status and with its remediation.
-var errorResponder = catalog.Responder()
+// errorResponder answers through catalog alone: the listener serves no
+// httpwire API, so its refusals carry no Wire-Version.
+var errorResponder = httpwire.ListenerResponder(catalog)
