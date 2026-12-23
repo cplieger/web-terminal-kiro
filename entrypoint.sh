@@ -129,21 +129,12 @@ enable_session_containment() {
 }
 
 # One remount, then drop the capability that allowed it, as early as possible:
-# the server this script execs installs packages from the network (kiro-cli's
-# archive, any `apt:` tool entry), and holding the broadest capability there
-# to buy a single mount call would be a bad trade. The window is per-process
-# (the container init at PID 1 keeps the capability for the container's
-# life), so this protects the processes that execute terminal input -- the
-# server and every PTY session.
-#
-# Must stay BELOW enable_session_containment's definition: bash resolves a
-# function at call time, so a call placed above it fails silently ("command
-# not found", swallowed by `|| true`), and containment is never enabled with
-# no visible error.
-#
-# Safe to run unconditionally: setpriv exits 0 dropping a capability the
-# container never had, and is idempotent if reached twice. The marker is an
-# env var rather than an argv flag so "$@" reaches the server untouched.
+# the server installs packages from the network and runs every PTY session, so
+# it must not hold the broadest capability for one mount call. The marker is an
+# env var so "$@" reaches the server untouched; the pre-flight below decides what
+# a drop that cannot be made means.
+# Must stay below enable_session_containment's definition: bash resolves the
+# function at call time, and `|| true` would swallow "command not found".
 if [ "${CONTAINMENT_CAPS_DROPPED:-}" != "1" ]; then
   enable_session_containment || true
   export CONTAINMENT_CAPS_DROPPED=1
@@ -169,15 +160,10 @@ if [ "${CONTAINMENT_CAPS_DROPPED:-}" != "1" ]; then
   printf 'level=warn msg="CAP_SYS_ADMIN not held and containment unavailable; continuing without it" component=entrypoint\n' >&2
 fi
 
-# Creates ONE level of a persistent directory and proves the created path is a
-# real directory rather than a symlink, before anything is written to or
-# deleted beneath it. `mkdir -p a/b/c` FOLLOWS a symlink at any component, so
-# creating a deep path in one call would silently accept a planted link and
-# every later step would act on the link's TARGET (e.g. the $HOME/.local/bin
-# legacy sweep's `rm -rf`). Checking only the parent cannot constrain a
-# symlink AT the child, which is why callers walk the chain parent-to-child.
-# Mode enforcement is harden_config_dir / secure_tools_dir, applied by callers
-# after this walk.
+# Creates ONE level of a persistent directory and proves it is a real directory,
+# not a symlink, before anything is written or deleted beneath it: `mkdir -p`
+# follows a symlink at any component, so callers walk the chain parent to child
+# and set modes after the walk (harden_config_dir, secure_tools_dir).
 make_config_dir() {
   local dir=$1
   if [ -L "$dir" ]; then
@@ -318,25 +304,13 @@ warn_if_tools_noexec() {
   fi
 }
 
-# --- legacy kiro-cli dispatcher sweep -------------------------------------------
-# Older image versions ran the upstream installer with the real HOME, so a volume
-# created by one can still hold kiro-cli dispatchers in $HOME/.local/bin, which
-# is on PATH -- an UNPINNED BINARY REACHABLE BY BARE NAME, not merely wasted
-# disk. The install manager stages under a private HOME and publishes by
-# rename, so it never writes there; this sweep covers pre-existing volumes and
-# an installer resolving its prefix via getpwuid rather than $HOME. $TOOLS/bin
-# belongs to the tools engine and $TOOLS/kiro-cli-bin to the install manager,
-# so this script must not touch either dir.
-#
-# rm -rf, not rm -f: `rm -f` fails on a directory, which would turn a hygiene
-# step into a boot failure at any caller that checked the status. The return
-# is always 0 regardless: rm's exit status answers "did the unlink succeed",
-# never "is an unpinned kiro-cli still reachable" -- and shadowing is a
-# non-event now for a reason external to this function (every session leads
-# PATH with the active version's own directory), not because this sweep ran.
-#
-# Takes ONE directory, deliberately: the only residue dir in this script's
-# remit is $HOME/.local/bin.
+# --- kiro-cli dispatcher sweep ---------------------------------------------------
+# A volume can hold kiro-cli dispatchers in $HOME/.local/bin, which is on PATH: an
+# unpinned binary reachable by bare name (an installer resolving its prefix via
+# getpwuid ignores HOME). $TOOLS/bin and $TOOLS/kiro-cli-bin belong to the tools
+# engine and the install manager, so this never touches them. rm -rf, because
+# `rm -f` fails on a directory; the return is always 0, because every session
+# leads PATH with the active version's own directory.
 sweep_legacy_dispatchers() {
   local dir=${1:-}
   # Never expand to /kiro-cli* on an unset/empty argument.
@@ -355,23 +329,12 @@ sweep_legacy_dispatchers() {
   return 0
 }
 
-# --- legacy tool-metadata notice ------------------------------------------------
-# toolbelt keeps three metadata files -- tools.json (hand-authored intent),
-# tools-state.json (engine-owned machine state) and tool-catalog.cached.json.
-# They used to sit directly under /config; the server now points the
-# engine's config dir at $TOOLS, beside the artifacts they describe. That
-# relocation is a CLEAN BREAK, not a migration: on a volume created by an
-# earlier image the three files stay at the old path, nothing reads them,
-# and the engine seeds a fresh manifest beside the tree instead.
-#
-# The break is otherwise SILENT: from the engine's view such a volume IS
-# fresh, so previously enabled tools come back as disabled templates and any
-# tool added by name is absent from the manifest entirely -- while its
-# binary still resolves on PATH, since $TOOLS/bin and the opt/npm/python
-# trees were never touched.
-#
-# So: say it, and do nothing else. Moves, deletes and creates nothing --
-# repeats every boot until the operator deletes the old files.
+# --- tool-metadata notice --------------------------------------------------------
+# toolbelt's metadata files (tools.json, tools-state.json,
+# tool-catalog.cached.json) live in $TOOLS. Copies at the /config root are never
+# read, and the engine treats such a volume as fresh: enabled tools come back as
+# disabled templates while their binaries still resolve on PATH. Say so at every
+# boot until the operator deletes them; move, delete or create nothing.
 warn_legacy_tool_metadata() {
   local from=$1 to=$2 name found=""
   for name in tools.json tools-state.json tool-catalog.cached.json; do
@@ -439,11 +402,9 @@ esac
 provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
 
 # Creates every persistent directory parent-to-child, proving each component
-# is a real directory before its child is created. A single `mkdir -p
-# "$HOME/.local/bin" ...` would traverse a symlink planted at any component
-# on an inherited volume -- and $HOME/.local/bin is later swept with `rm -rf
-# "$dir"/kiro-cli*`, so a planted link there used to delete the
-# link target's own files.
+# is a real directory before its child is created: a single `mkdir -p` would
+# follow a symlink planted at any component, and $HOME/.local/bin is later swept
+# with `rm -rf "$dir"/kiro-cli*`.
 printf 'level=info msg="preparing persistent directories" dir="%s" component=entrypoint\n' /config >&2
 make_config_dir /config
 make_config_dir "$TOOLS"
@@ -516,15 +477,10 @@ harden_config_dir "$HOME/.ssh"
 # be created while the tree it lands in is still group/other-writable.
 warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
 
-# One level INSIDE the install root: the version directories and dispatchers.
-# The root's mode says nothing about them (a `.complete` sentinel is a plain
-# file, a --version probe is satisfied by a wrapper), so a rewritable version
-# directory would be activated with the taint unset otherwise. Tighten and
-# ARM the taint. The globs skip dot-prefixed staging trees for free, and a
-# symlinked entry arms the taint rather than being stat'd through -- but
-# pathname expansion happens before the body runs, so the */* glob still
-# expands THROUGH a symlinked level-1 entry. The loop therefore REFUSES to
-# traverse a symlink rather than merely warning about one.
+# The install root's two glob levels: version directories, dispatchers and their
+# contents. The root's mode says nothing about them, so each is tightened and a
+# rewritable one arms the taint; a symlinked entry arms it too, and a child
+# reached through a symlinked parent is skipped (below).
 for version_entry in "$TOOLS/kiro-cli-versions"/* "$TOOLS/kiro-cli-versions"/*/*; do
   # -L before -e: [ -e ] dereferences, so testing it first would skip a
   # dangling symlink -- exactly as anomalous as a live one -- silently.
@@ -640,27 +596,16 @@ if ! rm -rf "$TOOLS"/.write-probe.* "$TOOLS"/kiro-cli-versions/.exec-probe.*; th
   printf 'level=warn msg="failed to remove orphaned boot-time temp artifacts; they keep occupying the /config volume" dir="%s" component=entrypoint\n' "$TOOLS" >&2
 fi
 
-# Points out tool metadata still sitting at its pre-$TOOLS location, which
-# nothing reads any more. Placed here, after the walk proved $TOOLS is a real
-# private directory.
+# Reports tool metadata left at the /config root, which nothing reads; placed
+# after the walk proved $TOOLS is a real private directory.
 warn_legacy_tool_metadata /config "$TOOLS"
 
-# Hygiene for binaries an EARLIER image version staged into $HOME/.local/bin
-# (that install ran with the real HOME; the manager stages under a private
-# HOME beneath $TOOLS). Warn, don't exit: every session leads PATH with the active
-# version's directory, so nothing here can shadow the pinned CLI.
 sweep_legacy_dispatchers "$HOME/.local/bin"
 
-# Repairs an interrupted dpkg transaction, unconditionally: an interrupted
-# install leaves dpkg wedged for the container's life, and this must run
-# BEFORE the listener binds since the tools engine cannot repair a system
-# database it does not own.
-#
-# The AUDIT OUTPUT is the primary evidence, not the exit status: `dpkg
-# --audit` returns 0 while REPORTING unpacked-but-unconfigured packages
-# (measured: 464 bytes on stdout, rc=0), so gating on rc alone would never
-# fire on the ordinary interrupted state. A healthy tree prints nothing, so
-# non-empty output cannot false-positive.
+# Repair an interrupted dpkg transaction before the listener binds (the tools
+# engine cannot repair a database it does not own). The audit OUTPUT gates too:
+# `dpkg --audit` exits 0 while reporting unconfigured packages, and a healthy
+# tree prints nothing.
 dpkg_audit_rc=0
 dpkg_audit_out=$(timeout --signal=TERM --kill-after=30s 300s dpkg --audit 2>/dev/null) || dpkg_audit_rc=$?
 dpkg_audit_summary=$(printf '%s' "${dpkg_audit_out:0:400}" | tr '\n' ' ')

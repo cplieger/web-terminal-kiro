@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# The tightening loop over the two link dirs that lead PATH, $TOOLS/kiro-cli-bin
-# and $TOOLS/bin: no entry is exempt by name. A toolbelt link at kiro-cli, or a
-# link a 2.x install left at kiro-cli-chat or kiro-cli-term, is checked and
-# tightened like any other entry. The manager's own link needs no exemption: its
-# target sits under kiro-cli-versions/, which an earlier loop tightens.
-#
-# Lint directives for this whole file:
-#   SC2015 - `[ cond ] && ok "..." || no "..."` cannot mis-fire, because lib.sh's
-#     ok/no return 0 unconditionally by design.
-#   SC2034 - TOOLS is an INPUT to the extracted loop, which is sourced at runtime.
+# The tightening loop over the two link dirs that lead PATH ($TOOLS/kiro-cli-bin,
+# $TOOLS/bin): no entry is exempt by name. The manager's own link needs no
+# exemption: its target sits under kiro-cli-versions/, which an earlier loop
+# tightens.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
+#   SC2034: TOOLS is an input to the extracted loop.
 # shellcheck disable=SC2015,SC2034
 set -u
 

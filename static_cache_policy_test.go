@@ -7,19 +7,9 @@ import (
 	"testing/fstest"
 )
 
-// TestStaticCachePolicyServedOnResponses pins the WIRING of the app-owned
-// cache policy into httpserver.StaticHandler. TestKiroCacheControl covers the
-// policy FUNCTION in isolation, so dropping
-// httpserver.WithStaticCacheControl(kiroCacheControl) from buildStaticSurface
-// leaves the helper's default header on every asset and the whole suite stays
-// green (verified by deleting the option: fonts then answer "no-cache" and
-// only this test fails). The two branches are what the header must prove:
-// the ~9.4 MB Monaspace fonts are cached for 30 days without `immutable`
-// (otherwise every visit re-downloads them, and with `immutable` a font whose
-// bytes change under the same filename could not be busted by a reload) and
-// everything else is no-cache +
-// must-revalidate (otherwise a deploy serves a stale bundle against a
-// changed server wire protocol).
+// TestStaticCachePolicyServedOnResponses pins the wiring of kiroCacheControl into
+// httpserver.StaticHandler on served responses; TestKiroCacheControl owns the
+// policy itself.
 func TestStaticCachePolicyServedOnResponses(t *testing.T) {
 	deps := newTestDeps(true)
 	// The font entry is what this test adds to the shared default tree, under the

@@ -1,30 +1,10 @@
-// The half of this app's suite that cannot run in the browser project.
-//
-// Placement is in the `.node` suffix and the reason is in what each test reads.
-// Every other test in this package drives real DOM and runs in headless
-// Chromium (see app.test.ts); these four read the SHIPPED tree from disk in ways
-// no Vite import can express:
-//
-//   - the vendored-graph importmap test walks two DEPENDENCY src trees inside
-//     node_modules recursively and TS-parses every file it finds. `?raw` names
-//     one file; `import.meta.glob` will not reliably reach into a linked or
-//     published dependency's sources, and this test explicitly guards its own
-//     walk (an empty walk would pass forever), so a silently-empty glob is the
-//     exact failure mode it exists to prevent.
-//   - the icon-inventory test derives its file list AT RUNTIME from the served
-//     markup and the manifest, then reads PNG header BYTES. A static import
-//     cannot express a runtime-derived list, and the pinned Vite has no
-//     `?arraybuffer`.
-//   - the favicon-variant test asserts a SERVED DIRECTORY LISTING. A build-time
-//     glob over the source tree answers a different question.
-//   - the app.ts importmap test rides with the vendored-graph one because they
-//     share `browserResolvedSpecifiers`, whose whole point is that no second,
-//     weaker copy of it exists. Splitting them would put that extractor in two
-//     files and pull the TypeScript compiler into the browser bundle for one
-//     assertion.
-//
-// Both describe names match app.test.ts's on purpose: these tests were split out
-// of that file and belong to the same two suites.
+// The half of this app's suite that cannot run in the browser project: these
+// tests read the shipped tree in ways no Vite import can express. The importmap
+// test walks two dependency src trees and TS-parses every file (and guards its
+// own walk, so an empty glob cannot pass it), the icon test reads PNG bytes from
+// a list derived at run time, and the favicon test reads a served directory
+// listing. The app.ts importmap test shares browserResolvedSpecifiers with them.
+// The describe names match app.test.ts's: both files form the same two suites.
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
@@ -43,18 +23,11 @@ function readStaticAsset(name: string): string {
   return readFileSync(resolve(fixtureRoot(), `../static/${name}`), "utf8");
 }
 
-// Every module specifier the BROWSER resolves at load time, read from the
-// TypeScript AST rather than matched by regex. app.ts ships as a plain tsc emit,
-// so every static import survives verbatim -- including forms a clause-shaped
-// pattern silently drops, such as the legal quoted import name
-// `import { "x" as x } from "@scope/pkg"`, whose specifier a regex that stops at
-// the first quote never sees. An extractor that returns nothing for a real import
-// leaves its caller asserting over an empty list and passing forever, so the
-// parser that emits the code is the only extractor that cannot fall behind it.
-// `import type` is excluded because tsc erases it, so it never reaches module
-// resolution; side-effect imports, dynamic `import()` string literals and
-// `export ... from "<specifier>"` re-exports are included because the browser
-// resolves all three.
+// The module specifiers app.ts hands the browser: static and side-effect imports,
+// `export ... from` re-exports and literal `import()` specifiers, read from the
+// TypeScript AST (a regex misses forms like `import { "x" as x } from
+// "@scope/pkg"`, and an empty result passes forever). `import type` is skipped:
+// tsc erases it.
 function browserResolvedSpecifiers(source: string): string[] {
   const parsed = ts.createSourceFile("app.ts", source, ts.ScriptTarget.ESNext, true);
   const specifiers: string[] = [];
@@ -259,19 +232,11 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
 });
 
 describe("the attention icon variants app.ts opts into are actually served", () => {
-  // app.ts passes attentionIcons: true, which is a PROMISE to the UI library that
-  // three variants of every icon link exist. The library cannot check it: the
-  // files live in this repo, the dot's colour comes from this app's theme, and the
-  // library derives the URLs by a naming convention rather than reading a map. So
-  // the consequence of breaking the promise is a BLANK tab icon, and this test is
-  // the only thing standing between a renamed icon and that. Its sibling in
-  // app.test.ts pins the COLOUR of the dot each variant paints; this half pins
-  // that the files are served at all, which is a directory listing and therefore
-  // lives here.
-  //
-  // The variant names are derived here the same way the library derives them
-  // (insert -<variant> after the `favicon` token, keep the extension), rather than
-  // listed literally, so a test that passes cannot be reading a stale list.
+  // app.ts passes attentionIcons: true, a promise to the UI library that three
+  // variants of every icon link exist; the library cannot check it, and a broken
+  // promise is a blank tab icon. This half pins that the files are served (the
+  // dot's colour is pinned in app.test.ts). Variant names are derived the way the
+  // library derives them, so the list cannot go stale.
   const VARIANTS = ["input", "done", "alert"] as const;
 
   function variantOf(href: string, variant: string): string {

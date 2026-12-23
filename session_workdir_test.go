@@ -6,19 +6,11 @@ import (
 	"testing"
 )
 
-// TestSessionWorkDirWiredIntoSessionFactory pins terminal.WithWorkDir in
-// registerRoutes' session factory: every kiro-cli chat must start in
-// WORK_DIR (/workspace in the container), never in the server process's
-// own working directory. Nothing asserted this option -- every other session
-// test leaves workDir "" and checks only status, logs, or titles -- so
-// deleting it keeps the whole suite green while each tab opens on the wrong
-// tree and kiro-cli sees the container root instead of the user's repo
-// checkouts.
-//
-// The child records its PHYSICAL cwd (pwd -P; /tmp itself may be a symlink)
-// and then stays alive under cat so the session is not torn down mid-write.
-// The assertion polls for the marker under a deadline rather than sleeping a
-// guessed interval.
+// TestSessionWorkDirWiredIntoSessionFactory pins terminal.WithWorkDir in the
+// session factory: every chat starts in WORK_DIR, never in the server's own
+// working directory; no other test sets a workDir. The child records its
+// physical cwd (pwd -P) and stays alive under cat; the assertion polls under a
+// deadline.
 func TestSessionWorkDirWiredIntoSessionFactory(t *testing.T) {
 	workDir, resolveErr := filepath.EvalSymlinks(t.TempDir())
 	if resolveErr != nil {

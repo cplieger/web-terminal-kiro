@@ -12,25 +12,11 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// This file pins what this app decides about retained-history depth, which after
-// 2026-08 is deliberately NOTHING: the session factory omits
-// terminal.WithScrollbackCapacity so the engine's own default applies, and an
-// operator overrides it per deployment through the env var the ENGINE names.
-//
-// It used to pin a literal wired into registerRoutes (5000, then 20000). That was
-// the wrong thing to guard: the depth is a sizing decision shared by this app,
-// web-terminal-server and marotte, so a number here made it three numbers that
-// drift, and the test only asserted that someone had typed the same digits twice.
-// What is worth guarding is the PLUMBING — that the app adds no opinion of its
-// own, that the shared variable actually reaches the ring, and that the one
-// adjustment made to an operator's number is the engine's rather than a local
-// copy of the threshold.
-//
-// THE SHAPE OF THESE ASSERTIONS IS LOAD-BEARING. An early version of the literal
-// test was VACUOUS: it emitted 2500 lines and asserted oldest == 0, so ANY
-// capacity above ~2500 passed. So each case emits PAST the capacity it expects,
-// making eviction observable, and asserts committed-oldest EXACTLY. Red-check any
-// change by editing the factory and confirming the failure.
+// This app sets no retained-history depth: the session factory omits
+// terminal.WithScrollbackCapacity, so the engine default applies and the operator
+// overrides it through the env var the engine names. Each case emits past the
+// capacity it expects and asserts committed-oldest exactly, so eviction is
+// observable.
 
 // retainedLines drives the production session factory with the given deps,
 // emits `emitted` lines, and returns the retention the ring settled on
@@ -103,26 +89,12 @@ func TestSessionScrollbackHonoursTheSharedEnvVar(t *testing.T) {
 	}
 }
 
-// TestResolveScrollback pins the operator-facing read of the shared
-// retained-history knob: the depth it returns AND what it puts in the log. The
-// log half is what nothing else covers, and it is a house rule rather than a
-// preference — TRUSTED_PROXIES (count only), KIRO_CLI_CHAT_ARGS (flag count),
-// LOG_LEVEL and TOOL_CATALOG_REFRESH are all read by-name-only because a
-// compose expansion mistake can put a credential on any key (CWE-532), and the
-// last carries a test saying so. Four properties:
-//
-//   - absent and blank fall through to the engine default, and do so SILENTLY: a
-//     warning on the path every deployment that never set the knob takes is a
-//     line on every boot forever;
-//   - a malformed value falls through with exactly ONE Warn, which names the key
-//     and carries no copy of the raw value in its message or in any attribute;
-//   - a value the ENGINE clamps gets the engine's own warning, which names the
-//     key and never the number: a numeric credential parses as an integer too;
-//   - the returned depth is the engine's verdict, never a local copy of the
-//     threshold.
-//
-// Serial: capture.Default mutates the process-global default logger, and
-// t.Setenv forbids t.Parallel anyway.
+// TestResolveScrollback pins the depth resolveScrollback returns and its log:
+// absent or blank falls through to the engine default silently, a malformed
+// value logs one Warn naming the key and never the value (a compose expansion
+// mistake can put a credential on any key, CWE-532), an engine-clamped value
+// gets the engine's warning, and the depth is the engine's verdict. Serial:
+// capture.Default swaps the process-global default logger.
 func TestResolveScrollback(t *testing.T) {
 	const token = "s3cr3t-token-abc123"
 	tests := []struct {

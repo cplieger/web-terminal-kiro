@@ -28,17 +28,11 @@ dockerfileArg() {
 
 # fetch_pinned <dep> <version-arg> <cache-name> <dest-dir>
 #
-# Downloads and verifies every asset the Dockerfile pins for one `# repin:`
-# dep, from the markers themselves rather than from a second copy of the list:
-# the URL template, the destination name and the sha ARG all come off the same
-# two lines Renovate's postUpgradeTask rewrites, so this cannot drift from what
-# the image fetches. A marker's `dest=` token names the destination file (it is
-# how two projects both shipping a file called LICENSE are disambiguated);
-# absent, the URL's own basename is used.
-#
-# Keying on the markers is what makes the asset list unable to drift from the
-# pins: an asset with no marker has no sha256 ARG at all, so it could never be
-# verified, and the image build refuses it on the case statement's `*)` arm.
+# Downloads and verifies every asset the Dockerfile pins for one `# repin:` dep.
+# Each marker carries the URL template and an optional `dest=` name (two projects
+# both ship LICENSE; absent, the URL's basename is used), and the ARG after it
+# holds the sha256 that scripts/repin-sha.sh rewrites. Reading both from the
+# Dockerfile keeps this list from drifting from the image build.
 fetch_pinned() {
   local dep=$1 version_arg=$2 cache_name=$3 dest_dir=$4
   local version
@@ -103,16 +97,10 @@ fetch_pinned() {
   key=$(printf '%s\n%s' "$version" "$combined" | sha256sum | cut -c1-16)
   cache="${HOME}/.cache/${cache_name}/${version}-${key}"
 
-  # Re-verify the whole cache before reusing it. `.complete` records that a
-  # download verified ONCE, which is a different claim from "these bytes are
-  # still the pinned ones": a cache entry can change after the marker is written
-  # (interrupted external tooling, disk corruption, another process under the
-  # same uid), and non-empty is no evidence at all — the WRONG font is non-empty.
-  # A mismatch discards the whole keyed directory rather than repairing one
-  # entry, because whatever changed one is not known to have stopped at one. The
-  # image build verifies every byte it fetches, so a dev build trusting a warm
-  # cache would be the single path that embeds an unverified font in the
-  # //go:embed static tree.
+  # Re-verify the whole cache before reuse: `.complete` says the download
+  # verified once, not that the bytes are still the pinned ones. A mismatch
+  # discards the whole keyed directory, since whatever changed one entry may
+  # have changed others.
   local need=0 i
   [ -f "$cache/.complete" ] || need=1
   if [ "$need" = 0 ]; then
@@ -260,15 +248,10 @@ for f in "${cplieger_ui_src[@]}"; do
   cp "$CPLIEGER_UI_DIR/src/$f" "$CPLIEGER_UI_PKG/src/$f"
 done
 
-# Wire-floor gate, mirroring the Dockerfile step after its vendor fetch: the Go
-# half comes from go.work (the LOCAL engine) and the client half from the overlay
-# above, so a dev build of an unpublished engine is exactly where the two floors
-# can disagree. Without this the pairing fails at first connect (close 4002) with
-# /healthz green and no build-time diagnostic. Built and then invoked, never
-# `go run`, which collapses the gate's exit 2 ("the gate cannot read the client's
-# declaration, do NOT bump a pin") into a plain 1. The client half is read from
-# the engine's own manifest by the gate itself (encoding/json), so this script
-# parses nothing.
+# Wire-floor gate, as in the Dockerfile after its vendor fetch: a dev build of an
+# unpublished engine is where the Go and client floors can disagree (close 4002
+# at first connect while /healthz is green). Built and then invoked, not `go
+# run`, which turns the gate's exit 2 ("do NOT bump a pin") into a plain 1.
 wirecheck_bin="$(mktemp)"
 # The gate's whole purpose is to EXIT non-zero (1 on a floor violation, 2 on a broken
 # extraction), and under set -euo pipefail either exit -- like a failing go build --
@@ -318,16 +301,9 @@ cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-u
 sh scripts/assert-emit.sh
 
 printf '[5/7] fonts (Monaspace Neon NF + the Web Terminal Glyphs overlay, cached) + CSS bundle (from UI package)\n'
-# Same sources, filenames and digests as the Dockerfile, derived from its own
-# `# repin:` markers (fetch_pinned above), so neither the asset list nor the URL
-# nor a pin can drift from the image build.
-#
-# Recreate the generated destination first, so an asset dropped from the marker
-# list does not survive in the dev tree: the image build starts from a clean
-# builder and fetches only the current members, but a dev build reuses the
-# working tree and `cp` cannot delete what the list no longer names — the stale
-# file would keep landing in the //go:embed static tree. The per-dep caches
-# stay persistent.
+# Same sources, names and digests as the Dockerfile (fetch_pinned reads its
+# markers). Recreate the destination first: the dev tree is reused, so an asset
+# dropped from the markers would otherwise stay in the //go:embed static tree.
 rm -rf static/vendor/fonts
 fetch_pinned githubnext/monaspace MONASPACE_VERSION \
   web-terminal-kiro-fonts static/vendor/fonts

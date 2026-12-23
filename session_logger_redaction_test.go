@@ -9,25 +9,13 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// TestSessionLoggerRedactsCommand pins the credential boundary around the
-// per-session logger wired in registerRoutes' factory: web-terminal-engine
-// logs the session's argv as the "command" attr when the child process
-// starts (Handler.ensureStarted), and deps.cmd carries the operator's
-// KIRO_CLI_CHAT_ARGS values — a value-bearing flag there could hold a
-// credential from a compose interpolation mistake (CWE-532). The factory
-// therefore passes terminal.WithCommandLogValue("[redacted]"); this test runs
-// a real session with a secret-looking chat arg and proves neither the secret
-// nor the argv reaches the captured log stream, while the "command" key
-// survives as the redaction placeholder. It is the end-to-end leak gate for
-// the engine coupling: an engine bump that renames the attr, moves the
-// emission site, or drops the option's effect fails here on the Renovate PR.
-//
-// Synchronization: Create starts the child eagerly (StartEager →
-// ensureStarted), which emits the process-start record synchronously, so the
-// capture already holds it when Create returns — no polling needed.
-// Serial: capture.Default mutates the process-global default logger, and the
-// factory binds its session logger from slog.Default() at Create time (no
-// t.Parallel).
+// TestSessionLoggerRedactsCommand pins the credential boundary of the session
+// logger: the engine logs the child's argv as "command", and KIRO_CLI_CHAT_ARGS
+// can carry a credential (CWE-532), so the factory passes
+// terminal.WithCommandLogValue("[redacted]"). A real session with a secret chat
+// arg proves neither the secret nor the argv reaches the log; an engine bump
+// that renames the attr or drops the option fails here. Create emits the record
+// synchronously, so no poll. Serial: capture.Default swaps the default logger.
 func TestSessionLoggerRedactsCommand(t *testing.T) {
 	const secret = "chat-arg-hunter2-sekret"
 	records := capture.Default(t)

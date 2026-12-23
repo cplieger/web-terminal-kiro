@@ -9,19 +9,10 @@ import (
 	"github.com/cplieger/toolbelt/v3"
 )
 
-// FuzzSessionCommandNeverSplices generalizes the ONE property that makes the
-// per-session PTY argv safe: neither the cli path nor an operator-supplied
-// KIRO_CLI_CHAT_ARGS flag is ever interpolated into the guard script. Both ride
-// the positional params (`$0` and `"$@"`), so a value carrying spaces, quotes,
-// newlines, NULs or command substitution reaches `kiro-cli chat` verbatim and can
-// never become shell syntax.
-//
-// The existing tests pin that with three fixed flags and one hand-picked
-// `$(touch ...)` payload; this asserts it for arbitrary bytes at ~60k exec/s, so
-// the weekly coverage-guided run explores the metacharacter space the hand-picked
-// cases cannot. Three invariants: the script is byte-identical for every input
-// (no splicing), each argument survives as its own element (no joining or
-// re-quoting), and the element count is exact (nothing dropped or added).
+// FuzzSessionCommandNeverSplices pins that neither the cli path nor a
+// KIRO_CLI_CHAT_ARGS flag is ever spliced into the guard script: both ride `$0`
+// and `"$@"`. For arbitrary bytes, the script is byte-identical, each argument
+// survives as its own element, and the element count is exact.
 func FuzzSessionCommandNeverSplices(f *testing.F) {
 	f.Add("/config/tools/kiro-cli-versions/2.14.2/kiro-cli", "--tui")
 	f.Add("/opt/kiro cli/kiro-cli", "$(touch /tmp/pwned)")

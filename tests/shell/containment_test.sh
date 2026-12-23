@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
-# enable_session_containment() and the capability-drop re-exec that follows it.
-#
-# Neither branch is reachable in a healthy image smoke: the remount succeeds only
-# with CAP_SYS_ADMIN and fails only without it, so the image test sees exactly one
-# of the two. The re-exec block matters most, because its failure mode is a
-# container that cannot boot, on every start, in an image whose public compose
-# example adds NO capability -- so its contract is "never fatal, whatever the
-# environment", asserted here against the real text of entrypoint.sh.
-#
-# Lint directives, each against a stated guarantee:
-#   SC2015 - `[ cond ] && ok || no` cannot mis-fire: lib.sh's ok/no return 0
-#     unconditionally by design.
-#   SC2016 - the entrypoint-text assertions must stay single-quoted (literal
-#     text, "$0"/"$@" unexpanded).
-#   SC2329 - the `mount` stubs below are invoked INDIRECTLY by the extracted
-#     function, which shellcheck cannot see.
+# enable_session_containment() and the capability-drop re-exec after it. An image
+# smoke reaches only one branch (the remount needs CAP_SYS_ADMIN), and a failing
+# re-exec means a container that never boots, so this pins against the real
+# entrypoint text that the drop is never fatal unless CAP_SYS_ADMIN is held and
+# cannot be dropped.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
+#   SC2016: the entrypoint-text patterns are literal ("$0"/"$@" unexpanded).
+#   SC2329: the mount stubs run inside the extracted function.
 # shellcheck disable=SC2015,SC2016,SC2329
 set -u
 
@@ -150,7 +144,7 @@ server_line=$(grep -nE '^[^#]*exec .*/(web-terminal-kiro|app)' "$ENTRYPOINT" | t
 # --- 4b. the function is DEFINED before it is CALLED ---------------------------
 # bash resolves a function at call time, so a call above the definition reports
 # "command not found", the `|| true` swallows it, and containment silently never
-# enables -- no error, no symptom. This exact mistake was made and caught here.
+# enables -- no error, no symptom.
 def_line=$(grep -n '^enable_session_containment() {' "$ENTRYPOINT" | head -1 | cut -d: -f1)
 call_line=$(grep -n 'enable_session_containment || true' "$ENTRYPOINT" | head -1 | cut -d: -f1)
 [ -n "$def_line" ] && [ -n "$call_line" ] && [ "$def_line" -lt "$call_line" ] \
