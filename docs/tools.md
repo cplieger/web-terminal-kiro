@@ -89,14 +89,14 @@ Removing an `apt:` entry logs a message and uninstalls nothing. Packages are sha
 
 Version checks and installs from GitHub releases go through GitHub's API. Without a token, GitHub allows 60 of those requests an hour for each IP address, so a long tool list can reach the limit. Set `GH_TOKEN`, described in [Configuration](configuration.md#gh_token), to raise it. Installs from GitLab releases go through GitLab's API, which has a limit of its own. The server sends GitLab no token.
 
-When a limit stops a request, the install or update that needed it fails. Requests the server then holds back, without sending them, fail the same way. The next start retries them, and so does an install from the commands below. The log warns at most once a minute for each forge and token, with the fix. Each failed job, and each `503`, carries its own time to retry.
+When a limit stops a request, the install or update that needed it fails. Requests the server holds back without sending them fail the same way, whether a limit was reached or a request it already sent is still unanswered. The next start retries them, and so does an install from the commands below. When a job fails this way, the log warns at most once a minute for each forge and token, with the fix. An add answered `503` before any job starts logs no warning. A failed job or a `503` carries `reset_at`, a suggested time to try again, when one is known.
 
 Inside the container, `GET localhost:9848/api/tools/jobs` shows the failed job with `error_code` set to `forge_rate_limited` and a `rate_limit` object. An add that needs the latest version answers `503` with the same code and object. The object has these fields:
 
 - `family`: `github` or `gitlab`.
 - `authenticated`: whether the client that read has a token.
 - `secondary`: present and `true` for GitHub's limit on bursts of requests, rather than its hourly one.
-- `reset_at`: when to try again, in Unix milliseconds, when it is known.
+- `reset_at`: a suggested time to try again, in Unix milliseconds, when one is known.
 
 ## When tabs open
 
@@ -117,7 +117,7 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 
 ## When tools.json is invalid
 
-The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. When the file is invalid at start, the engine does not start: until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
 
 The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
 

@@ -169,35 +169,13 @@ RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
 # font fetch, or npm vendor fetch layers. The full tree lands after.
 COPY required-tools.txt bundled-tools.json ./
 
-# Bake the published tool catalog into the image. At start the engine
-# picks between this copy and its cached download (docs/tools.md, The
-# catalog).
-# The catalog (install knowledge for ~700 tools joined from the mise +
-# aqua registries by cplieger/tool-catalog's daily publisher; both
-# registries' MIT license texts travel INSIDE the JSON) is DATA on a
-# daily upstream cadence — the runtime engine refreshes it at boot and
-# on a schedule (TOOL_CATALOG_REFRESH). Fetched from an
-# IMMUTABLE release asset and gated on TOOL_CATALOG_SHA256 before use:
-# `latest/download` was mutable, and TLS authenticates GitHub, not the
-# artifact, so a swapped release asset (compromised publisher account)
-# could replace the catalog between otherwise identical builds. That
-# matters because catalog entries carry install recipes (including the
-# `manual` shell-command source) executed by the root-running tool
-# engine. `toolcatalog verify` below is a SEMANTIC coverage gate, not an
-# authenticity one: it asserts every required-tools.txt name resolves to
-# usable install knowledge for linux amd64+arm64 — a published catalog
-# that drops a seed or migration tool FAILS THE BUILD here, and the
-# runtime refresh re-runs the same check before every swap. The two
-# checks cover different threats; both run, authenticity first.
-# TOOL_CATALOG_VERSION + TOOL_CATALOG_SHA256 move together in one
-# Renovate PR: Renovate bumps the version and the repin postUpgradeTask
-# recomputes the digest from the marker below in the same commit. The
-# `# tool-catalog <version>` trailer is that digest's version anchor, the
-# same trailer model as the kiro-cli/golang per-arch sha pins; the
-# grouping + repin rule lives in cplieger/.github's default.json, never
-# in this repo's inherited renovate.json. The publisher's cadence is
-# daily; the pin means the baked copy is a REVIEWED catalog, while
-# the runtime refresh keeps a running container current.
+# Bake the published tool catalog, which carries the mise and aqua registries'
+# license texts: the root-running tools engine installs from the addresses and
+# checksums it names, and docs/tools.md "The catalog" says when this copy is
+# used. The build checks TOOL_CATALOG_SHA256 first, since TLS authenticates
+# GitHub, not the asset; `toolcatalog verify` then checks that every
+# required-tools.txt name resolves for linux amd64 and arm64. Renovate moves
+# TOOL_CATALOG_VERSION and the digest in one PR (the `# repin:` marker below).
 # renovate: datasource=github-releases depName=cplieger/tool-catalog
 ARG TOOL_CATALOG_VERSION=v2026.12.21
 # repin: dep=cplieger/tool-catalog url=https://github.com/cplieger/tool-catalog/releases/download/{version}/tool-catalog.json
@@ -543,14 +521,10 @@ RUN echo "OS package refresh: ${PKG_REFRESH}" \
     && test ! -e /usr/bin/bwrap \
     && /opt/web-terminal-kiro/libexec/bwrap --version
 
-# Language servers and developer tools (gh, linters, runtimes) are NOT
-# baked into the image: the server's toolbelt engine installs them from
-# the /config/tools/tools.json manifest (schema v2) against the image-baked
-# catalog. First boot seeds disabled templates (gopls,
-# typescript-language-server, pyright, rust-analyzer). Enable one by
-# flipping "disabled": false and restarting, or through the loopback tools API.
-# This keeps the image
-# ~32 MB slimmer and free of the daily LSP-bump rebuild churn.
+# Language servers and developer tools are not baked into the image: the
+# tools engine installs them at runtime from /config/tools/tools.json, as
+# docs/tools.md says, which keeps the image about 32 MB smaller and free of
+# a rebuild for every language-server release.
 
 # HOME is under /config so Kiro authentication, settings and SSH state survive
 # container recreation. It does NOT hold the kiro-cli install: server-managed

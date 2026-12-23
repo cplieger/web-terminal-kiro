@@ -50,34 +50,23 @@ func entrypointSecuredToolsDirs(t *testing.T) []string {
 	return rels
 }
 
+// refusedRoots returns the names err's findings give, as given and sorted, so a
+// repeated or respelled name shows. toolbelt names the shared root, which
+// ConfigDir and ToolsDir both name, once, as ToolsDir, and a directory beneath
+// it by its path relative to ToolsDir (docs/migrating.md, "Errors name no
+// absolute path" and "Each root is judged by its cleaned path").
 func refusedRoots(t *testing.T, err error) []string {
 	t.Helper()
 	unfit, ok := errors.AsType[*toolbelt.RootIntegrityError](err)
 	if !ok {
 		t.Fatalf("toolbelt.New error = %v, want a *toolbelt.RootIntegrityError", err)
 	}
-	// toolbelt names a directory beneath ToolsDir by its path relative to it,
-	// and the shared root, which ConfigDir and ToolsDir both name, once, as
-	// ToolsDir (docs/migrating.md, "Errors name no absolute path" and "Each root
-	// is judged by its cleaned path").
-	var rels []string
+	names := make([]string, 0, len(unfit.Findings))
 	for _, f := range unfit.Findings {
-		if f.Path == "ConfigDir" {
-			t.Errorf("a finding names ConfigDir; the root ConfigDir shares with ToolsDir is named ToolsDir")
-		}
-		rel := filepath.Clean(f.Path)
-		if f.Path == "ToolsDir" {
-			rel = "."
-		}
-		if f.Path == "ToolsDir" && slices.Contains(rels, rel) {
-			t.Errorf("the shared root is named by more than one ToolsDir finding")
-		}
-		if !slices.Contains(rels, rel) {
-			rels = append(rels, rel)
-		}
+		names = append(names, f.Path)
 	}
-	slices.Sort(rels)
-	return rels
+	slices.Sort(names)
+	return names
 }
 
 // TestEntrypointSecuresEveryRootTheEngineJudges holds entrypoint.sh to the
@@ -104,19 +93,8 @@ func TestEntrypointSecuresEveryRootTheEngineJudges(t *testing.T) {
 	// half cannot pass over one it never looks at. A directory a newer toolbelt
 	// adds is not planted, so a bump re-reads that docs section.
 	_, err := toolbelt.New(cfg)
-	if unfit, ok := errors.AsType[*toolbelt.RootIntegrityError](err); ok {
-		n := 0
-		for _, f := range unfit.Findings {
-			if f.Path == "ToolsDir" {
-				n++
-			}
-		}
-		if n != 1 {
-			t.Errorf("%d findings name ToolsDir, want 1 for the shared root ConfigDir and ToolsDir both name", n)
-		}
-	}
 	want := slices.Clone(engineJudgedRoots)
-	want[0] = "."
+	want[0] = "ToolsDir"
 	slices.Sort(want)
 	if got := refusedRoots(t, err); !slices.Equal(got, want) {
 		t.Fatalf("over a fully group-writable tree the engine refused %q, want every planted %q; update engineJudgedRoots and entrypoint.sh together", got, want)

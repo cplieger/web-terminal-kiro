@@ -895,8 +895,8 @@ type baseTools struct {
 	toolsDir    string
 	catalogPath string
 	catalogURL  string
-	// githubToken is sent with the engine's api.github.com requests; the zero value sends
-	// them anonymously. githubTokenEnv names the variable it came from.
+	// githubToken is sent with the engine's GitHub API reads, never a catalog download;
+	// the zero value sends them anonymously. githubTokenEnv names the variable it came from.
 	githubToken    masked.Secret
 	githubTokenEnv string
 	// trustedUIDs are TRUSTED_INSTALL_UIDS, the users whose write access to the
@@ -969,14 +969,14 @@ func toolsHealth(state string, missing int, counted bool) string {
 	return state
 }
 
-// toolsStatus is the app-owned reducer behind /healthz's INFORMATIONAL tools field,
-// fed by the boot reconcile's verdict once and by the engine's OnJobChanged callback
-// thereafter — so a repair through the loopback API heals the field without a restart.
+// toolsStatus is the reducer behind /healthz's informational tools field: the boot
+// verdict once, then OnJobChanged, so a repair through the loopback API heals it live.
 //
 // `syncing` is the initial state and the only one never re-entered, which is what makes
 // it safe for the session-create gate to be derived from this same cell. `booted`
-// orders the two phases, because the boot reconcile's own terminal callback can fire up
-// to one Wait poll BEFORE recordBoot and would otherwise lift the gate early.
+// orders the two phases: toolbelt does not order the boot reconcile's own terminal
+// callback against Wait's return, so it can run before recordBoot and would otherwise
+// lift the gate early.
 type toolsStatus struct {
 	// state is the current value, and — through the syncing state — the
 	// session-create gate's only predicate. atomic rather than a mutex because

@@ -158,7 +158,7 @@ func TestStartTools_namesTheTokenVariableNeverTheToken(t *testing.T) {
 	}
 	t.Cleanup(rt.close)
 
-	if got, ok := records.AttrValue("tools: GitHub API requests carry a token", "env"); !ok || got != "GH_TOKEN" {
+	if got, ok := records.AttrValue("tools: GitHub release and tag reads carry a token", "env"); !ok || got != "GH_TOKEN" {
 		t.Errorf("token record env = %q (present=%v), want %q; log = %q", got, ok, "GH_TOKEN", records.Messages())
 	}
 	for _, r := range records.Records() {
@@ -182,7 +182,7 @@ func TestStartTools_saysWhenGitHubRequestsCarryNoToken(t *testing.T) {
 	}
 	t.Cleanup(rt.close)
 
-	const msg = "tools: GitHub API requests carry no token"
+	const msg = "tools: GitHub release and tag reads carry no token"
 	if got := records.CountLevel(slog.LevelInfo, msg); got != 1 {
 		t.Fatalf("log = %q, want exactly one %q Info (got %d)", records.Messages(), msg, got)
 	}
@@ -198,10 +198,10 @@ func rateLimitedJob(rl toolbelt.ForgeRateLimit) *toolbelt.Job {
 }
 
 const (
-	gitHubLimitMsg   = "tools: GitHub's rate limit"
-	anonymousMsg     = "tools: GitHub's rate limit for requests without a token was reached"
-	tokenLimitMsg    = "tools: GitHub's rate limit for the configured token was reached"
-	gitLabLimitMsg   = "tools: GitLab's rate limit was reached"
+	gitHubLimitMsg   = "tools: a job failed because a GitHub read "
+	anonymousMsg     = "tools: a job failed because a GitHub read without a token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts"
+	tokenLimitMsg    = "tools: a job failed because a GitHub read with the configured token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts"
+	gitLabLimitMsg   = "tools: a job failed because a GitLab read was refused or held back by rate limiting; jobs that need GitLab reads can fail the same way while it lasts"
 	gitHubFamily     = "github"
 	gitLabFamily     = "gitlab"
 	limitResetMillis = 1791192600000
@@ -337,8 +337,8 @@ func TestForgeLimitReporter_reportSaysWhenNoResetTimeWasNamed(t *testing.T) {
 			if got, ok := records.AttrValue(tc.msg, "reset_at"); ok {
 				t.Errorf("reset_at = %q for a limit with no reset time, want it absent; log = %q", got, records.Messages())
 			}
-			if !records.AttrContains(tc.msg, "hint", "named no time") {
-				t.Errorf("hint does not say the forge named no time; log = %q", records.Messages())
+			if !records.AttrContains(tc.msg, "hint", "no time to retry is known") {
+				t.Errorf("hint does not say no time to retry is known; log = %q", records.Messages())
 			}
 			if records.AttrContains(tc.msg, "hint", "reset_at") {
 				t.Errorf("hint names reset_at, which this line does not carry; log = %q", records.Messages())

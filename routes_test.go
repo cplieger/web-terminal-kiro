@@ -19,10 +19,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
@@ -269,10 +271,45 @@ func TestCreateRateLimit(t *testing.T) {
 	}
 }
 
+// TestSessionCreateGate_refusalNamesTheRefillWait pins the throttled create's
+// wait on the wire: the gate refills one token a second, so the refusal right
+// after the burst says Retry-After 1 and retry_after_ms 1000, and one second
+// later a create passes again. synctest's clock cannot move between requests.
+func TestSessionCreateGate_refusalNamesTheRefillWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := sessionCreateGate()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+		}))
+		post := func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
+			return rec
+		}
+		for attempt := 1; attempt <= sessionCreateBurst; attempt++ {
+			if rec := post(); rec.Code != http.StatusCreated {
+				t.Fatalf("create %d = %d, want %d", attempt, rec.Code, http.StatusCreated)
+			}
+		}
+		rec := post()
+		var wait struct {
+			RetryAfterMs *int64 `json:"retry_after_ms"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &wait); rec.Code != http.StatusTooManyRequests || err != nil ||
+			rec.Header().Get("Retry-After") != "1" || wait.RetryAfterMs == nil || *wait.RetryAfterMs != 1000 {
+			t.Errorf("create past the burst = %d, Retry-After %q, body %s (decode error %v); want 429, Retry-After 1 and retry_after_ms 1000",
+				rec.Code, rec.Header().Get("Retry-After"), rec.Body.String(), err)
+		}
+		time.Sleep(time.Second)
+		if rec := post(); rec.Code != http.StatusCreated {
+			t.Errorf("create one refill later = %d, want %d", rec.Code, http.StatusCreated)
+		}
+	})
+}
+
 // TestRefusalEnvelopes pins the built-in codes the app's own routes answer on
-// the wire, with this app's words: the throttled create's rate_limited and its
-// Retry-After, each method-agnostic mount's method_not_allowed, and a loopback
-// route's loopback_only to a remote peer.
+// the wire, with this app's words: the throttled create's rate_limited, each
+// method-agnostic mount's method_not_allowed, and a loopback route's
+// loopback_only to a remote peer.
 func TestRefusalEnvelopes(t *testing.T) {
 	deps := newTestDeps(true)
 	deps.cmd = staticCmd("/bin/true")
@@ -294,21 +331,6 @@ func TestRefusalEnvelopes(t *testing.T) {
 	const throttled = "Wait for the Retry-After delay, then open the tab again."
 	if rec.Code != http.StatusTooManyRequests || env.Code != "rate_limited" || env.Message != "session creation rate exceeded" || env.Remediation != throttled {
 		t.Errorf("create past the burst = %d %+v, want 429 rate_limited, message %q, remediation %q", rec.Code, env, "session creation rate exceeded", throttled)
-	}
-	if rec.Header().Get("Retry-After") == "" {
-		t.Error("throttled create has no Retry-After header")
-	}
-	var wait struct {
-		RetryAfterMs *int64 `json:"retry_after_ms"`
-	}
-	// The gate refills one token a second, so the wait is at most a second:
-	// one whole second in the header, up to 1000 ms in the body.
-	if got := rec.Header().Get("Retry-After"); got != "1" {
-		t.Errorf("throttled create Retry-After = %q, want %q", got, "1")
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &wait); err != nil || wait.RetryAfterMs == nil ||
-		*wait.RetryAfterMs <= 0 || *wait.RetryAfterMs > 1000 {
-		t.Errorf("throttled create body %s: want retry_after_ms in 1 to 1000 (decode error %v)", rec.Body.String(), err)
 	}
 
 	for _, tc := range []struct{ method, path, message string }{
@@ -1439,11 +1461,12 @@ func TestToolsAPI_LoopbackOnly_malformedPeerFailsClosed(t *testing.T) {
 	}
 }
 
-// TestToolsAPI_ErrorCarriesRequestID pins that a toolbelt error envelope correlates
-// with its access-log line through the real chain. httpserver's request-id context key
-// is private to each major, so a toolbelt built against a different major than the
-// app's Logging writes request_id empty with every other test green.
+// TestToolsAPI_ErrorCarriesRequestID pins that a toolbelt error envelope, its
+// X-Request-ID header and its access-log line carry one request ID through the
+// real chain, so an operator can match a refusal to its log line. Serial:
+// capture.Default mutates the process-global default logger.
 func TestToolsAPI_ErrorCarriesRequestID(t *testing.T) {
+	records := capture.Default(t)
 	deps := newToolsDeps(t)
 	mux, _, csp := mustRegisterRoutes(t, deps)
 	quietTeardown(t, deps)
@@ -1468,6 +1491,9 @@ func TestToolsAPI_ErrorCarriesRequestID(t *testing.T) {
 	}
 	if got.RequestID != header {
 		t.Errorf("envelope request_id = %q, want the X-Request-ID response header %q", got.RequestID, header)
+	}
+	if lines := accessLinesFor(records, toolsPath); len(lines) != 1 || lines[0]["request_id"] != got.RequestID {
+		t.Errorf("access lines for %s = %v, want one whose request_id is the envelope's %q", toolsPath, lines, got.RequestID)
 	}
 }
 
