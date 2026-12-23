@@ -902,8 +902,8 @@ func TestStartTools_emptyManifestSkipsGate(t *testing.T) {
 // nudge, which the boot-convergence path only exercises on the warning side:
 // an ENABLED catalog-marked language server must silence the Warn (the whole
 // point of the Lsp inventory marker), while an inventory read failure must report
-// its own manifest-unreadable Warn without emitting the no-LSP nudge. Serial:
-// mutates the process-global default logger.
+// its own Warn without emitting the no-LSP nudge. Serial: mutates the
+// process-global default logger.
 func TestWarnIfNoLSPEnabled(t *testing.T) {
 	const warnMsg = "no language servers enabled"
 
@@ -983,9 +983,30 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {
 			t.Errorf("log = %q; the held manifest enables gopls, so the nudge must stay silent (got %d)", records.Messages(), got)
 		}
-		const readFailMsg = "tools: manifest unreadable; cannot tell whether a language server is enabled"
+		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
 		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 0 {
 			t.Errorf("log = %q; Inventory answers the held manifest, so no read-failure Warn (got %d)", records.Messages(), got)
+		}
+	})
+
+	t.Run("an unreadable install record warns without the nudge", func(t *testing.T) {
+		eng, manifestPath := newEngine(t, `{"version":2,"tools":{}}`, "")
+		// toolbelt refuses a tools-state.json it cannot decode on every read.
+		statePath := filepath.Join(filepath.Dir(manifestPath), "tools-state.json")
+		if err := os.WriteFile(statePath, []byte("{not json"), 0o644); err != nil {
+			t.Fatalf("corrupt install record: %v", err)
+		}
+		records := capture.Default(t)
+		warnIfNoLSPEnabled(eng, manifestPath)
+		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
+		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 1 {
+			t.Errorf("log = %q, want exactly one read-failure Warn (got %d)", records.Messages(), got)
+		}
+		if hint, ok := records.AttrValue(readFailMsg, "hint"); !ok || !strings.Contains(hint, "tools-state.json") {
+			t.Errorf("hint = %q (present=%t); the repair hint must name the install record, which is the file refused here", hint, ok)
+		}
+		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {
+			t.Errorf("log = %q; a failed read says nothing about language servers, so no nudge (got %d)", records.Messages(), got)
 		}
 	})
 }
@@ -2052,11 +2073,9 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 }
 
 // TestAwaitBootConvergence_cancellationIsNotAToolFailure pins the JobCancelled
-// arm, which every SIGTERM and the Serve-error teardown take (Engine.Shutdown
-// cancels the queued and running jobs): the verdict is recorded exactly once, so
-// the session gate lifts; the record is Info, not the broken-install Warn every
-// deploy would raise; and the post-convergence tail is skipped, since after
-// Shutdown its Update and Inventory calls can only fail and log noise.
+// arm for a stop (Engine.Shutdown cancels the queued and running jobs): the
+// verdict is recorded exactly once, so the session gate lifts, and the record is
+// Info, not the broken-install Warn every deploy would raise.
 // Serial: capture.Default mutates the process-global default logger.
 func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	records := capture.Default(t)
@@ -2097,12 +2116,107 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a tool failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	// After Shutdown, Update is refused and Inventory fails, so each tail step
-	// would log one of these.
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled", "manifest unreadable"} {
-		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
-			t.Errorf("log = %q; the post-convergence tail must be skipped on cancellation, but %q fired %d time(s)",
-				records.Messages(), tail, got)
+}
+
+// TestAwaitBootConvergence_anOperatorCancelSkipsTheTail covers a cancelled boot job
+// while the engine still accepts work, where a tail that ran would be seen.
+// Serial: capture.Default mutates the process-global default logger.
+func TestAwaitBootConvergence_anOperatorCancelSkipsTheTail(t *testing.T) {
+	records := capture.Default(t)
+	dir := t.TempDir()
+	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
+		`"probe":"sleepytool","install":"sleep 300"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	var seen struct {
+		sync.Mutex
+		kinds []string
+	}
+	eng, err := toolbelt.New(&toolbelt.Config{
+		ConfigDir:   dir,
+		ToolsDir:    filepath.Join(dir, "tools"),
+		CatalogPath: filepath.Join(dir, "absent-catalog.json"),
+		OnJobChanged: func(j *toolbelt.Job) {
+			seen.Lock()
+			defer seen.Unlock()
+			seen.kinds = append(seen.kinds, j.Kind)
+		},
+	})
+	if err != nil {
+		t.Fatalf("toolbelt.New: %v", err)
+	}
+	t.Cleanup(stopEngine(t, eng))
+	job, _, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
+	if rerr != nil || job == nil {
+		t.Fatalf("Reconcile = %v, %v; want an enqueued job to cancel", job, rerr)
+	}
+	if !eng.CancelJob(job.ID) {
+		t.Fatalf("CancelJob(%q) = false; want the queued or running boot job cancelled", job.ID)
+	}
+
+	var verdicts []string
+	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
+
+	if !slices.Equal(verdicts, []string{toolsStateDegraded}) {
+		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateDegraded)
+	}
+	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
+		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
+	}
+	// sleepytool is no language server, so a tail that ran would log the nudge.
+	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+		t.Errorf("log = %q; the language-server check ran after a cancelled boot pass (got %d)", records.Messages(), got)
+	}
+	// Shutdown returns once every job change queued so far reached the
+	// callback, so the kinds then name every job the tail enqueued.
+	stopEngine(t, eng)()
+	seen.Lock()
+	defer seen.Unlock()
+	if slices.Contains(seen.kinds, toolbelt.JobKindUpdate) {
+		t.Errorf("an update job followed the cancelled boot pass (job kinds %v)", seen.kinds)
+	}
+}
+
+// TestAwaitBootConvergence_aStopDuringTheTailIsQuiet: a stop that lands after the
+// boot pass converged is the process ending, not a fault of the tail's steps.
+// Serial: capture.Default mutates the process-global default logger.
+func TestAwaitBootConvergence_aStopDuringTheTailIsQuiet(t *testing.T) {
+	records := capture.Default(t)
+	dir := t.TempDir()
+	// A disabled template: the reconcile has nothing to install and converges.
+	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
+		`"probe":"sleepytool","install":"sleep 300","disabled":true}}}`
+	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	eng, err := toolbelt.New(&toolbelt.Config{
+		ConfigDir:   dir,
+		ToolsDir:    filepath.Join(dir, "tools"),
+		CatalogPath: filepath.Join(dir, "absent-catalog.json"),
+	})
+	if err != nil {
+		t.Fatalf("toolbelt.New: %v", err)
+	}
+	t.Cleanup(stopEngine(t, eng))
+	job, enqueued, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
+	if rerr != nil || !enqueued {
+		t.Fatalf("Reconcile = %v, %v, %v; want an enqueued job", job, enqueued, rerr)
+	}
+	if final, werr := eng.Wait(t.Context(), job.ID); werr != nil || final.State != toolbelt.JobDone {
+		t.Fatalf("Wait = %v, %v; want the boot job done before the stop", final, werr)
+	}
+	stopEngine(t, eng)()
+
+	var verdicts []string
+	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
+
+	if !slices.Equal(verdicts, []string{toolsStateOK}) {
+		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateOK)
+	}
+	for _, msg := range []string{"update pass not enqueued", "inventory read failed", "no language servers enabled"} {
+		if got := records.CountLevel(slog.LevelWarn, msg); got != 0 {
+			t.Errorf("log = %q; a stop during the tail is not a fault, but %q fired %d time(s)", records.Messages(), msg, got)
 		}
 	}
 }
@@ -2162,11 +2276,9 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a wait failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled", "manifest unreadable"} {
-		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
-			t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but %q fired %d time(s)",
-				records.Messages(), tail, got)
-		}
+	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+		t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but the language-server check ran (got %d)",
+			records.Messages(), got)
 	}
 	// The engine is still open, so the tail's Update enqueue would succeed
 	// silently. Shutdown returns once every job change queued so far reached
@@ -2409,6 +2521,37 @@ func TestToolsStatus_watchConvergenceReturnsToUnknownOnAFailedRecount(t *testing
 	awaitFailingRecount()
 	if n, ok := s.missingCount(); ok {
 		t.Errorf("missingCount() = (%d, %v) after a failed recount, want unknown (0, false)", n, ok)
+	}
+}
+
+// TestToolsStatus_watchConvergenceKeepsTheCountAtAStop: a recount refused because
+// the engine is stopping says nothing about the tree.
+func TestToolsStatus_watchConvergenceKeepsTheCountAtAStop(t *testing.T) {
+	t.Parallel()
+	s := newToolsStatus()
+	var stopping atomic.Bool
+	entered := make(chan struct{})
+	go s.watchConvergence(t.Context(), func() (int, error) {
+		if stopping.Load() {
+			entered <- struct{}{}
+			return 0, fmt.Errorf("inventory: %w", toolbelt.ErrShuttingDown)
+		}
+		return 7, nil
+	})
+	waitForMissing(t, s, 7)
+	stopping.Store(true)
+	// The watcher is one goroutine, so entering the second refused recount
+	// proves the first one returned.
+	for range 2 {
+		s.requestRecount()
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the convergence watcher never ran the refused recount")
+		}
+	}
+	if n, ok := s.missingCount(); !ok || n != 7 {
+		t.Errorf("missingCount() = (%d, %v) after a recount refused at a stop, want the last count (7, true)", n, ok)
 	}
 }
 
