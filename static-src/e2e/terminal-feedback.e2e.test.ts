@@ -187,8 +187,8 @@ test("a long paste says its progress once and its cancel once more", async ({ pa
 
 test("a terminal that cannot start raises a danger toast, said assertively", async ({ page }) => {
   // The server's definitive close for a session whose process never started.
-  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-    void ws.close({ code: 4001, reason: "start_failed" });
+  await page.routeWebSocket(/\/ws(\?|$)/, async (ws) => {
+    await ws.close({ code: 4001, reason: "start_failed" });
   });
   await page.reload({ waitUntil: "load" });
 

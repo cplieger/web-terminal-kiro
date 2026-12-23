@@ -4,7 +4,7 @@ import {
   type TerminalHandle,
 } from "@cplieger/web-terminal-ui";
 import { clipboard } from "@cplieger/web-terminal-ui/features/clipboard";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import {
   TOAST_FAILED,
@@ -193,7 +193,7 @@ function sentText(send: ReturnType<typeof vi.fn>): string {
 
 describe("imagePaste: the paste event", () => {
   let fake: FakeTerminal;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: Mock<(url: string, init: RequestInit) => Promise<Response>>;
 
   beforeEach(() => {
     fetchMock = vi.fn(() => Promise.resolve(okResponse([PATH])));
@@ -451,7 +451,7 @@ function stubClipboard(clip: Partial<Clipboard> | undefined): void {
 
 describe("imagePaste: Ctrl+Shift+V", () => {
   let fake: FakeTerminal;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: Mock<(url: string, init: RequestInit) => Promise<Response>>;
 
   beforeEach(() => {
     fetchMock = vi.fn(() => Promise.resolve(okResponse([PATH])));
