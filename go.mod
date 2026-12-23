@@ -30,7 +30,7 @@ require (
 	github.com/cplieger/go/keyenc v1.4.0-dev.3 // indirect
 	github.com/cplieger/go/ratelimit v1.0.0-dev.1 // indirect
 	github.com/cplieger/go/sealed/v2 v2.0.0-dev.15 // indirect
-	github.com/cplieger/go/sse/v3 v3.0.0-dev.37 // indirect
+	github.com/cplieger/go/sse/v3 v3.0.0-dev.38 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.16 // indirect
 	github.com/cplieger/go/systembin v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
