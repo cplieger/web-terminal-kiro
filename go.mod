@@ -14,10 +14,10 @@ require (
 	github.com/cplieger/go/kirocli v1.0.0-dev.5
 	github.com/cplieger/go/masked v1.1.0-dev.3
 	github.com/cplieger/go/pathinside v1.2.0-dev.4
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.26
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.27
 	github.com/cplieger/go/slogx v1.2.0-dev.6
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.189
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.192
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.103
 	golang.org/x/sys v0.51.0
 )
