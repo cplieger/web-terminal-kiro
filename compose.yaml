@@ -9,7 +9,7 @@ services:
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
-      # GitHub's limit on tool version checks. Every terminal tab can read it.
+      # GitHub's limit on the tools engine's API reads. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
       # Every name or IP you open in a browser, localhost included. The server
