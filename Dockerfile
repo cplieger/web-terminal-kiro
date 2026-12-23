@@ -39,35 +39,20 @@ RUN ARCH=$(dpkg --print-architecture) && \
     rm /tmp/go.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}"
 
-# tsc — the TypeScript 7 native compiler (a Go binary) — compiles the browser
-# client at build time (emit lands in static/app.js for go:embed). Matches
-# apps/marotte's approach. Now that TS7 shipped stable, the native compiler is
-# the `typescript` package's per-platform `tsc`
-# (@typescript/typescript-linux-<arch>, published in lockstep with the
-# metapackage). Runtime LSPs are not baked — the toolbelt engine installs
-# them on demand from the /config/tools/tools.json manifest.
+# tsc, the TypeScript 7 native compiler (a Go binary), compiles the browser
+# client at build time; its emit lands in static/app.js for go:embed. It is the
+# typescript package's per-platform tsc (@typescript/typescript-linux-<arch>).
+# Runtime language servers are installed by the tools engine, not baked here.
 # renovate: datasource=npm depName=typescript
-ARG TS_VERSION=7.0.2
-# sha256 of the platform-specific tsc tarball, per arch. npm publishes SHA-512
-# (dist.integrity), not this SHA-256, so the digests come from a different
-# source than the version: Renovate bumps TS_VERSION and the repin
-# postUpgradeTask recomputes both shas from the markers below in the same
-# commit (the linux-x64 and linux-arm64 packages publish in lockstep).
-# Upstream toolchain vuln tracking: the pinned 7.0.2 tsc binaries were built
-# with Go 1.26.4 + golang.org/x/text v0.38.0, which govulncheck -mode=binary
-# flags for GO-2026-5970 / GO-2026-5856 / GO-2026-4970. The compiler lives
-# only in this discarded builder stage, so the residual risk is build/CI
-# denial of service on crafted compiler input — nothing vulnerable ships in
-# the runtime image. No rebuilt upstream package exists yet (7.0.2 is npm's
-# latest). On the next TS native-compiler release: bump TS_VERSION and both
-# shas together, then verify `go version -m` on both downloaded tsc binaries
-# shows Go >= 1.26.5 and x/text >= v0.39.0, and re-run
-# `govulncheck -mode=binary` as the gate. Never drop these sha256 checks or
-# substitute an unpinned latest package while waiting.
+ARG TS_VERSION=7.1.2
+# sha256 of each arch's tsc tarball: npm publishes SHA-512 (dist.integrity), so
+# the repin step recomputes these from the markers below when TS_VERSION moves.
+# static-src's @typescript/native pins the same version, and the pin gate below
+# refuses the build when the two differ.
 # repin: dep=typescript url=https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-{version}.tgz
-ARG TS_SHA256_X64=7ecad6f67377e831856367ab062ef394f21506a611405bf8ac0ff039348637d3
+ARG TS_SHA256_X64=aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866
 # repin: dep=typescript url=https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-{version}.tgz
-ARG TS_SHA256_ARM64=c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea
+ARG TS_SHA256_ARM64=4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea
 RUN ARCH=$(dpkg --print-architecture) && \
     case "$ARCH" in \
       amd64) TS_ARCH="x64";   TS_SHA256="$TS_SHA256_X64" ;; \
