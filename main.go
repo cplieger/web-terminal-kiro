@@ -929,7 +929,8 @@ type toolsRuntime struct {
 	// closeGitHub closes the engine's GitHub client; close calls it once the
 	// engine has stopped. Nil when the runtime has no engine.
 	closeGitHub func()
-	// stop cancels and joins the goroutines startTools started; nil when it started none.
+	// stop cancels and joins the goroutines startTools started. Nil when the
+	// runtime has no engine.
 	stop func()
 	// syncing reports whether the boot convergence pass is still running; session
 	// creation is gated on it so the first kiro-cli never spawns before the
@@ -1042,13 +1043,16 @@ func (s *toolsStatus) requestRecount() {
 func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, error)) {
 	recount := func() {
 		n, err := count()
+		if errors.Is(err, toolbelt.ErrShuttingDown) {
+			return
+		}
 		if err != nil {
-			// Back to unknown: tools_missing is absent when the count is not known, and an
-			// unreadable manifest is persistent and operator-fixable, hence Warn.
+			// Back to unknown: tools_missing is absent when the count is not known. Warn,
+			// since an operator fixes the file the error names.
 			s.missing.Store(-1)
 			slog.Warn("tools: convergence recount failed; /healthz omits tools_missing until a recount succeeds and reports tools=degraded once the start pass ends",
 				"error", err,
-				"hint", "fix the manifest (schema v2 JSON); an unreadable manifest also fails the tools engine outright on the next restart")
+				"hint", inventoryFailureHint)
 			return
 		}
 		s.missing.Store(int64(n))
@@ -1063,6 +1067,10 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 		}
 	}
 }
+
+// inventoryFailureHint is the repair hint of every failed inventory read. The
+// error names the file toolbelt refused: the manifest or its install record.
+const inventoryFailureHint = "fix tools.json, or repair or delete tools-state.json (deleting it forgets every install)"
 
 // countMissingTools reports how many ENABLED manifest entries are not installed.
 func countMissingTools(eng *toolbelt.Engine) func() (int, error) {
@@ -1168,20 +1176,20 @@ func degradedRuntime() toolsRuntime {
 // an apt install it interrupted reports dpkg as interrupted on the next attempt.
 const toolsShutdownGrace = 3 * time.Second
 
-// close stops the runtime's goroutines and waits for them, so none of them logs
-// or calls the engine after close returns. It then waits up to
-// toolsShutdownGrace for the engine to stop, and closes the engine's GitHub
-// client once it has.
+// close stops the engine, waiting up to toolsShutdownGrace, then stops the
+// runtime's goroutines and waits for them, so none of them logs or calls the
+// engine after close returns. The engine stops first because its Shutdown ends
+// the probes a recount may be waiting on. The engine's GitHub client is closed
+// once the engine has stopped.
 func (t *toolsRuntime) close() {
-	if t.stop != nil {
-		t.stop()
-	}
 	if t.engine == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), toolsShutdownGrace)
 	defer cancel()
-	if err := t.engine.Shutdown(ctx); err != nil {
+	err := t.engine.Shutdown(ctx)
+	t.stop()
+	if err != nil {
 		// The engine may still be ending its work, so its GitHub client stays
 		// open until the process exits.
 		slog.Warn("tools engine did not stop within its grace; the commands it still ran were killed",
@@ -1403,8 +1411,8 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		finish(toolsStateDegraded)
 	case final.State == toolbelt.JobCancelled:
 		// Cancellation comes from Engine.Shutdown or an operator CancelJob, not a fault, so
-		// Info. The verdict still degrades, and the tail is skipped: on shutdown Update()
-		// can only fail.
+		// Info. The verdict still degrades, and the tail is skipped: a cancel stops the boot
+		// work, the update pass included.
 		slog.Info("tools: boot convergence cancelled; not a tool failure",
 			"cause", final.CancelCause.String(),
 			"hint", "expected during shutdown (the engine cancels the running job when it stops) or after an explicit tools-API job cancel")
@@ -1418,7 +1426,7 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		slog.Info("tools: boot reconcile converged")
 		finish(toolsStateOK)
 	}
-	if _, uerr := eng.Update(); uerr != nil {
+	if _, uerr := eng.Update(); uerr != nil && !errors.Is(uerr, toolbelt.ErrShuttingDown) {
 		slog.Warn("tools: update pass not enqueued", "error", uerr)
 	}
 	warnIfNoLSPEnabled(eng, manifestPath)
@@ -1442,13 +1450,16 @@ func manifestPathFor(toolsRoot string) string {
 // cannot grow an input-derived tail (CWE-532).
 func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 	inv, err := e.Inventory()
+	if errors.Is(err, toolbelt.ErrShuttingDown) {
+		return
+	}
 	if err != nil {
 		// Warn: toolbelt returns this error without logging it. Not the "no language
 		// servers enabled" wording, a different event a test counts.
-		slog.Warn("tools: manifest unreadable; cannot tell whether a language server is enabled",
+		slog.Warn("tools: inventory read failed; cannot tell whether a language server is enabled",
 			"error", err,
 			"manifest", manifestPath,
-			"hint", "fix the manifest (schema v2 JSON); an unreadable manifest fails the tools engine outright on the next restart")
+			"hint", inventoryFailureHint)
 		return
 	}
 	for i := range inv.Tools {
