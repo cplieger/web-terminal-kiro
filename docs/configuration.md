@@ -32,7 +32,7 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. The download carries no GitHub token, so the address must be readable without one. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
 | `TOOL_CATALOG_PATH` | The catalog built into the image. [Tools](tools.md#the-catalog) says when it is used. | `/app/tool-catalog.json` |
 | `BUNDLED_TOOLS_PATH` | The file in the image naming the four language servers no registry carries, merged over every loaded catalog. | `/app/bundled-tools.json` |
-| `GH_TOKEN` | A GitHub token for tool version checks, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
+| `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
 | `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
 | `TRUSTED_INSTALL_UIDS` | Numeric user IDs trusted to write the folder holding kiro-cli and your tools. Leave it unset unless the startup check refuses a folder you trust. | _(unset)_ |
 | `KIRO_CLI_SANDBOX` | Check at start that kiro-cli's command sandbox can run, and give it bubblewrap when it can. Needs the profiles in [Command sandbox](sandbox.md). | `false` |
@@ -87,9 +87,9 @@ With the schedule off, a refresh still runs when a command inside the container 
 
 ## GH_TOKEN
 
-The tools engine asks GitHub's API for the latest version of each tool and for the files of a GitHub release. Without a token, GitHub allows 60 of those requests an hour for each IP address, shared with everything else behind that address. A token raises the limit to the token's own quota, 5,000 an hour for a personal access token. A fine-grained token with read-only access to public repositories is enough.
+The tools engine asks GitHub's API for the latest release or the tags of each tool hosted on GitHub, and for the list of a release's files. Without a token, GitHub allows 60 of those requests an hour for each IP address, shared with everything else behind that address. A token raises the limit to the token's own quota, 5,000 an hour for a personal access token. A fine-grained token with read-only access to public repositories is enough.
 
-The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes every GitHub request fail. The startup log names the variable it used, never the value. The token is sent only to `api.github.com`. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
+The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes each of those requests fail. The startup log names the variable it used, never the value. The token goes to `api.github.com` with those requests and with the check of GitHub's API version that comes before them. A file download carries none, and neither does a catalog refresh, even from a `TOOL_CATALOG_URL` on that host. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
 
 Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
 

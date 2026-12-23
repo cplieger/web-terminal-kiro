@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpserver/v3"
@@ -622,8 +623,9 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 			if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
 				t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 			}
-			// ConfigDir and ToolsDir are the same path, which toolbelt judges once
-			// and names ToolsDir: ONE line, naming the root's directory.
+			// One unfit directory gives ONE line naming it: the shared root, which
+			// toolbelt judges once for ConfigDir and ToolsDir, or npm/lib in the
+			// child case.
 			if got := records.CountLevel(slog.LevelError, perPathMsg); got != 1 {
 				t.Errorf("log = %q, want exactly one per-root Error naming the offending root (got %d)", records.Messages(), got)
 			}
@@ -1166,25 +1168,14 @@ func jobEvent(kind, state string) *toolbelt.Job {
 	return &toolbelt.Job{Kind: kind, State: state}
 }
 
-// TestToolsStatus_reducerTransitions pins the whole documented state machine of
-// the /healthz tools field, one row per transition the reducer must or must
-// NOT make. Two properties carry the finding this reducer exists for:
-//
-//   - degraded -> ok is REACHABLE. The field used to latch the boot verdict, so
-//     an operator who repaired the tools through the loopback API kept reading
-//     "degraded" until the container was recreated; a signal that only ever
-//     gets worse trains its reader to ignore it.
-//   - catalog-refresh (and update, uninstall, disable) are EXCLUDED from the
-//     policy in both directions. Refresh failure is routine — keep-last-good
-//     keeps serving the cached catalog and startTools fires one at boot before
-//     the publisher is necessarily reachable — so counting it would degrade a
-//     fully converged container on a network hiccup.
-//
-// The pre-verdict rows pin the phase order: the boot reconcile is itself a
-// counted kind and its terminal callback fires up to one Wait poll BEFORE
-// startTools' finish closure records the verdict, so without the booted flag a
-// converged boot would publish "ok" while the session gate was still closed —
-// contradicting what "syncing" promises a health consumer.
+// TestToolsStatus_reducerTransitions pins the /healthz tools field's state
+// machine, one row per transition the reducer must or must NOT make: degraded ->
+// ok is reachable, so a repair heals the field live; catalog-refresh, update,
+// uninstall and disable never move it, since a refresh fails routinely before the
+// publisher is reachable; and before the boot verdict no job moves it, since the
+// boot reconcile's own terminal callback can run before startTools records the
+// verdict, and moving the field out of syncing then would open the session gate
+// early.
 func TestToolsStatus_reducerTransitions(t *testing.T) {
 	t.Parallel()
 
@@ -1336,12 +1327,12 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 
 // TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates drives the reducer
 // through the real engine and the OnJobChanged wiring startTools installs: a
-// failed boot reconcile, a repair install, a failed catalog refresh, a failed
-// install, a removal and a converging install. /healthz's tools field follows
-// the job verdict only while nothing is missing, so the repair alone leaves it
-// degraded. After every stage the session-create gate stays lifted (through
-// composeGate with rt.syncing, the predicate registerRoutes installs) and
-// kiro-cli readiness keeps health at 200.
+// failed boot reconcile, a repair install, a failed install, a removal and a
+// converging install, then a failed catalog refresh that must leave the verdict.
+// /healthz's tools field follows the job verdict only while nothing is missing,
+// so the repair alone leaves it degraded. After each install stage the
+// session-create gate stays lifted (composeGate with rt.syncing, the predicate
+// registerRoutes installs) and kiro-cli readiness keeps health at 200.
 func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skipf("bash unavailable; the manual install below is the offline success path: %v", err)
@@ -1389,8 +1380,8 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 
 	assertStage := func(stage, wantState, wantHealth string, wantMissing int) {
 		t.Helper()
-		// toolbelt releases Wait before it calls OnJobChanged with the terminal
-		// state, and the recount runs on its own goroutine after that.
+		// Wait's return does not mean OnJobChanged has seen the terminal state,
+		// and the recount runs on its own goroutine after that, so poll.
 		settled := func() bool {
 			n, ok := rt.missing()
 			return rt.state() == wantState && ok && n == wantMissing
@@ -1455,11 +1446,6 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	runJob("repair install", func() (*toolbelt.Job, error) { return rt.engine.Install("faketool") }, toolbelt.JobDone)
 	assertStage("after a successful repair install", toolsStateOK, toolsStateDegraded, 1)
 
-	// A failed catalog refresh must NOT touch the verdict: keep-last-good makes
-	// it routine. The URL is empty here (no TOOL_CATALOG_URL), so the fetch fails.
-	runJob("catalog refresh", rt.engine.RefreshCatalog, toolbelt.JobFailed)
-	assertStage("after a failed catalog refresh", toolsStateOK, toolsStateDegraded, 1)
-
 	runJob("failing install", func() (*toolbelt.Job, error) { return rt.engine.Install("no-such-tool-xyz") }, toolbelt.JobFailed)
 	assertStage("after a failed install", toolsStateDegraded, toolsStateDegraded, 1)
 
@@ -1476,13 +1462,23 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	if kiroReadyCalls.Load() == 0 {
 		t.Error("kiroReady was never consulted; the health assertions above never proved readiness stayed separate")
 	}
+
+	// A failed catalog refresh must NOT touch the verdict. It runs last: only a
+	// Shutdown that returns nil proves its change reached OnJobChanged, and a
+	// later counted job would overwrite what it did. The URL is empty here (no
+	// TOOL_CATALOG_URL), so the fetch fails.
+	runJob("catalog refresh", rt.engine.RefreshCatalog, toolbelt.JobFailed)
+	stopEngine(t, rt.engine)()
+	if got := rt.state(); got != toolsStateOK {
+		t.Errorf("tools state after a failed catalog refresh = %q, want %q; a routine refresh failure must not degrade the field", got, toolsStateOK)
+	}
 }
 
 // TestToolsStatus_callbackAndHealthReadAreRaceClean pins the concurrency
-// contract the reducer was written for: OnJobChanged fires from toolbelt's job
-// worker (under its queue lock) while /healthz reads the field on request
-// goroutines. Meaningful under -race, which CI runs; without it the assertions
-// still catch a torn or unexpected value.
+// contract the reducer was written for: OnJobChanged runs one call at a time,
+// on whichever goroutine delivers the change, while /healthz reads the field on
+// request goroutines. Meaningful under -race, which CI runs; without it the
+// assertions still catch a torn or unexpected value.
 func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 	t.Parallel()
 
@@ -1496,19 +1492,19 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 
 	const rounds = 200
 	var wg sync.WaitGroup
-	// Writers: the callback path, alternating a failing and a succeeding
-	// counted job plus an excluded one.
-	for _, kind := range []string{toolbelt.JobKindInstall, toolbelt.JobKindReconcile, toolbelt.JobKindCatalogRefresh} {
-		wg.Go(func() {
-			for i := range rounds {
-				state := toolbelt.JobDone
-				if i%2 == 1 {
-					state = toolbelt.JobFailed
-				}
+	// The one writer: the callback path, alternating a failing and a
+	// succeeding counted job plus an excluded one.
+	wg.Go(func() {
+		for i := range rounds {
+			state := toolbelt.JobDone
+			if i%2 == 1 {
+				state = toolbelt.JobFailed
+			}
+			for _, kind := range []string{toolbelt.JobKindInstall, toolbelt.JobKindReconcile, toolbelt.JobKindCatalogRefresh} {
 				s.observeJob(jobEvent(kind, state))
 			}
-		})
-	}
+		}
+	})
 	// Readers: the health handler, plus the raw getter registerRoutes wires.
 	for range 3 {
 		wg.Go(func() {
@@ -2056,26 +2052,17 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 }
 
 // TestAwaitBootConvergence_cancellationIsNotAToolFailure pins the JobCancelled
-// arm, the one boot-convergence outcome no other test reaches: toolbelt cancels
-// the running job from Engine.Close, which is the path this app takes on every
-// SIGTERM and on the Serve-error teardown. Three properties, each a distinct
-// regression:
-//
-//   - the verdict is still recorded exactly once, so the syncing gate lifts and
-//     session creation never answers 503 "tools installing" forever;
-//   - the record stays Info. Reporting a shutdown cancellation at Warn as a
-//     degraded reconcile is the false broken-install alert on every deploy, and
-//     a first-boot restart is routine (the image budgets 20 minutes for it);
-//   - the post-convergence tail is SKIPPED. On the shutdown path Update() can
-//     only fail with "engine shutting down" and the LSP nudge has no reader, so
-//     both would be noise attributed to a broken tools tree.
-//
+// arm, which every SIGTERM and the Serve-error teardown take (Engine.Shutdown
+// cancels the queued and running jobs): the verdict is recorded exactly once, so
+// the session gate lifts; the record is Info, not the broken-install Warn every
+// deploy would raise; and the post-convergence tail is skipped, since after
+// Shutdown its Update and Inventory calls can only fail and log noise.
 // Serial: capture.Default mutates the process-global default logger.
 func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	records := capture.Default(t)
 	dir := t.TempDir()
-	// A manual-source install that blocks, so the job is guaranteed to be
-	// unfinished when Close cancels it: the branch is reached deterministically
+	// A manual-source install that blocks, so the enqueued job is still queued
+	// or running when Shutdown cancels it: the branch is reached deterministically
 	// instead of racing the reconcile to completion.
 	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
 		`"probe":"sleepytool","install":"sleep 300"}}}`
@@ -2110,7 +2097,9 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a tool failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled"} {
+	// After Shutdown, Update is refused and Inventory fails, so each tail step
+	// would log one of these.
+	for _, tail := range []string{"update pass not enqueued", "no language servers enabled", "manifest unreadable"} {
 		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
 			t.Errorf("log = %q; the post-convergence tail must be skipped on cancellation, but %q fired %d time(s)",
 				records.Messages(), tail, got)
@@ -2118,22 +2107,11 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	}
 }
 
-// TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail covers the arm the
-// C20 context threading added, and it is the arm two review findings landed in:
-// a cancelled Wait must record Info (never the false broken-install Warn), lift
-// the gate as degraded, and RETURN so the post-convergence tail cannot run.
-//
-// The tail matters because the engine is still OPEN here: the server's pre-drain
-// hook cancels the shutdown context while tools.close() is still pending in the
-// deferred teardown, so an Update() enqueue on a draining process would SUCCEED.
-// This test cancels the ctx WITHOUT closing the engine, which is exactly that
-// window, and the earlier cancellation test cannot reach it (it closes the
-// engine first, so Update would fail on its own).
-//
-// It also pins the ordering the fix depends on: Wait checks for a terminal job
-// before it selects on ctx.Done(), so keying the arm on ctx.Err() rather than
-// the returned error would misreport a job that finished in the same instant.
-//
+// TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail covers a cancelled
+// Wait while the engine still accepts work: the server's pre-drain hook cancels
+// the context before tools.close() runs, so a tail Update would be enqueued on a
+// draining process. The Wait must record Info (never the broken-install Warn),
+// lift the gate as degraded, and return before the tail.
 // Serial: capture.Default mutates the process-global default logger.
 func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	records := capture.Default(t)
@@ -2143,10 +2121,19 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
+	var seen struct {
+		sync.Mutex
+		kinds []string
+	}
 	eng, err := toolbelt.New(&toolbelt.Config{
 		ConfigDir:   dir,
 		ToolsDir:    filepath.Join(dir, "tools"),
 		CatalogPath: filepath.Join(dir, "absent-catalog.json"),
+		OnJobChanged: func(j *toolbelt.Job) {
+			seen.Lock()
+			defer seen.Unlock()
+			seen.kinds = append(seen.kinds, j.Kind)
+		},
 	})
 	if err != nil {
 		t.Fatalf("toolbelt.New: %v", err)
@@ -2158,7 +2145,7 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	}
 
 	// Cancel the shutdown context with the engine still open: the pre-drain
-	// window, not the post-Close one.
+	// window, not the post-Shutdown one.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -2175,11 +2162,20 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a wait failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled"} {
+	for _, tail := range []string{"update pass not enqueued", "no language servers enabled", "manifest unreadable"} {
 		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
-			t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but %q fired %d time(s) -- the engine is still open here, so an Update enqueue would land on a draining process",
+			t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but %q fired %d time(s)",
 				records.Messages(), tail, got)
 		}
+	}
+	// The engine is still open, so the tail's Update enqueue would succeed
+	// silently. Shutdown returns once every job change queued so far reached
+	// the callback, so the kinds then name every job the tail enqueued.
+	stopEngine(t, eng)()
+	seen.Lock()
+	defer seen.Unlock()
+	if slices.Contains(seen.kinds, toolbelt.JobKindUpdate) {
+		t.Errorf("the tail enqueued an update job at shutdown (job kinds %v); it would land on a draining process", seen.kinds)
 	}
 }
 
@@ -2416,25 +2412,26 @@ func TestToolsStatus_watchConvergenceReturnsToUnknownOnAFailedRecount(t *testing
 	}
 }
 
-// requestRecount is called from OnJobChanged, which runs under toolbelt's job
-// queue lock. If it could ever block, the engine would deadlock — Inventory()
-// takes that same lock through InstallingSet(), which is why the counting lives
-// in a goroutine at all.
+// requestRecount is called from OnJobChanged, and the engine delivers no later
+// job change, nor returns from the call delivering this one, until the callback
+// returns. So it must never block, even with no watcher draining its channel.
 func TestToolsStatus_requestRecountNeverBlocks(t *testing.T) {
 	t.Parallel()
-	s := newToolsStatus() // no watcher: nothing is draining the channel
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 100 {
-			s.requestRecount()
+	synctest.Test(t, func(t *testing.T) {
+		s := newToolsStatus() // no watcher: nothing drains the one-slot channel
+		var returned atomic.Int32
+		go func() {
+			for range 2 {
+				s.requestRecount()
+				returned.Add(1)
+			}
+		}()
+		synctest.Wait()
+		if got := returned.Load(); got != 2 {
+			<-s.poke // let the blocked send finish so the bubble can end
+			t.Fatalf("requestRecount blocked with no watcher draining (%d of 2 calls returned); inside OnJobChanged that stalls every later job change", got)
 		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("requestRecount blocked with no watcher draining; under the queue lock this deadlocks the engine")
-	}
+	})
 }
 
 // The count is a fact about the tree, not a verdict about this boot, so it is

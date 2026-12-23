@@ -15,8 +15,9 @@ import (
 // github.com.
 var githubTokenKeys = [...]envx.Key{envx.K("GH_TOKEN"), envx.K("GITHUB_TOKEN")}
 
-// githubToken returns the token the tools engine sends with its api.github.com
-// requests and the name of the variable it came from, "" when neither is set.
+// githubToken returns the token the tools engine's GitHub API reads carry (a
+// tool's releases, release file lists and tags, and the API-version check; never
+// a download) and the name of the variable it came from, "" when neither is set.
 // Only an empty value counts as unset. The bytes are sent as set, because
 // GitHub compares them: a value net/http cannot put in a header fails each
 // request rather than authenticating as something not configured.
@@ -57,18 +58,18 @@ func openGitHubReader(ctx context.Context, token masked.Secret, opts ...forgeapi
 // its value; env is "" when none did.
 func announceGitHubToken(env string) {
 	if env != "" {
-		slog.Info("tools: GitHub API requests carry a token", "env", env)
+		slog.Info("tools: GitHub release and tag reads carry a token", "env", env)
 		return
 	}
-	slog.Info("tools: GitHub API requests carry no token; GitHub allows 60 an hour per IP address",
+	slog.Info("tools: GitHub release and tag reads carry no token; GitHub allows 60 requests an hour per IP address",
 		"hint", "set GH_TOKEN to a GitHub token in the container environment to raise the limit")
 }
 
 // forgeLimitReporter turns the engine's forge rate-limit job failures into
-// warnings, at most one a minute for each client: after a limit, the reads
-// the forge library holds back fail their jobs with it too, so one limit can
-// fail many jobs. Each job carries its own time to retry. The engine reports
-// job changes one at a time, so the reporter needs no lock.
+// warnings, at most one a minute for each client: the forge library also holds
+// reads back to stay within a limit, before or after a refusal, and each held
+// read fails its job the same way, so one limit can fail many jobs. The engine
+// reports job changes one at a time, so the reporter needs no lock.
 type forgeLimitReporter struct {
 	// last is when each client's last warning was logged.
 	last map[forgeClient]time.Time
@@ -108,7 +109,7 @@ func (r *forgeLimitReporter) report(rl toolbelt.ForgeRateLimit, now time.Time) {
 	}
 	r.last[client] = now
 	attrs := []any{"secondary", rl.Secondary}
-	retry := "the forge named no time to retry"
+	retry := "no time to retry is known"
 	if rl.ResetAt > 0 {
 		attrs = append(attrs, "reset_at", time.UnixMilli(int64(rl.ResetAt)).UTC().Format(time.RFC3339))
 		retry = "retry after reset_at"
@@ -116,13 +117,13 @@ func (r *forgeLimitReporter) report(rl toolbelt.ForgeRateLimit, now time.Time) {
 	switch {
 	case rl.Family == forgeapi.FamilyGitLab.String():
 		attrs = append(attrs, "hint", "GitLab limits requests without a token; "+retry)
-		slog.Warn("tools: GitLab's rate limit was reached; GitLab release installs fail until it resets", attrs...)
+		slog.Warn("tools: a job failed because a GitLab read was refused or held back by rate limiting; jobs that need GitLab reads can fail the same way while it lasts", attrs...)
 	case rl.Authenticated:
 		attrs = append(attrs, "token_env", r.tokenEnv, "hint", "the limit is the configured token's own; "+retry)
-		slog.Warn("tools: GitHub's rate limit for the configured token was reached; tool version checks and GitHub release installs fail until it resets", attrs...)
+		slog.Warn("tools: a job failed because a GitHub read with the configured token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts", attrs...)
 	default:
 		attrs = append(attrs,
-			"hint", retry+". To raise the limit, set GH_TOKEN (or GITHUB_TOKEN) to a GitHub token in the container environment and recreate the container: GitHub allows 60 requests an hour per IP address without a token and 5,000 with a personal access token")
-		slog.Warn("tools: GitHub's rate limit for requests without a token was reached; tool version checks and GitHub release installs fail until it resets", attrs...)
+			"hint", retry+". GitHub allows 60 requests an hour per IP address without a token and 5,000 with a personal access token: if the tool list reaches that limit, set GH_TOKEN (or GITHUB_TOKEN) to a GitHub token in the container environment and recreate the container")
+		slog.Warn("tools: a job failed because a GitHub read without a token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts", attrs...)
 	}
 }
