@@ -23,11 +23,11 @@ function readStaticAsset(name: string): string {
   return readFileSync(resolve(fixtureRoot(), `../static/${name}`), "utf8");
 }
 
-// The module specifiers app.ts hands the browser: static and side-effect imports,
-// `export ... from` re-exports and literal `import()` specifiers, read from the
-// TypeScript AST (a regex misses forms like `import { "x" as x } from
-// "@scope/pkg"`, and an empty result passes forever). `import type` is skipped:
-// tsc erases it.
+// The module specifiers a TypeScript source hands the browser (app.ts and the
+// vendored sources): static and side-effect imports, `export ... from`
+// re-exports and literal `import()` specifiers, read from the AST (a regex misses
+// forms like `import { "x" as x } from "@scope/pkg"`, and an empty result passes
+// forever). Type-only imports and exports are skipped: tsc erases them.
 function browserResolvedSpecifiers(source: string): string[] {
   const parsed = ts.createSourceFile("app.ts", source, ts.ScriptTarget.ESNext, true);
   const specifiers: string[] = [];

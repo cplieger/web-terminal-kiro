@@ -870,14 +870,8 @@ func kiroSetting(key, value string) pin.Assertion {
 	return pin.Assertion{Name: key, Args: []string{"settings", key, value}}
 }
 
-// configMountDir is the persistent bind mount every deployment gives this
-// container, fixed by the image rather than configurable. The env knob that used to
-// name it is DELETED and the deletion is guarded (tests/shell/pins_export_test.sh):
-// it relocated only toolbelt's three metadata files while the artifacts they
-// describe, $HOME and the kiro-cli install root all stayed put, so its only
-// reachable effect was splitting one subsystem across two volumes. What this path
-// still decides is whether this process has a /config to persist into at all, plus
-// the base the tools root is derived from when no entrypoint exported one.
+// configMountDir is the image's fixed persistence path, the bind mount every
+// deployment gives this container.
 const configMountDir = "/config"
 
 // baseTools carries startTools's inputs (resolved paths + the catalog-refresh
@@ -1432,22 +1426,17 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 	warnIfNoLSPEnabled(eng, manifestPath)
 }
 
-// manifestPathFor names toolbelt's manifest inside a tools root, mirroring the
-// library's documented <ConfigDir>/tools.json layout. ONE derivation site, so an
-// operator-facing record cannot name a different file than the engine reads — the
-// drift that left the hints pointing at the pre-move /config/tools.json.
+// manifestPathFor names toolbelt's manifest inside a tools root, by toolbelt's
+// <ConfigDir>/tools.json convention, for this app's operator messages.
 func manifestPathFor(toolsRoot string) string {
 	return filepath.Join(toolsRoot, "tools.json")
 }
 
 // warnIfNoLSPEnabled logs the code-intelligence nudge when no language-server entry
 // is enabled: kiro-cli scans PATH for language servers at session start, so a box
-// without one silently lacks code intelligence.
-//
-// manifestPath is threaded through as its own field rather than spelled into the hint
-// prose, because a restated path drifts — these hints named /config/tools.json
-// literally and went stale when the manifest moved. The hint text stays FIXED so it
-// cannot grow an input-derived tail (CWE-532).
+// without one silently lacks code intelligence. The manifest path is its own attribute
+// and the hint text stays fixed, so the hint cannot grow an input-derived tail
+// (CWE-532).
 func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 	inv, err := e.Inventory()
 	if errors.Is(err, toolbelt.ErrShuttingDown) {
@@ -1576,8 +1565,7 @@ const (
 // ordinary causes: a `go run` outside the container, a kernel older than 5.19, a seccomp
 // profile refusing clone3, or an entrypoint whose cgroup remount did not run. It costs
 // ONLY the per-session peak numbers, because the engine reaps a closed session's
-// surviving tree from an inherited environment marker with no host support — which is
-// also why this container no longer asks for CAP_SYS_ADMIN.
+// surviving tree from an inherited environment marker with no host support.
 func startContainment() *terminal.Containment {
 	c, err := terminal.NewContainment(containCgroupRoot, containCgroupPrefix, slog.Default())
 	if err != nil {

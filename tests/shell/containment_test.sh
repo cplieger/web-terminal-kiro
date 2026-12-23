@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # enable_session_containment() and the capability-drop re-exec after it. An image
 # smoke reaches only one branch (the remount needs CAP_SYS_ADMIN), and a failing
-# re-exec means a container that never boots, so this pins against the real
-# entrypoint text that the drop is never fatal unless CAP_SYS_ADMIN is held and
-# cannot be dropped.
+# re-exec means a container that never boots. Against the real entrypoint text,
+# this pins the pre-flight before the exec and its fallback: a failed pre-flight
+# is fatal only while CAP_SYS_ADMIN is effective, and otherwise the boot goes on.
 
 # Lint:
 #   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.

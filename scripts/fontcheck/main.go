@@ -74,9 +74,10 @@ var contractProperties = [4]string{"font-family", "font-synthesis", "font-size",
 const fontMonoProperty = "--font-mono"
 
 // descriptorPairs is the exact set of @font-face descriptor sets each family
-// must declare: the overlay publishes one upright face, and the four sets route
-// every weight and style to it; checkContract's font-synthesis clause covers
-// what a matching face still leaves to synthesis.
+// must declare: the overlay publishes one upright face, and the four required
+// weight/style pairs (400 or 700, normal or italic) route to it;
+// checkOverlayIsOneAsset checks the shared asset, and checkContract's
+// font-synthesis clause covers what a matching face still leaves to synthesis.
 var descriptorPairs = [4]faceKey{
 	{weight: "400", style: "normal"},
 	{weight: "700", style: "normal"},
@@ -86,10 +87,10 @@ var descriptorPairs = [4]faceKey{
 
 // cellContract is the subset of the released cell.json this gate reads. The
 // remaining fields (the companion's unitsPerEm, advance and vertical metrics,
-// the drawn frame, the generated codepoint ranges) describe the FONT FILE: they
-// travel under the same release digest as the font, and the font repo's
-// tests/geometry tier asserts them against that font. What a consumer owes is
-// the CSS-side cell those numbers were chosen for.
+// the drawn frame, the generated codepoint ranges) describe the FONT FILE and
+// travel under the same release digest as the font (the package comment says
+// who checks them). What a consumer owes is the CSS-side cell those numbers were
+// chosen for.
 type cellContract struct {
 	Companion struct {
 		Family string `json:"family"`
@@ -427,9 +428,8 @@ func remediation() string {
 // A narrow reader over the built bundle, not a CSS parser: it strips comments
 // (the UI's own prose names ascent-override, line-height and --font-mono), then
 // records each declaration block with its prelude and enclosing at-rule. It
-// answers "which declaration comes last"; cascadeReasons refuses the bundles
-// where that may not win: any @layer, an important declaration, or a contract
-// property declared by more than one matching rule.
+// answers "which declaration comes last", and cascadeReasons owns the refusals
+// for every bundle where that may not be the declaration that wins.
 
 var (
 	// A declaration value runs to the first `;` or the end of the block. The
@@ -516,10 +516,12 @@ func enclosingAt(ancestors []string) string {
 	return ""
 }
 
-// rulesFor returns every style rule with a selector whose last whitespace-separated
-// field carries class as a whole token (hasClassToken): `.term`, `.term:focus` and
-// `.term.wt-with-tabbar` match, `.term-row` does not. Matching those forms is what
-// lets the cascade check see a higher-specificity override.
+// rulesFor returns every style rule whose prelude, split as text at each comma,
+// has a fragment whose last whitespace-separated field carries class as a whole
+// token (hasClassToken): `.term`, `.term:focus` and `.term.wt-with-tabbar` match,
+// `.term-row` does not, and a comma inside a functional pseudo-class splits too.
+// Matching those forms is what lets the cascade check see a higher-specificity
+// override.
 func rulesFor(rules []cssRule, class string) []cssRule {
 	var found []cssRule
 	for _, r := range rules {

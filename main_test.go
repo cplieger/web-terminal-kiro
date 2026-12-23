@@ -59,7 +59,7 @@ esac
 // and pins the guard's contract: a logged-out CLI (whoami exits 1) gets the
 // DEVICE-flow login before chat — the only sign-in flow that works from a
 // browser terminal on a headless container (the default flow tries to open a
-// local browser, fails, and used to leave a dead session wedging the page) —
+// local browser and fails, leaving a dead session that wedges the page) —
 // and a logged-in CLI goes straight to chat with no login call.
 func TestSessionCommand_loginGuard(t *testing.T) {
 	cases := []struct {
@@ -208,16 +208,9 @@ func writeToolsManifest(t *testing.T, configDir, manifest string) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatalf("create tools root: %v", err)
 	}
-	// MkdirAll's mode is a REQUEST, not a setting: it is masked by the umask
-	// and, on a filesystem carrying an inheritable group-write ACL, the
-	// directory is born group-writable whatever was asked for (measured on a
-	// ZFS nfs4acl dataset: 0770 from a 0o700 MkdirAll -- the same condition
-	// this app's own docs record for pin's install root, where
-	// "os.MkdirAll with dirMode = 0o755 cannot beat a ZFS inheritable ACL").
-	// toolbelt's VerifyRootIntegrity then refuses to construct the engine over
-	// a group-writable managed root, so every test below reaches the
-	// root-integrity refusal instead of the shape it means to exercise. Chmod
-	// is the only call that SETS the mode.
+	// A ZFS inheritable NFSv4 ACL can leave a 0o700 MkdirAll group-writable
+	// (0770), and toolbelt's VerifyRootIntegrity refuses a group-writable managed
+	// root; Chmod makes the root private for this helper's callers.
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatalf("make the tools root private: %v", err)
 	}
@@ -259,16 +252,11 @@ func TestStartTools_configDirMissing(t *testing.T) {
 	}
 }
 
-// TestStartTools_configDirUnusable pins the third and fourth stat outcomes,
-// which used to collapse into the missing-dir path: a config path that is a
-// regular FILE, and one whose stat FAILS for a reason other than absence (a
-// self-referential symlink is a deterministic ELOOP). Both are a broken mount
-// of a production subsystem, not the deliberate out-of-container disable, so
-// they follow degraded-not-dead: the engine stays nil (no /api/tools mount) and
-// syncing reports false (sessions ungated) but state() reports "degraded" so
-// /healthz carries the informational tools field instead of omitting it and
-// presenting a failed subsystem as intentionally off. Serial: mutates the global
-// default logger.
+// TestStartTools_configDirUnusable pins two stat outcomes: a config path that is
+// a regular file, and one whose stat fails for a reason other than absence (a
+// self-referential symlink gives ELOOP). Both are a broken mount, so they are
+// degraded-not-dead: no engine, sessions ungated, and state "degraded" so
+// /healthz reports the tools field. Serial: swaps the default logger.
 func TestStartTools_configDirUnusable(t *testing.T) {
 	loop := filepath.Join(t.TempDir(), "loop")
 	if err := os.Symlink(loop, loop); err != nil {
@@ -317,28 +305,18 @@ func TestStartTools_configDirUnusable(t *testing.T) {
 	}
 }
 
-// TestStartTools_engineStartFailure pins degraded-not-dead for a NON-integrity
-// engine failure: a manifest in the retired v1 format fails toolbelt.New (strict
-// v2 schema), and startTools logs the Error and continues without an engine
-// instead of taking the server down. Unlike the missing-config-dir path (an
-// intentionally disabled subsystem: no engine, empty state, health omits the
-// tools field entirely), a FAILED production subsystem must stay visible: the
-// returned runtime carries state "degraded" so /healthz reports
-// {"status":"ok","tools":"degraded"} per the documented
-// tools=syncing|ok|degraded contract, while the engine stays nil and syncing
-// reports false so sessions remain ungated.
-//
-// It also pins the other half of the root-integrity wiring: this error is not a
-// *toolbelt.RootIntegrityError, so the errors.As recovery adds nothing and the
-// single failed-to-start line is all an operator gets — the integrity path's
-// per-root lines must not appear for every unrelated failure. Serial: mutates
-// the global default logger.
+// TestStartTools_engineStartFailure pins degraded-not-dead for a non-integrity
+// engine failure (a v1-format manifest fails toolbelt.New): startTools logs the
+// Error and continues with no engine, state "degraded" ("tools":"degraded" on
+// /healthz) and sessions ungated. The error is not a
+// *toolbelt.RootIntegrityError, so exactly one failed-to-start Error and no
+// per-root integrity line are logged. Serial: swaps the default logger.
 func TestStartTools_engineStartFailure(t *testing.T) {
 	records := capture.Default(t)
 
 	dir := t.TempDir()
-	// The manifest lives in the tools root now (ConfigDir == ToolsDir), so that
-	// is where a retired-format one has to be planted to be read at all.
+	// The manifest lives in the tools root (ConfigDir == ToolsDir), so that is
+	// where a retired-format one has to be planted to be read at all.
 	writeToolsManifest(t, dir, `{"runtimes":{"node":{"enabled":false}}}`)
 
 	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
@@ -472,19 +450,11 @@ func TestStartTools_bootConvergenceLiftsGate(t *testing.T) {
 	}
 }
 
-// TestStartTools_toolsRootResolution pins the tool subsystem's ONE root: the
-// engine's ConfigDir (tools.json, tools-state.json, tool-catalog.cached.json)
-// and its ToolsDir (bin/opt/npm/python) are the same directory, and both resolve
-// to the path the entrypoint exported and hardened (baseTools.toolsDir, from
-// KIRO_CLI_TOOLS_DIR) when it is set, falling back to <configDir>/tools only
-// outside the container where no pin is exported.
-//
-// Before this, the metadata followed a config knob while the artifacts followed
-// the entrypoint's export, so the two halves of one subsystem could sit on
-// different volumes: state describing a tree that was not there, and a
-// hand-authored manifest the engine no longer read. Observable because
-// toolbelt.New creates <ToolsDir>/bin (its single PATH dir) and seeds
-// <ConfigDir>/tools.json as it starts.
+// TestStartTools_toolsRootResolution pins the tool subsystem's one root: the
+// engine's ConfigDir and ToolsDir are the same directory, the one the entrypoint
+// exported and hardened (KIRO_CLI_TOOLS_DIR) when set, else <configDir>/tools
+// outside the container. toolbelt.New creates <ToolsDir>/bin and seeds
+// <ConfigDir>/tools.json, which makes both observable.
 func TestStartTools_toolsRootResolution(t *testing.T) {
 	for name, exportRoot := range map[string]bool{
 		"the exported root wins over the derivation":     true,
@@ -516,8 +486,7 @@ func TestStartTools_toolsRootResolution(t *testing.T) {
 					t.Errorf("stat %s = %v; want the engine's %s under the resolved tools root (the tree entrypoint.sh hardened and every session has on PATH)", filepath.Join(wantRoot, entry), err, entry)
 				}
 			}
-			// The metadata must not stay at the mount root, which is where the
-			// deleted config knob used to put it.
+			// The metadata must not land at the mount root.
 			if _, err := os.Stat(filepath.Join(configDir, "tools.json")); err == nil {
 				t.Errorf("the manifest was seeded at %s, beside the mount instead of inside the tools tree it describes", filepath.Join(configDir, "tools.json"))
 			}
@@ -639,15 +608,13 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 	}
 }
 
-// TestHostAllowlist pins the ALLOWED_HOSTS anti-DNS-rebinding gate
-// through the real middleware stack (buildHandler): a rebinding attack makes
-// an attacker-controlled hostname resolve to this server, so Origin and Host
-// AGREE and an Origin check alone admits both session creation and the
-// /ws upgrade — the exact-host allowlist must reject those requests BEFORE
-// the terminal routes, while an explicitly allowed Host still reaches them.
-// Also pins canonicalization (port/case/trailing dot/IPv6 spelling), that
-// X-Forwarded-Host cannot bypass the check, that the cross-origin guard still
-// runs AFTER an allowed host, and that an unset allowlist checks no Host.
+// TestHostAllowlist pins the ALLOWED_HOSTS anti-DNS-rebinding gate through
+// buildHandler: a rebound hostname makes Origin and Host agree, so the exact-host
+// allowlist must refuse session creation and the /ws upgrade before the terminal
+// routes. Also pins canonicalization, that X-Forwarded-Host cannot bypass it,
+// that the cross-origin guard still runs after an allowed host, and that an
+// explicitly nil policy checks no Host (an empty setting answers only loopback:
+// TestHostAllowlist_blankConfigurationAnswersOnlyLoopback).
 func TestHostAllowlist(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/sessions", func(w http.ResponseWriter, _ *http.Request) {
@@ -735,15 +702,12 @@ func TestHostAllowlist(t *testing.T) {
 	})
 }
 
-// TestHostAllowlist_loopbackCarveOut pins the container-internal carve-out
-// through the real middleware stack: with a browser-facing allowlist that
-// names NO loopback entry, the image's own consumers — the Docker healthcheck
-// (Host 127.0.0.1) and in-container tools clients (Host localhost) — must
-// still be admitted because BOTH their socket peer and Host are loopback,
-// while each attack shape the gate exists for stays rejected: a same-host
-// browser hit by DNS rebinding presents a loopback PEER but the attacker's
-// HOST (Host leg fails), and a remote client forging Host: 127.0.0.1 is not
-// a loopback PEER (peer leg fails). A malformed RemoteAddr fails closed.
+// TestHostAllowlist_loopbackCarveOut pins the container-internal carve-out: with
+// an allowlist naming no loopback entry, the healthcheck (Host 127.0.0.1) and
+// in-container clients (Host localhost) are admitted because socket peer and Host
+// are both loopback, while a DNS-rebound browser (loopback peer, attacker's Host)
+// and a remote client forging Host 127.0.0.1 stay refused. A malformed RemoteAddr
+// fails closed.
 func TestHostAllowlist_loopbackCarveOut(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, _ *http.Request) {
@@ -955,11 +919,8 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 1 {
 			t.Errorf("log = %q, want exactly one %q Warn (no enabled language server; got %d)", records.Messages(), warnMsg, got)
 		}
-		// The nudge tells an operator to edit a file, so it must name the file the
-		// engine actually reads. Both hints used to spell "/config/tools.json"
-		// literally and went stale when the manifest moved under /config/tools/,
-		// sending the operator to a path that no longer exists. Pinning the field
-		// to the resolved path is what makes that regression fail here.
+		// The nudge tells an operator to edit a file, so its field must name the
+		// file the engine reads: the resolved path, never a spelled-out one.
 		// AttrValue (substring), not AttrValueExact: warnMsg is the stable prefix
 		// the count assertions key on, while the emitted message carries a
 		// "; kiro code intelligence will be limited" tail.
@@ -1105,15 +1066,10 @@ func TestAllowedHosts(t *testing.T) {
 	})
 }
 
-// TestSessionCommand_missingBinaryAborts pins the guard script's first
-// branch, which the fakeCLI-based tests never reach (their stub always
-// exists): when the configured kiro-cli path does not resolve (a failed
-// first-boot install on the persistent volume), the wrapper exits non-zero
-// with the operator-facing install hint -- naming /healthz -- and never
-// falls through to the device-flow login or chat. Without this branch the
-// user would instead see the misleading "not signed in" explainer followed
-// by a shell command-not-found error (verified by running the script with
-// the guard removed).
+// TestSessionCommand_missingBinaryAborts pins the guard script's first branch,
+// which the fakeCLI tests never reach: when the kiro-cli path does not resolve,
+// the wrapper exits non-zero with the install hint naming /healthz and never
+// falls through to the login or the chat.
 func TestSessionCommand_missingBinaryAborts(t *testing.T) {
 	cliPath := filepath.Join(t.TempDir(), "no-such-kiro-cli")
 
@@ -1152,14 +1108,10 @@ func TestEmbeddedRequiredToolsNonEmpty(t *testing.T) {
 }
 
 // TestAwaitBootConvergence_waitFailureLiftsGateDegraded pins the Wait-error
-// branch of awaitBootConvergence, which the startTools-driven tests cannot
-// reach (they always hand it a real job ID): when the engine cannot report
-// the boot reconcile job's outcome (Wait errors, e.g. an unknown job id),
-// the verdict must be recorded as "degraded" exactly once -- the gate-lift
-// invariant that keeps session creation from answering 503 "tools
-// installing" forever -- and the failure must be operator-visible as the
-// boot-reconcile-wait Warn. Serial: capture.Default mutates the
-// process-global default logger.
+// branch, reached here with an unknown job id (startTools always passes a real one,
+// and a context error takes its own branch): the verdict is recorded as "degraded"
+// exactly once, so the gate lifts, and the boot-reconcile-wait Warn is logged.
+// Serial: swaps the default logger.
 func TestAwaitBootConvergence_waitFailureLiftsGateDegraded(t *testing.T) {
 	records := capture.Default(t)
 	dir := t.TempDir()
@@ -1560,23 +1512,13 @@ const (
 	trustedUIDsBadHint = "each entry is a single numeric uid greater than 0 (e.g. 1000,1001); root is trusted already, and every identity listed must be at least as privileged as this server"
 )
 
-// TestParseTrustedInstallUIDs pins the whole TRUSTED_INSTALL_UIDS contract:
-// the EMPTY default (no trust grant, so pin's custody check applies in
-// full), the drop-the-unusable-keep-the-rest posture, the two numeric shapes that
-// are rejected as well as non-numeric text (0 is root, which the library trusts
-// anyway; a negative is not an identity), deduplication, first-seen order, and
-// the by-name-and-count-only warning.
-//
-// Order is asserted exactly rather than as a set, because it is the property that
-// makes the value handed to the library reproducible for an operator reading the
-// list back.
-//
-// Two forms of the confidentiality assertion: a needle sweep proves a specific
-// value stayed out, and assertAttrSchema pins the record's EXACT attr set so a
-// value reaching the log under any name, in any shape, fails even where a needle
-// would be vacuous (the fixed hint necessarily contains "1000", "1001" and "0").
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestParseTrustedInstallUIDs pins the TRUSTED_INSTALL_UIDS contract: empty by
+// default (no trust grant), unusable entries dropped and the rest kept, 0 and
+// negatives refused like non-numeric text, deduplication, first-seen order
+// (asserted exactly, so the value is reproducible), and a warning by name and
+// count only. assertAttrSchema pins the record's exact attr set, which covers the
+// numeric cases whose text already appears in the fixed hint ("1000", "1001",
+// "0"), where a needle sweep would be vacuous. Serial: swaps the default logger.
 func TestParseTrustedInstallUIDs(t *testing.T) {
 	const key = "TRUSTED_INSTALL_UIDS"
 	const token = "s3cr3t-token-abc123"
@@ -1787,27 +1729,12 @@ func awaitAccessLines(t *testing.T, rec *capture.Recorder, path string, want int
 	}
 }
 
-// TestAccessLogSkipsOnlyCompletedUpgrades is the payoff test for the access
-// log's move from a local willUpgrade predicate (a request-shaped PREDICTION of
-// what the engine's websocket.Accept would admit) to httpserver.WithSkipUpgrades (a
-// response-shaped OUTCOME: a recorded 101 or a bare hijack). It drives a REAL
-// handshake against the engine over a real server, because that is the only way
-// the outcome exists at all: no fake mux can be skipped by this option, and a
-// predicate test could only ever restate the app's own guess.
-//
-// One completed upgrade, then every refusal shape, then the count check that
-// ties them together: the number of /ws access lines must equal the number of
-// REFUSALS, so the completed upgrade contributed none and no refusal was
-// swallowed. Two of the refusals are the cases the deleted predicate got WRONG
-// and could not have got right without copying more of coder/websocket into this
-// app — a malformed Sec-WebSocket-Key VALUE (Accept base64-decodes it and
-// requires 16 bytes; the predicate only counted the field) and the cross-origin
-// 403 (the predicate deliberately did not model the engine's origin policy).
-// Both were suppressed as if they had upgraded, losing status, duration, request
-// id and client ip for exactly the requests an operator greps for when a browser
-// cannot attach.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestAccessLogSkipsOnlyCompletedUpgrades drives a real handshake against the
+// engine, because httpserver.WithSkipUpgrades skips on the response (a recorded
+// 101 or a hijack). The /ws access lines must equal the refusals: a completed
+// upgrade logs none and no refusal is swallowed, including a malformed
+// Sec-WebSocket-Key value and the cross-origin 403. Serial: swaps the default
+// logger.
 func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 	rec := capture.Default(t)
 	mux, _, csp, id := mustStartSession(t, newTestDeps(true))
@@ -1867,15 +1794,13 @@ func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			// The predicate counted this header; Accept decodes it. This 400 was
-			// silently suppressed before.
+			// Accept decodes this header, so a malformed value is refused with 400.
 			name:       "a malformed Sec-WebSocket-Key VALUE is answered 400 and logged",
 			mangle:     func(r *http.Request) { r.Header.Set("Sec-WebSocket-Key", "not-base64-16-bytes") },
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			// The engine's own origin policy, which the predicate deliberately
-			// did not model — so this 403 was suppressed too.
+			// The engine's own origin policy refuses this upgrade with 403.
 			name:       "a cross-origin upgrade is answered 403 and logged",
 			mangle:     func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") },
 			wantStatus: http.StatusForbidden,
@@ -1912,21 +1837,12 @@ func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 	}
 }
 
-// TestAccessLogKeepsStreamPathRefusals pins the half of the stream skip that the
-// SSE path skip could quietly break. The skip rules are evaluated BEFORE the
-// chain runs, so a BARE path skip (httpserver.WithSkipPaths) on the SSE route would
-// also swallow the 403 hostPolicy.Middleware writes — WriteError logs nothing
-// itself and the engine handler never runs — leaving a wrong-Host or DNS-rebound
-// attempt on this unauthenticated PTY with no record anywhere (CWE-778). That is
-// why the SSE skip is a predicate carrying a hostPolicy.Allows conjunct, and
-// this test is the only thing standing between that conjunct and a simplifying
-// edit.
-//
-// The /ws leg needs no conjunct and is asserted for the same reason from the
-// other side: WithSkipUpgrades cannot suppress a 403, because a rejected request
-// never switched protocols.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestAccessLogKeepsStreamPathRefusals pins that the SSE skip keeps the 403
+// hostPolicy.Middleware writes: skip rules run before the chain, so a bare path
+// skip would leave a wrong-Host or DNS-rebound attempt on this unauthenticated
+// PTY with no record (CWE-778); the skip predicate carries a hostPolicy.Allows
+// conjunct. WithSkipUpgrades cannot suppress a /ws 403, which never switched
+// protocols. Serial: swaps the default logger.
 func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 	rec := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
@@ -2291,16 +2207,10 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	}
 }
 
-// TestStartTools_logsTheGatedWindowOpening pins the one record that marks the
-// gated window OPENING. The terminal boot-convergence records (converged /
-// degraded / cancelled) are all asserted elsewhere, but they only say when the
-// gate lifted: without this Info line an operator staring at 503 "tools
-// installing" answers has nothing saying the gate is closed, since when, or
-// which toolbelt job to correlate with the engine's own job-timeout and
-// job-failed warnings. The job attribute is what makes that correlation
-// possible, so it is asserted as well as the message.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestStartTools_logsTheGatedWindowOpening pins the Info record that marks the
+// gated window opening, with its job attribute: it tells an operator facing 503
+// "tools installing" that the gate is closed, since when, and which toolbelt job
+// to correlate. Serial: swaps the default logger.
 func TestStartTools_logsTheGatedWindowOpening(t *testing.T) {
 	const msg = "tools: boot convergence started"
 	records := capture.Default(t)
@@ -2337,8 +2247,8 @@ func TestStartTools_logsTheGatedWindowOpening(t *testing.T) {
 	}
 }
 
-// TestWarnIfToolsBinUnreachable pins the PATH-reachability nudge added for h-f1:
-// its CONDITION (both arms) and its level. Nothing else asserts it, so the check
+// TestWarnIfToolsBinUnreachable pins the PATH-reachability nudge: its CONDITION
+// (both arms) and its level. Nothing else asserts it, so the check
 // could invert, go silent, or move to Error with the suite green -- and it fires on
 // every bare `go run`, which is a supported shape, so its wording has to name an
 // action that shape's reader can take.
@@ -2489,8 +2399,8 @@ func TestToolsStatus_watchConvergenceReturnsToUnknownOnAFailedRecount(t *testing
 	s := newToolsStatus()
 	var fail atomic.Bool
 	// Unbuffered: each FAILING recount blocks inside the fake counter until the
-	// test acknowledges it, and that ordering is what replaces the sleep this
-	// test used to carry. A sleep cannot do this job: under load the watcher may
+	// test acknowledges it, and that ordering is what the test relies on. A
+	// sleep cannot do this job: under load the watcher may
 	// not process the poke in time, and the assertion then reads the
 	// pre-failure (7, true) state and fails spuriously.
 	entered := make(chan struct{})
@@ -2673,11 +2583,8 @@ func drainPoke(s *toolsStatus) {
 	}
 }
 
-// The stage field is the discriminator that replaced five named ERROR messages.
-// Consolidating them into one exit-site line removed the only thing a log query
-// or alert rule could key on, and three of the five names do not even survive as
-// substrings of the wrapped error. These tests pin the replacement: a stable
-// VALUE per startup stage, always present.
+// The stage field is what a log query or alert rule keys a startup failure on:
+// these tests pin a stable VALUE per startup stage, always present.
 
 func TestStageOf(t *testing.T) {
 	t.Parallel()
@@ -2856,14 +2763,9 @@ func TestParseCatalogRefreshStillWarnsByName(t *testing.T) {
 }
 
 // setupLoggingStderr runs setupLogging with os.Stderr replaced by a pipe and
-// returns everything the handler it INSTALLED wrote while doing so. Nothing
-// cheaper works: setupLogging's own slogx.Setup replaces the default logger, so
-// capture.Default's handler is gone before the warning is emitted, and
-// slogx.NewHandler reads os.Stderr at construction — which is exactly why the
-// swap has to happen before the call and is enough to observe it.
-//
-// Every global is restored on cleanup, so a later test sees the process it
-// started with.
+// returns what the handler it installed wrote: slogx.Setup replaces the default
+// logger and slogx.NewHandler reads os.Stderr at construction, so the swap must
+// come before the call. Every global is restored on cleanup.
 func setupLoggingStderr(t *testing.T) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -2967,7 +2869,7 @@ func TestSetupLoggingInstallsTheParsedLevelAndWarnsByNameOnly(t *testing.T) {
 	}
 }
 
-// TestKiroSettingsRequiresOnlyTheAutoUpdateGate pins the integrity gate this app now
+// TestKiroSettingsRequiresOnlyTheAutoUpdateGate pins the integrity gate this app
 // writes itself: app.disableAutoupdates set to true, once, and the only Required
 // assertion, so a kiro-cli that could replace its verified binary withholds readiness
 // while a failing best-effort setting only warns.

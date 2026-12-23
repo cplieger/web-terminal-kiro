@@ -200,8 +200,9 @@ func TestSessionCreateGate_kiroComposesWithTools(t *testing.T) {
 // TestKiroRescan_loopbackOnlyAndPostOnly pins the repair hook's admission through
 // mountLoopback (httpserver.LoopbackOnly), the only guard on a route that spawns
 // subprocesses: a loopback socket peer and Host, no proxy or browser provenance
-// header, POST only. A GET answers 405, because the catch-all "/" static pattern
-// would otherwise take it.
+// header, POST only. An admitted GET answers 405 with Allow: POST from the
+// method-agnostic mount beside the POST pattern (the catch-all "/" static
+// pattern would otherwise take it).
 func TestKiroRescan_loopbackOnlyAndPostOnly(t *testing.T) {
 	newMux := func(t *testing.T, rescan func(context.Context) (bool, error)) *http.ServeMux {
 		t.Helper()

@@ -478,9 +478,9 @@ harden_config_dir "$HOME/.ssh"
 warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
 
 # The install root's two glob levels: version directories, dispatchers and their
-# contents. The root's mode says nothing about them, so each is tightened and a
-# rewritable one arms the taint; a symlinked entry arms it too, and a child
-# reached through a symlinked parent is skipped (below).
+# contents. The root's mode says nothing about them: an entry that is a symlink,
+# is group/other-writable or has an unreadable mode arms the taint, and a
+# writable one is tightened.
 for version_entry in "$TOOLS/kiro-cli-versions"/* "$TOOLS/kiro-cli-versions"/*/*; do
   # -L before -e: [ -e ] dereferences, so testing it first would skip a
   # dangling symlink -- exactly as anomalous as a live one -- silently.

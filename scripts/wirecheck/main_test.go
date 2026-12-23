@@ -187,12 +187,12 @@ func lineInvokesTheGate(line string) bool {
 		if !strings.HasPrefix(seg, bin+" ") || !gateFlagsPresent(seg) {
 			continue
 		}
-		// From the build segment onward a `;`, `|` or `&` is refused: each can mask
-		// the gate's or the build's status (a masked build runs a stale or absent
-		// binary), while an earlier segment may legitimately carry a `;`. The `&&`
-		// split already removed the chain separators, so any `&` left in the joined
-		// later segments is a background operator: `&` applies to the whole
-		// AND-list, so `<gate> && true & echo done` backgrounds the gate too.
+		// From the build segment onward a `;`, `|` or `&` is refused, so the build
+		// and the gate stay standalone commands of the `&&` chain (a masked build
+		// status runs a stale or absent binary); an earlier segment may carry a `;`.
+		// The scan is conservative: it refuses any `&` left after the `&&` split,
+		// a background operator or not, since `&` applies to the whole AND-list
+		// (`<gate> && true & echo done` backgrounds the gate too).
 		rest := segments[built:]
 		if strings.ContainsAny(strings.Join(rest, "&&"), ";|") ||
 			strings.Contains(strings.Join(rest, ""), "&") {
@@ -371,8 +371,8 @@ func TestLineRunsTheGateUnbuilt(t *testing.T) {
 }
 
 // TestRun_delegatesToTheEngineRule pins that run routes the engine's verdict
-// without inverting or swallowing it, in both directions and at the exclusive
-// boundary; the engine owns the rule's own table.
+// without inverting or swallowing it, in both directions and at the inclusive
+// minimums on both sides; the engine owns the rule's own table.
 func TestRun_delegatesToTheEngineRule(t *testing.T) {
 	cases := map[string]struct {
 		clientRev, clientMinServer int
