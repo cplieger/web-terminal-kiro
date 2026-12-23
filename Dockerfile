@@ -122,9 +122,9 @@ COPY required-tools.txt bundled-tools.json ./
 # required-tools.txt name resolves for linux amd64 and arm64. Renovate moves
 # TOOL_CATALOG_VERSION and the digest in one PR (the `# repin:` marker below).
 # renovate: datasource=github-releases depName=cplieger/tool-catalog
-ARG TOOL_CATALOG_VERSION=v2026.12.21
+ARG TOOL_CATALOG_VERSION=v2026.12.23
 # repin: dep=cplieger/tool-catalog url=https://github.com/cplieger/tool-catalog/releases/download/{version}/tool-catalog.json
-ARG TOOL_CATALOG_SHA256=dfdc11a733bc02391a248cf06be7b0088da3b649e83e04a177fa2f02182ffbb6 # tool-catalog v2026.07.24.1907
+ARG TOOL_CATALOG_SHA256=d2114c6fab57b561403cbdd1ac0cd2467d27b93b7d25d0b76c50010e3ab6650f # tool-catalog v2026.07.24.1907
 ARG TOOL_CATALOG_URL=https://github.com/cplieger/tool-catalog/releases/download/${TOOL_CATALOG_VERSION}/tool-catalog.json
 # The verifier is the toolbelt module go.mod requires (a `tool` directive), so
 # `go tool toolcatalog` is always the version the engine links, and resolving it
