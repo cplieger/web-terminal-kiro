@@ -1,22 +1,12 @@
 #!/usr/bin/env bash
-# warn_legacy_tool_metadata(): tell the operator that tool metadata left at its
-# pre-$TOOLS location is IGNORED, and touch nothing.
-#
-# The tool manifest moved from /config into /config/tools as a clean break, so an
-# upgraded volume keeps three unread files at the old paths while the engine seeds
-# a fresh manifest beside the tree. The engine cannot report that (from its side
-# the volume looks fresh), which is the whole reason this notice exists — and the
-# reason its behaviour is worth pinning is that the function it replaced DID move
-# those files. The no-op assertion below is what stops that migration coming back
-# by accident.
-#
-# Lint directives for this whole file, each against a stated guarantee rather than
-# an assumption:
-#   SC2015 - the assertion form `[ cond ] && ok "..." || no "..."` cannot mis-fire,
-#     because lib.sh's ok/no return 0 unconditionally by design (see their comment).
-#   SC2329 - the fatal stub below is invoked INDIRECTLY, by the extracted function
-#     it shadows, which shellcheck cannot see. It must never be reached; that is
-#     the assertion.
+# warn_legacy_tool_metadata(): tell the operator that tool metadata at the /config
+# root is ignored, and touch nothing. The engine cannot report it (from its side
+# the volume looks fresh); the no-op assertion keeps the notice from becoming a
+# migration.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
+#   SC2329: the fatal stub runs inside the extracted function, and must never run.
 # shellcheck disable=SC2015,SC2329
 set -u
 
@@ -124,16 +114,9 @@ fi
   || no "boot abort" "fataled=$FATALED rc=$RC"
 
 # --- it is a NOTICE: nothing is moved, deleted or created ----------------------
-# THE assertion of this file. The predecessor mv'd these three files into the
-# tools tree and recorded a marker; a clean break means the boot path does none of
-# that, and only a before/after comparison of both trees can tell the difference
-# (the warning above is identical either way). Content-aware, so an in-place
-# rewrite fails it too.
-#
-# The tree is re-seeded FRESH here rather than reusing the case above: the bait a
-# migration would take is three files sitting at the OLD path, and a second call
-# on a tree the first call already moved is a no-op for a migration too. Measured
-# — with the mv reintroduced, comparing around the second call passed.
+# Only a content-aware before/after comparison of both trees tells a notice from a
+# migration (the warning is the same either way). The tree is re-seeded fresh: a
+# second call on an already-moved tree is a no-op for a migration too.
 mk tools.json tools-state.json tool-catalog.cached.json
 BEFORE="$WORK/before.txt"
 AFTER="$WORK/after.txt"

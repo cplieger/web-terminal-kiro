@@ -184,16 +184,10 @@ func wantInts(want []int) attrCheck {
 	}
 }
 
-// assertAttrSchema pins the EXACT attribute set of the records at level
-// whose message contains msgSub: every attr must be in the schema (an
-// unexpected key fails), every attr's value must pass its check (a
-// truncated or transformed value under an ALLOWED key fails), and every
-// schema key must actually appear in EACH matching record (accounting is
-// per record, so two matching records cannot split the schema between
-// them and pass on their union). A needle sweep only catches content the
-// test already knows; this catches content under any name, of any length,
-// in any shape. Shared by the package's two credential boundaries (a
-// rejected TRUSTED_PROXIES entry and a rejected TRUSTED_INSTALL_UIDS entry).
+// assertAttrSchema pins the exact attribute set of each record at level whose
+// message contains msgSub: no key outside the schema, every value passing its
+// check, and every schema key present in each record (not across their union).
+// Unlike a needle sweep, it catches leaked content under any name or shape.
 func assertAttrSchema(t *testing.T, records *capture.Recorder, level slog.Level, msgSub string, schema map[string]attrCheck) {
 	t.Helper()
 	expected := slices.Sorted(maps.Keys(schema))
@@ -274,15 +268,10 @@ func captureTextLogAt(t *testing.T, level slog.Level) *bytes.Buffer {
 	return &buf
 }
 
-// TestBuildHandlerClientIPThreading proves the trusted-proxy set is
-// threaded into httpserver.WithClientIP and drives the access log's
-// client_ip field through the production middleware chain (buildHandler).
-// Two contracts: with NO trusted proxies the logged client_ip is the
-// unspoofable socket peer and a client-supplied X-Forwarded-For is ignored
-// (spoof-safe); with the socket peer inside the trusted set, client_ip
-// resolves to the real client from the trusted XFF. httptest.NewRequest
-// gives a fixed RemoteAddr of 192.0.2.1:1234. Mutates the process-global
-// default logger, so it runs serially (no t.Parallel).
+// TestBuildHandlerClientIPThreading pins the trusted-proxy set's threading into
+// httpserver.WithClientIP through buildHandler: with no trusted proxies the
+// logged client_ip is the socket peer and X-Forwarded-For is ignored; with the
+// peer trusted, it is the client from XFF. Serial: swaps the default logger.
 func TestBuildHandlerClientIPThreading(t *testing.T) {
 	const (
 		peerIP = "192.0.2.1"   // httptest.NewRequest default RemoteAddr host
@@ -343,27 +332,13 @@ func TestBuildHandlerClientIPThreading(t *testing.T) {
 	}
 }
 
-// TestBuildHandlerSkipsAccessLogForStreams pins the access-log wiring in
-// buildHandler: /api/sessions/events SSE must emit NO access-log line (it
-// never switches protocols, so the response-based WithSkipUpgrades can't
-// cover it), while a request to /ws that never becomes a stream -- no
-// upgrade headers, or a non-GET carrying them -- MUST be logged; a healthy
-// /healthz probe is suppressed at the default Info level while a
-// failing probe still emits at Warn/Error (that admitted-upgrade half lives
-// in TestAccessLogSkipsOnlyCompletedUpgrades).
-//
-// The token-bearing /api/sessions/ subtree must emit lines whose recorded
-// path is the token-free route template (a raw session id must never
-// appear) for the route shapes the server actually serves, and the
-// "(unmatched)" marker for a path that routes nowhere, while normal
-// requests still log their real path. Serial: swaps the process-global
-// default logger.
-//
-// It mounts the ENGINE's real session routes rather than hand-written
-// stand-ins, so this asserts the app agrees with the ENGINE's route table
-// instead of its own copy of it -- a version bump adding or renaming a
-// route now shows up here instead of silently logging the fail-closed
-// placeholder.
+// TestBuildHandlerSkipsAccessLogForStreams pins buildHandler's access-log
+// wiring: the SSE stream logs no line, a /ws request that never becomes a
+// stream is logged, a healthy /healthz probe is quiet at Info, and the
+// /api/sessions/ subtree logs the route template, never a session id
+// ("(unmatched)" for a path that routes nowhere). It mounts the engine's real
+// session routes, so a listed route that an engine bump renames shows here.
+// Serial: swaps the process-global default logger.
 func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 	buf := captureTextLog(t)
 
@@ -382,15 +357,10 @@ func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 	mux.HandleFunc("/probe", ok)
 
 	h := buildHandler(mux, nil, "default-src 'self'", nil)
-	// Every session route the engine actually serves, with the METHOD each
-	// is registered under (the templates are method-scoped, so a GET at a
-	// PUT-only route would route nowhere and prove nothing). pinned-title
-	// carries both of its verbs. The last entry is a subtree path matching
-	// NO engine route: it must not be reported as the legitimate
-	// {id}/title route, and its token must not leak. stream marks a route
-	// that only returns when the CLIENT disconnects -- driven with an
-	// already-cancelled context, so the handler unwinds immediately while
-	// still exercising the real SSE route.
+	// Every session route the engine serves, with the method it is registered
+	// under (a GET at a PUT-only route proves nothing). The last entry matches no
+	// engine route and must log neither the {id}/title template nor its token.
+	// stream routes run with an already-cancelled context so the handler unwinds.
 	for _, req := range []struct {
 		method, path string
 		stream       bool
@@ -416,20 +386,12 @@ func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
-	// A COMPLETE upgrade attempt cannot be exercised here: the skip is
-	// httpserver.WithSkipUpgrades, decided from the RESPONSE, and this mux has
-	// no /ws route to upgrade with -- a 404 is not a stream, so it is
-	// correctly logged. The admitted-upgrade case is
-	// TestAccessLogSkipsOnlyCompletedUpgrades, which drives a real
-	// handshake against the engine; what stays here is the REFUSAL half.
-	//
-	// 16 zero bytes, base64: a structurally valid Sec-WebSocket-Key, so the
-	// refused request below is refused for its METHOD and nothing else.
+	// Only the refusal half: a completed upgrade is decided from the response, and
+	// TestAccessLogSkipsOnlyCompletedUpgrades drives a real handshake. Here a POST
+	// carrying valid upgrade headers (the key is 16 zero bytes, base64) reaches a
+	// mux with no /ws route, never becomes a stream, and must keep its access line.
 	const wsKey = "AAAAAAAAAAAAAAAAAAAAAA=="
 
-	// A request carrying the upgrade HEADERS that never becomes a stream
-	// keeps its access line. Here it is refused for its method; over a
-	// real engine it answers 405 either way -- same silence removed.
 	badUpgrade := httptest.NewRequest(http.MethodPost, "/ws", http.NoBody)
 	badUpgrade.Header.Set("Upgrade", "websocket")
 	badUpgrade.Header.Set("Connection", "Upgrade")

@@ -1,47 +1,16 @@
 #!/usr/bin/env bash
-# secure_tools_dir(): tighten what we can, and never brick boot over a tree the
-# entrypoint does not own.
-#
-# The third argument encodes the app's failure posture. owned=1 is for the four
-# directories the entrypoint creates itself (/config, $TOOLS, $TOOLS/kiro-cli-bin,
-# $TOOLS/kiro-cli-versions) and the toolbelt engine's managed tree, every directory
-# its root-integrity check judges ($TOOLS/bin, opt, npm, npm/bin, npm/lib,
-# npm/lib/node_modules, python, python/bin, python/tools, python/interpreters),
-# which toolbelt.New creates in the server and the boot only repairs when a volume
-# already holds it. Two properties put a directory in that set and both are needed:
-# this image or toolbelt CREATES it, so a symlink or a plain file there is
-# unambiguously anomalous rather than the operator's shape, and a reinstall REPAIRS
-# its contents (the toolbelt engine reinstalls a tool it finds missing, the kiro-cli
-# manager reinstalls from the pinned archive), so refusing to boot costs a download
-# rather than data.
-#
-# The npm and python roots are in that set for the same reason $TOOLS/bin is:
-# $TOOLS/bin leads PATH and its entries are symlinks INTO opt/, npm/bin/ and
-# python/bin/, so root executes what those trees hold — and no leaf-file chmod
-# stops a foreign host user who can write the ROOT from replacing a launcher.
-# The lib, tools and interpreters dirs hold the code those launchers run, and the
-# engine refuses to start over any of them that is group- or other-writable.
-#
-# owned=0 is for $TOOLS/go and $TOOLS/go/bin, i.e. GOPATH/bin and its parent: on
-# PATH but never created and never repaired here, and holding no integrity-gated
-# binary (a `go install` lands whatever the operator asked for). This is a dev box
-# whose operator reshapes /config on purpose, and `fatal` sleeps 10s and exits, so
-# a boot that aborts on operator-owned state leaves no way in to fix it.
-#
-# Two halves below, and the second is not optional. The BEHAVIOURAL half drives the
-# extracted function against temp dirs, one owned value at a time. The CALL-SITE
-# half reads the shipped boot path and pins WHICH directory gets which value —
-# nothing about the function's own behaviour can see that, so without it, flipping
-# a fail-closed root to warn-only is a silent one-token edit.
-#
-# Lint directives for this whole file, each against a stated guarantee rather than
-# an assumption:
-#   SC2015 - the assertion form `[ cond ] && ok "..." || no "..."` cannot mis-fire,
-#     because lib.sh's ok/no return 0 unconditionally by design (see their comment).
-#   SC2016 - the call-site expectations below must stay single-quoted: they compare
-#     the LITERAL text of the shipped script ($TOOLS as written, unexpanded).
-#   SC2329 - the stat/chmod stubs below are invoked INDIRECTLY, by the extracted
-#     function they shadow, which shellcheck cannot see.
+# secure_tools_dir(): tighten what it can; never brick boot over a tree the
+# entrypoint does not own. owned=1 (fail closed) is for what this image or
+# toolbelt creates and a reinstall repairs: /config, $TOOLS, kiro-cli-bin,
+# kiro-cli-versions and the engine's managed tree ($TOOLS/bin leads PATH and
+# links into opt, npm and python). owned=0 (warn) is for $TOOLS/go and
+# $TOOLS/go/bin, which the operator shapes. The CALL-SITE half pins which
+# directory gets which value, which no behavioural assertion can see.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
+#   SC2016: the call-site patterns are literal entrypoint text.
+#   SC2329: the stat/chmod stubs run inside the extracted function.
 # shellcheck disable=SC2015,SC2016,SC2329
 set -u
 
@@ -213,14 +182,8 @@ unset -f stat
   || no "owned unverifiable tightening" "trusted a tighten it could not re-read"
 
 # --- the CALL SITES: which directories are fail-closed --------------------------
-# Everything above tests the function GIVEN an owned value. This half tests the
-# mapping, which is where the real risk lives: the policy is one token per call
-# site, so demoting a fail-closed root to warn-only is a two-character edit that
-# no behavioural assertion can notice.
-#
-# Field 4 of a call is the `owned` argument; ABSENT means the function's own
-# default (`owned=${3:-1}`), which is how most owned calls are written, so
-# the parse has to supply that default rather than reading a missing field as 0.
+# One token per call site decides the posture. Field 4 is `owned`; absent means
+# the function's default (`owned=${3:-1}`), so a missing field is read as 1.
 call_pairs() {
   grep -E '^[[:space:]]*secure_tools_dir ' "$ENTRYPOINT" \
     | sed 's/^[[:space:]]*//' \

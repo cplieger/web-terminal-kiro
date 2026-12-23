@@ -1,31 +1,12 @@
 #!/usr/bin/env bash
-# warn_if_tools_noexec(): report a tools tree the container cannot execute from.
-#
-# The tree is proved writable by a create+remove probe at the call site, and a mode
-# check proves it is private, but neither can see a noexec mount -- and the install
-# manager execs the upstream installer out of a staging tree inside it. So this
-# function's whole value is the noexec case, which is also the one no mode fixture
-# can stage: it needs a real filesystem that refuses execve, discovered below.
-#
-# It is hygiene and diagnosis, never a gate: every case here also asserts it
-# returns 0 and leaves no probe behind, because a warning that ends the boot or
-# litters the volume would be worse than the four confusing lines it replaces.
-#
-# COVERAGE GAP, stated rather than papered over: all three assertions that can tell
-# this function from an empty body live inside the `if NOEXEC=` block, so on a host
-# that mounts no writable noexec tmpfs this file passes an empty function. Measured
-# by mutation against /tmp copies (`ENTRYPOINT=/tmp/mut.sh`): dropping the hint, the
-# errno, the probe removal or the warn-not-fatal posture is each caught by the
-# assertion naming it, while an empty body reports 6 passed / 3 failed and every
-# failure is in that block. Closing it needs a filesystem that refuses execve on
-# demand, which `unshare -Urm` cannot provide without CAP_SYS_ADMIN. A second
-# mechanism that stubbed `mktemp` into an unusable path would report the same three
-# assertions off a fault the function does not exist for, so the skip is the honest
-# answer: read the skip line as "this run proved less", not as a pass.
-# Lint directives for this whole file, each against a stated guarantee rather than
-# an assumption:
-#   SC2015 - the assertion form `[ cond ] && ok "..." || no "..."` cannot mis-fire,
-#     because lib.sh's ok/no return 0 unconditionally by design (see their comment).
+# warn_if_tools_noexec(): report a tools tree the container cannot execute from
+# (a noexec mount, which no mode check sees). Hygiene, never a gate: every case
+# also asserts it returns 0 and leaves no probe behind. The three assertions that
+# tell it from an empty body need a writable noexec tmpfs; on a host without one
+# they skip, and the skip line means "this run proved less".
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
 # shellcheck disable=SC2015
 set -u
 
@@ -36,19 +17,10 @@ new_workdir >/dev/null
 load_function logfmt_value
 load_function warn_if_tools_noexec
 
-# The one case that matters needs a filesystem that refuses execve, and no fixture
-# can fake one: exec permission is a MOUNT property, so a mode, an ACL or an
-# ownership change cannot stand in for it. The probe therefore runs in the
-# mountpoint ITSELF rather than in a scratch dir beneath it, so this file creates
-# nothing it could leak into a shared host tmpfs: lib.sh's EXIT trap owns $WORK
-# only, and a second trap here would REPLACE it along with its forgot-report guard
-# (see new_workdir), leaving a directory outside $WORK unowned on an aborted run.
-# The only artifact is the function's own probe file, which the function removes and
-# the assertions below check for.
-#
-# Restricted to tmpfs so the search never writes into a special filesystem that
-# accepts mkdir with other meaning (cgroup2 is rw+noexec and a mkdir there
-# creates a cgroup).
+# Exec permission is a mount property, so no fixture can fake it: the probe runs
+# in a real noexec tmpfs mountpoint itself and creates nothing but the function's
+# own probe file (a second EXIT trap would replace lib.sh's). Only tmpfs: cgroup2
+# is rw+noexec too, and a mkdir there creates a cgroup.
 noexec_mountpoint() {
   local mp fstype opts probe
   while read -r _ mp fstype opts _; do

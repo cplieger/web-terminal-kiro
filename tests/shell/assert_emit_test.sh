@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # scripts/assert-emit.sh gates the image build on the served page's module graph:
 # every module the import map names is emitted, and every bare specifier an
-# emitted module imports is a key of that map. A healthy build never takes its
-# refusal branches, so each case here plants a page and a vendor tree that should
-# be refused and checks the exit status and the code it prints.
-#
-# Lint directives, each against a stated guarantee:
-#   SC2015 - `[ cond ] && ok || no` cannot mis-fire: lib.sh's ok/no return 0
-#     unconditionally by design.
+# emitted module imports is a key of that map. Each case plants a page and vendor
+# tree that must be refused and checks the exit status and printed code.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
 # shellcheck disable=SC2015
 set -u
 

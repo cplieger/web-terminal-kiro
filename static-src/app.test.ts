@@ -184,17 +184,11 @@ function readWatchdogSource(): string {
   return source;
 }
 
-// A stand-in for `window` whose location.reload() can be observed.
-//
-// In a real browser `window.location.reload` is a non-configurable, non-writable
-// OWN property with no Location.prototype.reload to patch, so neither vi.spyOn
-// nor Object.defineProperty can reach it. Shadowing the `window` IDENTIFIER for
-// one evaluation keeps the assertion just as strong without pretending a
-// platform object is patchable.
-//
-// Every other property forwards to the real window, with functions bound to
-// it: a Web API method called with the proxy as its receiver is an illegal
-// invocation.
+// A stand-in for `window` whose location.reload() can be observed: in a real
+// browser `window.location.reload` is a non-configurable, non-writable own
+// property, so neither vi.spyOn nor defineProperty can reach it. Every other
+// property forwards to the real window, with functions bound to it: a Web API
+// method called with the proxy as its receiver is an illegal invocation.
 function windowWithObservableReload(reload: () => void): Window {
   const location = { reload };
   const shadow = new Proxy(window, {
@@ -420,25 +414,11 @@ function describeReachable(el: HTMLElement): string {
   return `${self} in ${host === null || host === undefined ? "<body>" : `#${host.id}`}`;
 }
 
-// Import app.ts and RUN its top-level bootstrap, once per call.
-//
-// The specifier's unique query is load-bearing. Browser Mode's dynamic import
-// goes through the browser's own module map, keyed by URL and holding evaluated
-// modules for the page's life: `vi.resetModules()` clears the runner's registry
-// but can't evict that map, so a bare `import("./app.js")` returns a previous
-// test's instance and every assertion about the boot silently observes zero
-// calls. A distinct query is a distinct URL, so a fresh evaluation.
-// `@vite-ignore` opts out of Vite's variable-dynamic-import rewrite, which
-// otherwise resolves against a generated glob map no query matches.
-//
-// The `.ts` extension is load-bearing too: a statically-analyzable
-// `import("./app.js")` is rewritten to the resolved `app.ts` id at transform
-// time, but this specifier is built at runtime, so the URL the browser
-// requests is what v8 coverage attributes to -- written as `.js`, every
-// evaluation is attributed to a nonexistent file and app.ts reports 0%.
-//
-// Mocked dependencies are unaffected: they resolve through the mock registry
-// whatever query the importer carries.
+// Import app.ts and run its top-level bootstrap, once per call. The unique query
+// is needed because the browser's module map keeps evaluated modules for the
+// page's life (vi.resetModules() cannot evict it); `@vite-ignore` skips Vite's
+// dynamic-import rewrite. The `.ts` extension matters too: the runtime-built URL
+// is what v8 coverage attributes to, so a `.js` URL reports app.ts at 0%.
 let bootCount = 0;
 function importApp(): Promise<unknown> {
   return import(/* @vite-ignore */ `./app.ts?boot=${++bootCount}`);
@@ -1090,16 +1070,10 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
   });
 
   it("overrides only theme tokens the UI package publicly supports", () => {
-    // The theme object is Readonly<Record<string, string>> on the library
-    // side: the kernel copies every key onto .wt-root verbatim, so nothing
-    // notices a token the library renamed or retired -- it silently becomes a
-    // dead declaration and the terminal renders in the library's defaults.
-    //
-    // PUBLIC_THEME_TOKENS is the library's own inventory (its
-    // css-contract.test.ts generates it from the stylesheets and guarantees
-    // each listed token is both declared and read), so this only checks the
-    // one half that's genuinely the consumer's: every token this app
-    // overrides must be one the library supports.
+    // The kernel copies every theme key onto .wt-root verbatim, so a token the
+    // library renamed would silently fall back to its default. PUBLIC_THEME_TOKENS
+    // is the library's own generated inventory, so this checks only the
+    // consumer's half: every token this app overrides is one the library supports.
     for (const token of Object.keys(THEME)) {
       expect(
         PUBLIC_THEME_TOKENS as readonly string[],

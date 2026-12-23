@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# The shell/Go boundary: entrypoint.sh declares the kiro-cli pins and the Go
-# server installs from them, so the two halves agree only by name, and every
-# way of breaking that agreement is SILENT (a dropped export turns off
-# readiness with no error; a renamed literal stops Renovate matching; a renamed
-# env var on either side falls back the same way). So each assertion reads BOTH
-# sides at run time: the shipped entrypoint and the Go file that consumes it.
-#
-# Lint directives, each against a stated guarantee:
-#   SC2015 - `[ cond ] && ok || no` cannot mis-fire: lib.sh's ok/no return 0
-#     unconditionally by design.
-#   SC2016 - the grep patterns match LITERAL text in the shipped files, not an
-#     expansion, so they must stay single-quoted.
+# The shell/Go boundary: entrypoint.sh declares the kiro-cli pins and the Go server
+# installs from them, so the two agree only by name and every break is silent.
+# Each assertion reads both sides at run time.
+
+# Lint:
+#   SC2015: lib.sh's ok/no return 0, so `[ c ] && ok || no` cannot misfire.
+#   SC2016: the grep patterns match literal file text.
 # shellcheck disable=SC2015,SC2016
 set -u
 

@@ -72,15 +72,9 @@ func TestDockerfileInvokesTheGate(t *testing.T) {
 }
 
 // TestDockerfileBuildsTheGateInsteadOfGoRun pins the exit-status half of the
-// gate's contract at its only execution site. `go run` reports its OWN status 1
-// for ANY non-zero program exit (it writes "exit status 2" to stderr but does not
-// propagate the 2), so under `go run` the gate's two failure modes -- exit 2 "the
-// Dockerfile's extraction is broken, fix the gate, do NOT bump a pin" and exit 1
-// "genuine wire incompatibility, move a pin" -- collapse into one code and only
-// the stderr text tells them apart. Reverting the step to `go run` is a one-word
-// edit that keeps every other assertion in this file green (the pair is still
-// gated, the build still fails on an incompatible pair), which is exactly why the
-// regression needs its own assertion rather than riding on the recognizer.
+// gate's contract in the Dockerfile's invocation: `go run` reports 1 for any non-zero
+// program exit, which would merge exit 2 ("fix the gate, do NOT bump a pin") into
+// exit 1 ("move a pin"), and no other assertion here sees that one-word edit.
 func TestDockerfileBuildsTheGateInsteadOfGoRun(t *testing.T) {
 	lines := dockerfileLogicalLines(dockerfileUnderTest(t))
 	if i := slices.IndexFunc(lines, lineRunsTheGateUnbuilt); i >= 0 {
@@ -92,15 +86,10 @@ func TestDockerfileBuildsTheGateInsteadOfGoRun(t *testing.T) {
 	}
 }
 
-// shellSegment strips a logical line's leading `RUN` and the instruction FLAGS
-// that belong to it (`--mount=…`, `--network=…`, `--security=…`), so the shell
-// command that follows can still be anchored at the START of its `&&` segment.
-// The gate is the FIRST command in its RUN — nothing precedes it to create an
-// `&&` boundary — so without this the three cache/tmpfs mounts and the `go build`
-// share one segment and a field-exact match on the raw segment cannot see the
-// build at all. Only `--`-prefixed words immediately following `RUN` are dropped,
-// so no shell word is ever skipped and inert data (`echo go build …`) keeps its
-// echo at the anchor position.
+// shellSegment strips a logical line's leading `RUN` and the `--` instruction
+// flags right after it, so the command that follows can be anchored at the start
+// of its `&&` segment (the gate's build is the first command of its RUN). No
+// shell word is skipped, so `echo go build ...` keeps its echo at the anchor.
 func shellSegment(seg string) string {
 	trimmed := strings.TrimSpace(seg)
 	fields := strings.Fields(trimmed)
@@ -133,14 +122,9 @@ func lineRunsTheGateUnbuilt(line string) bool {
 }
 
 // gateBuildOutput finds the `go build -o <path> ./scripts/wirecheck` segment of a
-// split logical line and returns the output path plus that segment's index (index
-// -1 and an empty path when the line does not build the gate). The shape is
-// matched on FIELDS anchored at the segment start (past any RUN instruction
-// flags, see shellSegment), not as a substring, so inert shell data
-// (`echo go build -o … ./scripts/wirecheck`) is not mistaken for a
-// build. Exactly the five-field form is accepted: extra flags on the step would
-// fail this test loudly and get the assertion consciously updated, which is the
-// right direction of error for a gate whose false pass ships an incompatible pair.
+// split logical line and returns the output path and the segment's index (-1 and
+// "" when the line does not build the gate). Only that exact five-field form at
+// the segment start matches, so inert data such as `echo go build ...` does not.
 func gateBuildOutput(segments []string) (string, int) {
 	for i, seg := range segments {
 		fields := strings.Fields(shellSegment(seg))
@@ -156,17 +140,9 @@ func gateBuildOutput(segments []string) (string, int) {
 }
 
 // gateFlagsPresent reports whether an invocation segment carries a client-side
-// declaration for the gate to check: `-manifest <path>` (the engine artifact's
-// own wire-compatibility.json, which the gate parses itself). An invocation
-// carrying none is not a gate: the program would exit 2 on every build.
-//
-// The flag is matched as an exact FIELD with a value after it, not as a
-// substring, and that following field must be a VALUE rather than the next flag.
-// A bare trailing `-manifest`, or an unrelated `-manifest-backup path`,
-// each contain the text while leaving the gate with no parsable declaration, so it
-// exits 2 and checks no floor — a step that never reports a floor violation. A
-// substring test called both of those a valid declaration, which is a weaker
-// oracle than this test's own error message claims.
+// declaration for the gate: `-manifest` as an exact field followed by a value.
+// A bare trailing `-manifest` or a `-manifest-backup path` leaves the gate with
+// nothing to parse (exit 2 on every build), so neither counts.
 func gateFlagsPresent(seg string) bool {
 	fields := strings.Fields(seg)
 	// The field after the flag must be a VALUE, not another flag: a bare
@@ -186,25 +162,11 @@ func gateFlagsPresent(seg string) bool {
 }
 
 // lineInvokesTheGate reports whether one LOGICAL Dockerfile line (see
-// dockerfileLogicalLines) BUILDS the wire-floor gate and then RUNS the built
-// binary with a client-side declaration attached (see gateFlagsPresent). Both
-// halves are required and in that order:
-// the built path is read out of the `go build -o` segment rather than hardcoded
-// here, so moving the binary (a tmpfs mount elsewhere) does not fail the test,
-// while dropping either half does. The executable is anchored at the start of an
-// `&&` SEGMENT rather than merely contained in the line: a substring test counts
-// inert shell data as an invocation, so `echo /tmp/…/wirecheck …` (the reversible
-// edit a person makes while debugging a build) would print the command, exit 0,
-// and leave this file's parity test green while the gate no longer runs. Segment
-// anchoring is what lets the live chain shape (`RUN … && go build … && /tmp/… `)
-// match without weakening that: a shell construct WRAPPING the command still
-// fails the parity test until the assertion is consciously updated -- the
-// intended trade, since the alternative silently ships an incompatible Go/TS
-// pair. A logical line carrying `||` is rejected for the same reason in the other
-// direction: it still runs the gate but discards the verdict, so the build
-// survives an incompatible pair. That refusal is judged over the WHOLE logical
-// line, so a `||` on any segment of the chain is refused too -- a false failure
-// is loud and gets fixed, a false pass ships an incompatible pair in silence.
+// dockerfileLogicalLines) builds the wire-floor gate and then runs the built
+// binary with a client-side declaration (gateFlagsPresent), in that order. The
+// executable must start an `&&` segment: a substring test would count
+// `echo /tmp/.../wirecheck` as an invocation. A `||` anywhere on the line is
+// refused, because it runs the gate but discards its verdict.
 func lineInvokesTheGate(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	if strings.HasPrefix(trimmed, "#") {
@@ -225,29 +187,12 @@ func lineInvokesTheGate(line string) bool {
 		if !strings.HasPrefix(seg, bin+" ") || !gateFlagsPresent(seg) {
 			continue
 		}
-		// `;` discards the verdict the same way `||` does (`<gate> ... ; true`
-		// exits 0 on an incompatible pair, and the RUN is a `&&` chain so a
-		// trailing `;` command supplies the whole step's exit status), but it is
-		// refused from the BUILD segment onward rather than over the whole
-		// logical line: a `;` in an EARLIER segment cannot touch the gate's exit
-		// status, and an earlier segment may legitimately carry one (a quoted
-		// shell script preparing the step). Starting at the build segment is
-		// strictly the stronger window: a discarded `go build` status would leave
-		// the next segment invoking a stale or absent binary. A `|` discards the verdict
-		// too (a pipeline's status is the LAST command's), and a `&` backgrounds
-		// the gate so the step never waits for it -- both are refused on the same
-		// build-onward terms. Backgrounding is judged as the presence of the `&`
-		// CONTROL OPERATOR, not as a trailing character: `<gate> … & wait`
-		// discards the verdict just as thoroughly (in POSIX `sh`, `false & wait`
-		// exits 0), so a shape test on the last character would accept it.
-		// Splitting on `&&` has already removed the legitimate chain separators
-		// from that text, and neither the build nor the gate arguments contain an
-		// ampersand, so any `&` left anywhere in those segments is a background
-		// operator. The check is therefore over the build-onward segments joined
-		// WITHOUT the `&&` separator, which refuses an `&` in ANY position of ANY
-		// later segment: `&` applies to the whole AND-list, so both
-		// `<gate> … && true &` and `<gate> … && true & echo done` background the
-		// gate without putting an ampersand in its own segment.
+		// From the build segment onward a `;`, `|` or `&` is refused, so the build
+		// and the gate stay standalone commands of the `&&` chain (a masked build
+		// status runs a stale or absent binary); an earlier segment may carry a `;`.
+		// The scan is conservative: it refuses any `&` left after the `&&` split,
+		// a background operator or not, since `&` applies to the whole AND-list
+		// (`<gate> && true & echo done` backgrounds the gate too).
 		rest := segments[built:]
 		if strings.ContainsAny(strings.Join(rest, "&&"), ";|") ||
 			strings.Contains(strings.Join(rest, ""), "&") {
@@ -425,13 +370,9 @@ func TestLineRunsTheGateUnbuilt(t *testing.T) {
 	}
 }
 
-// TestRun_delegatesToTheEngineRule pins that the gate's verdict IS the
-// engine's verdict, in both directions and at the exclusive boundary. The
-// local reason-string comparator this replaced could drift from the engine's
-// rule silently (nothing asserted they agreed); after delegation the only
-// thing worth pinning here is that run() routes the engine's answer without
-// inverting or swallowing it. The engine owns the rule's own table plus a
-// runtime-floor agreement test.
+// TestRun_delegatesToTheEngineRule pins that run routes the engine's verdict
+// without inverting or swallowing it, in both directions and at the inclusive
+// minimums on both sides; the engine owns the rule's own table.
 func TestRun_delegatesToTheEngineRule(t *testing.T) {
 	cases := map[string]struct {
 		clientRev, clientMinServer int
@@ -488,20 +429,11 @@ func TestRun_failureNamesBothPins(t *testing.T) {
 	}
 }
 
-// TestRun_exitCodeContract pins the exit codes and output streams that are this
-// program's own contract (0 compatible, 1 floor violated). Since
-// the Dockerfile builds the gate and invokes the BINARY (see
-// TestDockerfileBuildsTheGateInsteadOfGoRun), these codes are what the build step
-// actually observes, not merely a direct-invocation nicety: 1 means the pair is
-// genuinely incompatible, and main's 2 (a manifest the gate cannot read, pinned by
-// TestGateProcessReadsTheManifestFlagTheDockerfilePasses) means the step's own
-// extraction is broken and no pin should move. TestRun_delegatesToTheEngineRule
-// alone cannot pin them: it checks
-// only the compatible-vs-not verdict, so a wiring regression in main/run (an
-// inverted reason check, a swapped exit code, output on the wrong stream) would
-// pass it and silently neuter or misreport the image build gate.
-// Client-side values are derived from the engine's exported constants, never
-// hardcoded, so the cases track a future floor raise automatically.
+// TestRun_exitCodeContract pins the exit codes and output streams of run (0
+// compatible, 1 floor violated), which the image build observes because the
+// Dockerfile invokes the built binary. TestRun_delegatesToTheEngineRule checks
+// only the verdict. Client values come from the engine's exported constants, so
+// the cases follow a floor raise.
 func TestRun_exitCodeContract(t *testing.T) {
 	cases := []struct {
 		name            string
@@ -576,12 +508,9 @@ func TestDockerfileLogicalLines_foldsAContinuedChain(t *testing.T) {
 	}
 }
 
-// TestReadManifest is the payoff of moving the client-side parse out of the
-// Dockerfile: every failure shape below was previously a shell `sed` capture
-// whose only guard was `${VAR:?}`, in a RUN no test could reach. Each case
-// asserts the parse's OWN contract — a usable pairing, or a refusal that says
-// the gate cannot read the client's declaration (which the caller turns into
-// exit 2, "fix the gate, do not bump a pin", never a floor verdict).
+// TestReadManifest pins the parse's own contract: a usable pairing, or a refusal
+// saying the gate cannot read the client's declaration (which the caller turns
+// into exit 2, "fix the gate, do not bump a pin", never a floor verdict).
 func TestReadManifest(t *testing.T) {
 	const good = `{"schemaVersion":1,"generatedBy":"web/src/wire-manifest.ts",` +
 		`"wireCompatibility":{"protocolVersion":4,"minimumServerProtocolVersion":3,"incompatibleCloseCode":4002}}`
@@ -677,28 +606,12 @@ func TestReadManifest_readsTheVendoredEngineArtifact(t *testing.T) {
 	}
 }
 
-// TestGateProcessReadsTheManifestFlagTheDockerfilePasses pins the invocation the
-// image actually performs, and with it the last link that makes the Dockerfile's
-// build-then-invoke shape worth anything: the PROCESS must exit with the gate's
-// code. A 2 is invisible to the build step if main() collapses it (an
-// `os.Exit(0)`, a `!= 0 -> 1` normalisation, a swallowed error), which is the same
-// loss the `go run` invocation caused and is not observable in any in-process
-// test. The gate is re-entered as a subprocess of this test binary (TestMain
-// honours WIRECHECK_RUN_AS_GATE) rather than shelling out to `go build`, so the
-// assertion costs a fork instead of a compile.
-//
-// -manifest is the ONLY form the gate accepts and the only one the Dockerfile
-// passes:
-// `-manifest static-src/node_modules/@cplieger/web-terminal-engine/wire-compatibility.json`.
-// So main's manifest read -- reading the file, mapping its two declared
-// revisions onto (clientRev, clientMinServer), and exiting 2 when it cannot be
-// read -- is the shipped path. TestReadManifest pins
-// readManifest's own returns in process; nothing else pins that main wires them the
-// right way round. The compatible case is what makes that load-bearing: the
-// engine's own numbers are asymmetric (rev 4, min client 3), so a swapped
-// assignment turns a green build into a "TS client half is self-inconsistent"
-// exit 1, and the reverse swap could pass a pairing the runtime handshake
-// refuses with close 4002.
+// TestGateProcessReadsTheManifestFlagTheDockerfilePasses runs the gate as a
+// subprocess (TestMain honours WIRECHECK_RUN_AS_GATE) with the Dockerfile's own
+// `-manifest` flag and pins that the PROCESS exits with the gate's code, which no
+// in-process test can see. The compatible case catches a swapped field mapping:
+// the engine's numbers are asymmetric (rev 4, min client 3), so a swap turns a
+// green build into exit 1.
 func TestGateProcessReadsTheManifestFlagTheDockerfilePasses(t *testing.T) {
 	writeManifest := func(t *testing.T, rev, minServer int) string {
 		t.Helper()
@@ -761,18 +674,10 @@ func TestGateProcessReadsTheManifestFlagTheDockerfilePasses(t *testing.T) {
 	}
 }
 
-// TestGateHelpIsNotReportedAsABrokenGate pins the distinction main's
-// ContinueOnError FlagSet exists to make, and which both its own comment and
-// usageErrMsg's declare deliberate: -h is a successful help request (exit 0,
-// and NO broken-gate line), while an unparseable command line is the
-// broken-extraction shape (exit 2, and the line that says "fix the gate, do
-// not bump a pin"). Reverting to flag.ExitOnError with a flag.Usage override
-// -- the shape a simplification pass reaches for -- keeps every other test in
-// this package green while it either accuses the gate of being broken on a
-// plain -h or drops that remedy line from a red build, which is the one
-// misread the gate's whole design exists to prevent. The exit code alone does
-// not catch it (ExitOnError also exits 0 for ErrHelp), so the presence of the
-// line is the load-bearing assertion.
+// TestGateHelpIsNotReportedAsABrokenGate pins that -h exits 0 with no
+// broken-gate line, while an unparseable command line exits 2 with the "fix the
+// gate, do not bump a pin" line. flag.ExitOnError also exits 0 for -h, so the
+// line's presence is the assertion.
 func TestGateHelpIsNotReportedAsABrokenGate(t *testing.T) {
 	cases := map[string]struct {
 		arg          string

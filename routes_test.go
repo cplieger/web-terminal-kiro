@@ -119,15 +119,11 @@ func TestHealthEndpoint_reflectsKiroCliReadiness(t *testing.T) {
 // accepts it, mirroring the real page.
 const testIndexHTML = `<!doctype html><style>body{margin:0}</style><script type="importmap">{}</script>`
 
-// TestKiroCacheControl pins the cache POLICY handed to httpserver.StaticHandler (the ETag/gzip
-// mechanism now lives in httpserver and is tested there): a font whose name carries a
-// build-stamped content hash is immutable for a year, and everything else revalidates so a
-// deploy takes effect at once. Paths arrive normalized (no leading slash; "index.html" for
-// "/"), and the fonts prefix's trailing slash is load-bearing -- "vendor/fonts-list.json" must
-// NOT be treated as a font.
-//
-// The un-stamped font cases are the load-bearing ones: they are what makes dropping
-// scripts/font-fingerprint.sh degrade to revalidation rather than to a month of staleness.
+// TestKiroCacheControl pins the cache policy handed to httpserver.StaticHandler:
+// a font whose name carries a build-stamped content hash is immutable for a year,
+// everything else revalidates. Paths arrive normalized ("index.html" for "/"),
+// and "vendor/fonts-list.json" is not a font. The un-stamped font cases make a
+// dropped scripts/font-fingerprint.sh degrade to revalidation, not staleness.
 func TestKiroCacheControl(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -380,15 +376,9 @@ func TestSecurityHeaders_presentOnNormalResponse(t *testing.T) {
 			t.Errorf("%s = %q, want %q", tc.header, got, tc.want)
 		}
 	}
-	// The CSP is hash-pinned from the embedded index.html (buildCSPPolicy via
-	// httpserver.InlineScriptHashes + inlineStyleHash): script-src carries 'self'
-	// plus at least one sha256 token and never 'unsafe-inline'; style-src is
-	// likewise hash-pinned to the page's single loading-overlay <style>, so an
-	// injected style block or style attribute cannot obscure or spoof the
-	// terminal UI (the renderer styles via CSSOM property setters, which
-	// style-src does not govern). This closed the family-drift gap
-	// where web-terminal-kiro served the same embedded-static + inline-importmap
-	// pattern as web-terminal-server with no CSP at all.
+	// The CSP is hash-pinned from the embedded index.html: script-src and style-src
+	// each carry 'self' plus a sha256 source (style-src's is the page's one
+	// loading-overlay <style>), and no directive allows 'unsafe-inline'.
 	servedCSP := rec.Header().Get("Content-Security-Policy")
 	if servedCSP == "" {
 		t.Fatal("Content-Security-Policy is unset; the hash-pinned policy must be served on every response")
@@ -420,28 +410,13 @@ func TestSecurityHeaders_presentOnNormalResponse(t *testing.T) {
 	}
 }
 
-// TestAPICachePolicy_EveryAPIPathSetsNoStore is the enumeration of this app's
-// entire /api/ surface and the record of WHO sets each response's cache policy.
-// It replaced a pair of narrower tests when the app's /api/-wide apiNoStore
-// middleware was deleted: the reason that deletion is safe is not an argument,
-// it is this table, and a row goes red the moment an owner stops covering its
-// own responses.
-//
-// Why the surface needs covering at all: a session id is the /ws attach + resume
-// capability token that LogID truncates before logging and
-// WithTemplatePathsUnder keeps out of the access log, and a response carrying no
-// freshness information is heuristically cacheable under RFC 9111 §4.2.2, so
-// without a directive the browser persists one to its on-disk cache (outliving
-// the tab) and an intermediary proxy may serve a list from cache. The tools
-// inventory has a milder version of the same problem: an operator reads it to
-// decide whether an install finished, and a cached copy answers with stale state.
-//
-// Everything runs through buildHandler — the REAL chain, in production order —
-// rather than against a handler directly, because three of the four owners set
-// the header somewhere the handler-level call cannot see: toolbelt's httpapi
-// wraps its own mux, the engine's REST handler has an inner mux of its own, and
-// the engine's own withNoStore wraps that handler at its mount. Calling a handler
-// directly would assert the wrong thing and stay green through a chain edit.
+// TestAPICachePolicy_EveryAPIPathSetsNoStore enumerates the whole /api/ surface
+// and who sets each response's cache policy. A response with no freshness
+// information is heuristically cacheable (RFC 9111 section 4.2.2), and session ids
+// are capability tokens, so every row must carry no-store. It runs through
+// buildHandler, the real chain, because three of the four owners (toolbelt's
+// httpapi, the engine's REST mux, the engine's withNoStore mount) set the header
+// where a direct handler call cannot see.
 func TestAPICachePolicy_EveryAPIPathSetsNoStore(t *testing.T) {
 	deps := newToolsDeps(t)
 	deps.kiroRescan = func(context.Context) (bool, error) { return true, nil }
@@ -586,26 +561,11 @@ func TestSessionSeenRoute(t *testing.T) {
 	}
 }
 
-// TestAPICachePolicy_UnmatchedAPIPath records the ONE thing
-// the /api/-wide wrapper used to do that nothing does now, as a decision rather
-// than an oversight: an /api/ path no route matches gets no Cache-Control.
-//
-// It is deliberately harmless, and measurably not even a change. Such a path
-// falls through to the catch-all static mount, and net/http's serveError DELETES
-// Cache-Control (with ETag and Last-Modified) on its error path, so a 404 body
-// carried no directive even WITH the old middleware in the chain — the header
-// the wrapper set was stripped again downstream. The body is net/http's constant
-// "404 page not found" text and holds no session or tool state, so a cache
-// storing it can only ever replay a 404 for a path that has none.
-//
-// The rows are the three shapes an unmatched-or-method-mismatched /api/ request
-// takes: a path with no mount at all, the bare prefix, and — the one worth
-// pinning — a GET on kiroRescanPath, which IS mounted but only for POST and so
-// answers the explicit 405 the method-agnostic mount beside it produces (the
-// catch-all "/" pattern would otherwise silence ServeMux's own 405 synthesis and
-// serve a bare static 404). The two 404s carry no Cache-Control directive. The
-// 405 is written by errorResponder, and httpwire's Catalog.WriteError sets
-// no-store on every error it writes, so that row carries no-store.
+// TestAPICachePolicy_UnmatchedAPIPath pins the one /api/ shape with no
+// Cache-Control: a path no route matches falls through to the static mount, and
+// net/http's serveError deletes the header on its constant "404 page not found"
+// body, which holds no state. A GET on kiroRescanPath (POST only) answers the
+// explicit 405 that errorResponder writes, which carries no-store.
 func TestAPICachePolicy_UnmatchedAPIPath(t *testing.T) {
 	deps := newToolsDeps(t)
 	deps.kiroRescan = func(context.Context) (bool, error) { return true, nil }
@@ -740,24 +700,11 @@ func newWSUpgradeRequest(t *testing.T, srvURL, id, origin string) *http.Request 
 	return req
 }
 
-// TestWSRejectsCrossOrigin pins the WebSocket CSWSH guard. /ws is mounted via
-// mgr.WebSocketHandler() with no origin policy, so the engine allows same-origin
-// only. crossOrigin lets the GET upgrade through as a safe
-// method, so that check is the ONLY thing standing between a malicious page in
-// the victim's browser and a kiro-cli PTY on localhost.
-//
-// What this guard is DEFENDING against narrowed at engine v3.4.0, and the
-// difference is worth stating. The engine used to take a whole
-// websocket.AcceptOptions (WithAcceptOptions), so a single
-// InsecureSkipVerify:true anywhere in this app's session factory would have
-// silently reopened cross-site hijacking, and this test was the only thing
-// watching for it. That option is gone: widening now requires building an
-// explicit terminal.OriginPolicy from complete origins, there are no wildcards,
-// and the check cannot be disabled at all. So the "someone flips a boolean"
-// failure mode is structurally unreachable, and what remains testable is the
-// posture itself -- that this app configures no policy and therefore stays
-// same-origin. This test fails if a future change hands the manager or the
-// handler an origin policy without that being a deliberate, reviewed decision.
+// TestWSRejectsCrossOrigin pins the WebSocket CSWSH guard. /ws is mounted with no
+// origin policy, so the engine allows same-origin only, and crossOrigin lets the
+// GET upgrade through as a safe method: that check is the only thing between a
+// malicious page and a kiro-cli PTY on localhost. An upgrade to a live session
+// with a foreign Origin must answer 403.
 func TestWSRejectsCrossOrigin(t *testing.T) {
 	// Drive the guard on a REAL session: the shape a malicious page in the
 	// victim's browser would actually target. The pinned engine runs the
@@ -1156,14 +1103,9 @@ func withSandbox(d *routeDeps, state string) *routeDeps {
 }
 
 // shutdownManager tears the manager down at the end of a test and fails it when
-// the teardown does not finish. It builds its own context rather than taking the
-// test's: a subtest's context is already cancelled by the time cleanups run, so a
-// wait against it would report an expiry on every test.
-//
-// The budget is deliberately generous against the real ceiling (the engine bounds
-// a stubborn child's reap at 5s, and the containment and marker ladders each
-// spend several grace windows), so a failure here means teardown genuinely hung
-// rather than that the runner was loaded.
+// the teardown does not finish. It builds its own context, because a subtest's
+// is already cancelled when cleanups run; the budget is well above the engine's
+// own reap ceilings, so a failure means a real hang.
 func shutdownManager(t *testing.T, mgr *terminal.SessionManager) {
 	t.Helper()
 	const budget = 20 * time.Second
@@ -1343,15 +1285,10 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 		t.Fatalf("ipv6 loopback peer: status = %d, want 200", rec.Code)
 	}
 
-	// The DOCUMENTED consumer shape: kiro-cli's ! escape running
-	// `curl localhost:9848/api/tools` inside the container sends the NAME
-	// localhost, not an IP literal, so loopbackHost's canonical-name arm --
-	// not its net.ParseIP arm -- is what admits it. Every other served case
-	// above uses an IP literal, so deleting that arm keeps the whole suite
-	// green while the tools API becomes unreachable from the only client it
-	// exists for. Case folding is part of the same arm's contract
-	// (httpserver.CanonicalHost lowercases), and a bare Host with no port must
-	// pass too.
+	// The documented client: kiro-cli's ! escape running `curl
+	// localhost:9848/api/tools` sends the NAME localhost, so these rows pin
+	// loopbackHost's canonical-name arm (every other case uses an IP literal),
+	// with its case folding and a bare Host with no port.
 	for _, host := range []string{"localhost:9848", "localhost", "LocalHost:9848"} {
 		req = httptest.NewRequest(http.MethodGet, "/api/tools", http.NoBody)
 		req.RemoteAddr = "127.0.0.1:55555"
@@ -1401,16 +1338,12 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 		}
 	}
 
-	// The provenance leg (httpserver.ProxiedRequest): a request that passes BOTH
-	// loopback legs but carries proxy or browser evidence is refused. The deny
-	// lives in the library since the httpserver.LoopbackOnly adoption (the app-local
-	// proxiedOrigin / proxyProvenanceHeaders copies are deleted), so these rows
-	// pin that loopbackOnly still COMPOSES that middleware: rewiring it around
-	// httpserver.LoopbackRequest alone -- the shape it had before the adoption's
-	// library existed -- keeps the rest of the suite green while a same-loopback
-	// proxy that rewrites Host to its upstream address readmits the API that runs
-	// `manual` install strings as root. Refuse-only by design: a header can never
-	// ADMIT, which is why the positive cases above carry none.
+	// The provenance leg: a request that passes both loopback legs but carries
+	// proxy or browser evidence (httpserver.ProxiedRequest) is refused. These rows
+	// pin that mountLoopback's httpserver.LoopbackOnly checks it: without it, a
+	// same-loopback proxy that rewrites Host readmits the API that runs `manual`
+	// install strings as the server's user. A header can only refuse, so the
+	// positive cases carry none.
 	for _, hdr := range [][2]string{
 		{"Forwarded", "for=192.0.2.1"},
 		{"X-Forwarded-For", "192.0.2.1"},
@@ -1682,17 +1615,11 @@ func TestComposeGate_syncingResponseIncludesRetryAfter(t *testing.T) {
 	}
 }
 
-// TestComposeGate_syncingRefusalPreservesCreateBudget pins the composition
-// ORDER inside composeGate, which no existing test can see: the tools-syncing
-// refusal is checked OUTSIDE the create rate limit, so a client retrying
-// through a convergence window (bounded only by toolbelt's 30-minute job
-// timeout) spends no rate-limit tokens on refused attempts, and a full burst
-// succeeds the moment the gate lifts. Swapping the two layers -- a one-line
-// change in composeGate -- leaves every other test in this package green while
-// a retrying UI gets 429 "session creation rate exceeded" instead of the 503
-// "tools installing" that names the real cause, and then reaches convergence
-// with an empty bucket, so the terminal stays unusable for a further refill
-// window.
+// TestComposeGate_syncingRefusalPreservesCreateBudget pins the order inside
+// composeGate: the tools-syncing refusal sits outside the create rate limit, so a
+// client retrying through a convergence window spends no tokens and a full burst
+// succeeds when the gate lifts. Swapped, a retrying UI gets 429 instead of the
+// 503 "tools installing" and then reaches convergence with an empty bucket.
 func TestComposeGate_syncingRefusalPreservesCreateBudget(t *testing.T) {
 	var syncing atomic.Bool
 	syncing.Store(true)
@@ -1731,28 +1658,12 @@ func TestComposeGate_syncingRefusalPreservesCreateBudget(t *testing.T) {
 }
 
 // TestKiroRescan_reportsUnreadyOnlyWhenAVerdictWasReached pins the two non-ok
-// outcomes, neither of which any other test reaches, and the property that
-// separates them: BOTH answer 503, and only the one that reached a verdict speaks
-// about the install. pin's ORDINARY refusal is (false, nil) -- no candidate
-// selected, and recording that verdict succeeded -- which answers the manager's
-// own reason. A context error means the request was ABANDONED before any verdict
-// (the caller's own cancellation while queued for pin's operation slot, or
-// this server's shutdown pre-drain cancelling the BaseContext every request is
-// built on; an ADMITTED rescan detaches with context.WithoutCancel, and a probe or
-// assertion that times out surfaces as *exec.ExitError, not as a context error),
-// so it answers under its own "abandoned" status and does NOT report "no usable
-// version" -- that would be a false broken-install verdict on the one endpoint an
-// operator uses while the manager is already unready. "unready" is not a safe
-// hedge either: it is itself a weak verdict, and an abandoned rescan says nothing
-// about readiness (a caller queued behind another rescan can be dropped on a
-// manager that is ready), so the status field carries the discrimination rather
-// than the reason string alone.
-//
-// The empty wantBody this case used to carry was a defect, not a contract: writing
-// nothing let net/http synthesize an implicit 200, so an operator's
-// `curl -sfS -X POST .../api/kiro-cli/rescan` exited 0 -- reporting success for a
-// repair that never ran. Both assertions below are load-bearing against a
-// regression to that shape.
+// outcomes. Both answer 503 with a body (an empty one let net/http write an
+// implicit 200, so `curl -f` reported a repair that never ran). pin's ordinary
+// refusal (false, nil) answers the manager's own reason. A context error means
+// the request was abandoned before any verdict (cancelled while queued, or the
+// shutdown pre-drain), so it answers status "abandoned" and never "no usable
+// version", which would be a false broken-install verdict.
 func TestKiroRescan_reportsUnreadyOnlyWhenAVerdictWasReached(t *testing.T) {
 	for name, tc := range map[string]struct {
 		rescanErr error

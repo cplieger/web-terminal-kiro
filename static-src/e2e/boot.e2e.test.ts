@@ -1,21 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-// Boot verification against the served page. What each test defends:
-//
-//   1. No uncaught exception or console error during module evaluation.
-//   2. The loading overlay clears and the terminal shell actually mounts, so a
-//      boot that stalls behind the spinner fails here rather than in a user's
-//      browser.
-//   3. The page is accessible at the axe-core WCAG-A/AA rule level.
-//
-// What every test here has in common is the BROWSER: module evaluation, mounting,
-// rendering. The served importmap's targets are not re-probed by request, because
-// tests/image-smoke.conf already reads the built image's importmap and fails
-// unless every target returns successfully with a non-empty body.
-//
-// Deliberately NOT here: sending keystrokes, asserting terminal output, or
-// exercising a session: link.e2e.test.ts and terminal-feedback.e2e.test.ts do.
+// Boot verification against the served page: no uncaught exception or console
+// error during module evaluation, the loading overlay clears and the terminal
+// mounts, and the page passes axe-core's WCAG A/AA rules. The importmap targets
+// are not probed here: tests/image-smoke.conf reads the built image's importmap.
+// Keystrokes and sessions live in link.e2e.test.ts and terminal-feedback.e2e.test.ts.
 
 // The server may be answering 503 on /healthz because kiro-cli is still
 // installing. That is irrelevant to every assertion below, which is the point of
