@@ -51,8 +51,8 @@ services:
       - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
-      # Anyone who can reach this port gets a root shell, and there is no login.
-      # Put a reverse proxy with a login in front. See README "Security".
+      # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
+      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
       - "9848:9848"
 
     volumes:
@@ -141,14 +141,12 @@ Settings are environment variables, read once at start, so recreate the containe
 
 ## Security
 
-Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys. Everyone who opens it shares that one sign-in.
+Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys.
 
-- Put it behind a [reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) that asks for a login, at least HTTP Basic auth, and passes WebSockets through. Keep the port on loopback or a private network.
-- Set `ALLOWED_HOSTS` to the exact names you open it at. The server refuses every other name, which stops a malicious web page from using your browser to reach even a loopback-only terminal, a trick called DNS rebinding.
+- Put it behind a [reverse proxy with a login](https://github.com/cplieger/docs/blob/main/docs/proxy-login.md) that passes WebSockets through. That guide has ready files. Behind its password, the terminal does not connect in Safari and most iPhone and iPad browsers, which need [single sign-on](docs/hardening.md#behind-a-reverse-proxy). Keep the port on loopback or a private network.
+- Set `ALLOWED_HOSTS` to the exact names you open it at. The server refuses every other name, which stops a malicious web page from using your browser to reach even a loopback-only terminal.
 - A terminal connects at `/ws?session=<id>`, and anyone with that id can join the session. Keep the query string out of your proxy's access log.
 - Each tab's newest 200 lines stay in your browser's storage for up to seven days. Use a private window on a shared device.
-
-[Security](docs/hardening.md) has a reverse proxy example and lists what the image contains.
 
 ## Troubleshooting
 

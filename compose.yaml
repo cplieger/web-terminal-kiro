@@ -17,8 +17,8 @@ services:
       - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
-      # Anyone who can reach this port gets a root shell, and there is no login.
-      # Put a reverse proxy with a login in front. See README "Security".
+      # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
+      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
       - "9848:9848"
 
     volumes:
