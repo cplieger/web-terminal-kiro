@@ -341,4 +341,34 @@ grep -qF 'for path_dir in "$TOOLS/go" "$TOOLS/go/bin"; do' "$ENTRYPOINT" \
   && ok "the warn-only loop iterates exactly \$TOOLS/go and \$TOOLS/go/bin" \
   || no "warn-only loop contents" "the loop feeding the owned=0 call no longer iterates exactly GOPATH/bin and its parent"
 
+# --- harden_config_dir on a disk that keeps its own mode ----------------------
+# chmod is a no-op here, as on such a mount. A dir another user can change (writable
+# by others, or theirs) is fatal, one everyone can enter is one warning on $HOME, and a
+# group that can only read is silent.
+load_function harden_config_dir
+for want in '700 silent' '750 silent' '755 warn' '770 fatal' '757 fatal' '750:65534 fatal'; do
+  mode=${want% *} want=${want#* }
+  ROOT=$(mk)
+  mkdir -p "$ROOT/.ssh"
+  chmod "${mode%:*}" "$ROOT" "$ROOT/.ssh"
+  if [ "$mode" != "${mode%:*}" ] && ! chown "${mode#*:}" "$ROOT" 2>/dev/null; then
+    skip "a home kept at $mode is $want" "giving a folder away needs root"
+    continue
+  fi
+  log=$(
+    chmod() { :; }
+    fatal() { printf 'FATAL\n'; }
+    HOME=$ROOT
+    harden_config_dir "$HOME" 2>&1
+    harden_config_dir "$HOME/.ssh" 2>&1
+  )
+  case "$log" in
+    '') got=silent ;;
+    FATAL*) got=fatal ;;
+    'level=warn msg="everyone on the host can read'*) [ "$(printf '%s\n' "$log" | wc -l)" -eq 1 ] && got=warn || got="several lines: $log" ;;
+    *) got=$log ;;
+  esac
+  [ "$got" = "$want" ] && ok "a home kept at $mode is $want" || no "a home kept at $mode is $want" "got: $got"
+done
+
 report
