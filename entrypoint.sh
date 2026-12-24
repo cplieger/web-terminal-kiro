@@ -177,14 +177,14 @@ make_config_dir() {
   fi
 }
 
-# Enforces 0700 on one /config-resident directory. mkdir -p creates new dirs
+# Sets 0700 on one /config-resident directory. mkdir -p creates new dirs
 # umask-wide (root umask 022 -> 0755) and leaves an existing dir's mode alone;
 # these dirs live on the /config host bind mount, where a wider mode lets
 # other host users read credential-bearing material (ssh keys, mcp.json
-# tokens, .netrc/credential stores). The POSTCONDITION is enforced, not
-# merely attempted: a symlink is fatal, and boot fails unless the final mode
-# has every group/other bit clear (survivable only when stat then proves the
-# mode is already private, for a mount whose chmod acknowledges without applying).
+# tokens, .netrc/credential stores). A mount can keep a wider mode than chmod
+# asked for, so the mode is read back: boot fails while another user can change
+# the dir (and plant what the terminal runs), and everyone being able to enter
+# $HOME, which holds the other dirs, is one warning.
 harden_config_dir() {
   local dir=$1 mode
   if [ -L "$dir" ]; then
@@ -193,16 +193,18 @@ harden_config_dir() {
   if [ ! -d "$dir" ]; then
     fatal 'config path is not a directory' "dir=\"$dir\""
   fi
-  if ! chmod 700 "$dir"; then
-    printf 'level=warn msg="failed to tighten config directory permissions; verifying the existing mode instead" dir="%s" component=entrypoint\n' "$dir" >&2
-  fi
+  chmod 700 "$dir" 2>/dev/null
   mode=$(stat -c '%a' "$dir" 2>/dev/null) || mode=""
   if [ -z "$mode" ]; then
     fatal 'failed to read config directory mode; cannot prove it is private' "dir=\"$dir\""
   fi
-  # 8#$mode: %a prints octal without a base prefix. 0077 = every group/other bit.
-  if [ $((8#$mode & 0077)) -ne 0 ]; then
-    fatal 'config directory holding credential-bearing state is not private; refusing to boot with it group/other-accessible' "dir=\"$dir\" mode=$mode"
+  # 8#$mode: %a prints octal without a base prefix. 0022 = the group and other write
+  # bits; a dir that chmod could not close and another user owns is theirs to change.
+  if [ $((8#$mode & 0022)) -ne 0 ] || { [ $((8#$mode & 0077)) -ne 0 ] && [ ! -O "$dir" ]; }; then
+    fatal 'another user can change a config directory holding sign-ins and keys; refusing to boot with it' "dir=\"$dir\" mode=$mode"
+  fi
+  if [ "$dir" = "$HOME" ] && [ $((8#$mode & 0001)) -ne 0 ]; then
+    printf 'level=warn msg="everyone on the host can read the sign-ins and keys kept here; this disk did not keep mode 0700" dir="%s" mode=%s hint="mount the disk with private modes, such as dir_mode=0700,file_mode=0600 for SMB, or move /config to a local disk" component=entrypoint\n' "$dir" "$mode" >&2
   fi
 }
 
