@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/errcode v1.0.0-dev.9
 	github.com/cplieger/go/filesafe v1.3.0-dev.18
 	github.com/cplieger/go/health/v2 v2.1.0-dev.15
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.64
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.65
 	github.com/cplieger/go/httpwire v1.0.0-dev.87
 	github.com/cplieger/go/kirocli v1.0.0-dev.5
 	github.com/cplieger/go/masked v1.1.0-dev.3
@@ -18,7 +18,7 @@ require (
 	github.com/cplieger/go/slogx v1.2.0-dev.6
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.194
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.110
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.112
 	golang.org/x/sys v0.51.0
 )
 

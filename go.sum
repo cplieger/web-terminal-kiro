@@ -18,8 +18,8 @@ github.com/cplieger/go/httpcache v1.2.0-dev.21 h1:uZ+nf02zHGZ3ciCCLBrhmSHB4BHX7m
 github.com/cplieger/go/httpcache v1.2.0-dev.21/go.mod h1:FBrSlqQyljdmhJDJsGOOVHOB/xyb+paxgMavcwExcSM=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.31 h1:0CphGOtEc0n3Zel0NdzSh1Jq0REkhJem53Z4JHY/r/4=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.31/go.mod h1:CZa75Ocf1A8m+LBGWeCMfoksqxM1OH2ySdnS/kEaZcI=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.64 h1:wmwvsuiMGmJvMZs6DIF82+2JwbHE/XqYamzPQ0vrR2Y=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.64/go.mod h1:a2AFc+STDSK72TnicnIR1hqtynCru3m5G4XHnT2l8D8=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.65 h1:HCJ6VAGNkm+eDGlnIlIHk9D+s21dKSLk2cUqYc4Xkgw=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.65/go.mod h1:a2AFc+STDSK72TnicnIR1hqtynCru3m5G4XHnT2l8D8=
 github.com/cplieger/go/httpwire v1.0.0-dev.87 h1:oSzRglZuUl9oMFIPARzRmFK5bSIkIKVM371i53v8zDU=
 github.com/cplieger/go/httpwire v1.0.0-dev.87/go.mod h1:hkBO7k6kbnSQs1Rr6nw0CKETrj/plxlZyAPBIA6fpho=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 h1:ZvhEXUx5Krf5ban0/vYnMhex5dJKiNK8EfVx9hhYM7o=
@@ -54,8 +54,8 @@ github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocv
 github.com/cplieger/go/urlform v1.3.0-dev.2/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.194 h1:AeCXHKuHd11LLu0yz3WxvirRFfbMHS4w04rU0aOBTyw=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.194/go.mod h1:gd2HP6MV+rjiBy2uUInnI8P7dUMPDvgyJ+W7qhiEgos=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.110 h1:eAojFxwiW3hLoGW4ICxqqIBtfZe8Y5jga+ETQKgnCUk=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.110/go.mod h1:NHf3H7p/4ctEUIVzRgRWrytX3SOEdvzQ200i+ax0Zyo=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.112 h1:slZEu5xzHeAsispQLziReRm9R/1nP14eUFTjFVzZh0w=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.112/go.mod h1:QHdzxoyDWWpsjdiIMRO4zlK98h+IwEvZXEOoBFsP818=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/expr-lang/expr v1.18.2 h1:GKxKdrmk6zPdYUPR4jgQgkKSuoKcZRv0RWd9njNFbrc=
