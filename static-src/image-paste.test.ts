@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import {
   TOAST_FAILED,
+  TOAST_PASTE_CANCELLED,
   TOAST_TAB_CHANGED,
   TOAST_TOO_LARGE,
   downscaleImage,
@@ -496,6 +497,50 @@ describe("imagePaste: Ctrl+Shift+V", () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(fake.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "text",
+      item: () => new ClipboardItem({ "text/plain": new Blob(["secret"], { type: "text/plain" }) }),
+    },
+    { name: "an image", item: () => new ClipboardItem({ "image/png": png(8, 8) }) },
+  ])("drops $name when the tab changed during the permission prompt", async ({ item }) => {
+    stubClipboard({
+      read: () => {
+        fake.session.id = "s2";
+        return Promise.resolve([item()]);
+      },
+    });
+    fake.keydown(ctrlShiftV());
+    await vi.waitFor(() => {
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+        TOAST_PASTE_CANCELLED,
+        undefined,
+        "warning",
+      );
+    });
+    expect(fake.paste).not.toHaveBeenCalled();
+    expect(fake.send).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("drops text read through readText when the tab changed meanwhile", async () => {
+    stubClipboard({
+      readText: () => {
+        fake.session.id = "s2";
+        return Promise.resolve("secret");
+      },
+    });
+    fake.keydown(ctrlShiftV());
+    await vi.waitFor(() => {
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+        TOAST_PASTE_CANCELLED,
+        undefined,
+        "warning",
+      );
+    });
+    expect(fake.paste).not.toHaveBeenCalled();
   });
 
   it("falls back to readText where read is absent", async () => {
