@@ -433,7 +433,7 @@ func healthChecks(deps *routeDeps) []health.Check {
 // healthBody is the /healthz answer: the health library's status and reasons, then
 // the informational keys, which never change the status code. ToolsMissing is a
 // pointer so it is absent while uncounted, because zero means converged.
-type healthBody struct { //nolint:govet // fieldalignment: the field order is the JSON key order
+type healthBody struct {
 	Status       string   `json:"status"`
 	Reasons      []string `json:"reasons,omitempty"`
 	Tools        string   `json:"tools,omitempty"`
