@@ -24,8 +24,8 @@ require (
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/cplieger/go/httpcache v1.2.0-dev.21 // indirect
-	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.31 // indirect
+	github.com/cplieger/go/httpcache v1.2.0-dev.22 // indirect
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.32 // indirect
 	github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 // indirect
 	github.com/cplieger/go/keyenc v1.4.0-dev.3 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.1 // indirect
