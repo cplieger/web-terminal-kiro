@@ -34,7 +34,7 @@ require (
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.42 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.20 // indirect
 	github.com/cplieger/go/systembin v1.0.0-dev.2 // indirect
-	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
+	github.com/cplieger/go/urlform v1.3.0-dev.3 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
