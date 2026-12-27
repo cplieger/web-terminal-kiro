@@ -18,8 +18,8 @@ github.com/cplieger/go/httpcache v1.2.0-dev.24 h1:/wtr2lbnYMHiu664kcLwmgklutjMZS
 github.com/cplieger/go/httpcache v1.2.0-dev.24/go.mod h1:NQXmp/exhXvs7N8Vg3T0fFYBtcHUgkN0nVjLtIG/n7g=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34 h1:t8cZZEf1zdWpfJdoETl7OSY5+/kMOY5CEsO7n4h5PjI=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34/go.mod h1:G3SwAD/aM0u4IW1HtFdJf9IWXcl3NS0/1cP0J32ChCo=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.66 h1:1yCT/K4A6XAdM0bGAmcAeJVJEQXpQ48VXmLlodS4A9I=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.66/go.mod h1:a2AFc+STDSK72TnicnIR1hqtynCru3m5G4XHnT2l8D8=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.70 h1:zcKSHDXuEPqm/LEJhzNTaj9RsO13o231pjYXGMlJzv8=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.70/go.mod h1:AgtuFtm2Hjv/g9n69TS9kRUzbNRkKrXjd4Y0LVyD9FQ=
 github.com/cplieger/go/httpwire v1.0.0-dev.87 h1:oSzRglZuUl9oMFIPARzRmFK5bSIkIKVM371i53v8zDU=
 github.com/cplieger/go/httpwire v1.0.0-dev.87/go.mod h1:hkBO7k6kbnSQs1Rr6nw0CKETrj/plxlZyAPBIA6fpho=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 h1:ZvhEXUx5Krf5ban0/vYnMhex5dJKiNK8EfVx9hhYM7o=
@@ -42,8 +42,8 @@ github.com/cplieger/go/sealed/v2 v2.0.0-dev.18 h1:3QnF+DzUGVfLpbu2+dzYZIuE15KlEZ
 github.com/cplieger/go/sealed/v2 v2.0.0-dev.18/go.mod h1:qj6hB2syGlSC1NVDhAxARP6ctVLgjFwiFi/v25+VeIg=
 github.com/cplieger/go/slogx v1.2.0-dev.7 h1:w1zRNhg0aFCCrTi/9+YGujxMupS5P2RheXF4PnObS9U=
 github.com/cplieger/go/slogx v1.2.0-dev.7/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
-github.com/cplieger/go/sse/v3 v3.0.0-dev.42 h1:B7Ybipo1n7QUWL3vguX0Xc25XQJ0h59gFTh8UwctQlc=
-github.com/cplieger/go/sse/v3 v3.0.0-dev.42/go.mod h1:ovVAttMow9ko4Y3PjWTAQgNdtLk1JCqWjVcWU+am+RM=
+github.com/cplieger/go/sse/v3 v3.0.0-dev.44 h1:v1+7fTGOtheGP9h/gWP9tRzMjwwYrthPIYG71ITCELE=
+github.com/cplieger/go/sse/v3 v3.0.0-dev.44/go.mod h1:emdzuU/9Of7O0XFIoAurpITqm+NKqwNLlTml+mLq7DA=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.21 h1:SoeF8wGC5E9cXv55ncOVK4eCHsKJXdOp+en3rqpuGzQ=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.21/go.mod h1:6Q0xXFGaaZTvfWk1Tjk3YPp8HN5ytO5ugCEkwQhxC38=
 github.com/cplieger/go/systembin v1.0.0-dev.2 h1:L7y6G298RdJNnroIVvHoxlbgcBAj+BQfBTRMmVhcmvo=
