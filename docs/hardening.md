@@ -37,7 +37,7 @@ webterm.example.com {
 
 Replace `192.0.2.5` with the address of the Docker host, and put `webterm.example.com` in `ALLOWED_HOSTS`.
 
-Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
+Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
 
 ### The session id in the proxy log
 

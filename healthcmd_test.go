@@ -120,30 +120,32 @@ func TestListenAddr_default(t *testing.T) {
 	}
 }
 
-// TestHealthProbe_singleAddressBindAdmitted pins that the host gate admits a
-// request whose peer and Host are the non-loopback address the server is bound
-// to, which ALLOWED_HOSTS does not list, and refuses another peer naming it.
-func TestHealthProbe_singleAddressBindAdmitted(t *testing.T) {
-	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
+// TestHealthProbe_singleAddressBindNeedsItsEntry pins the host gate for a bind on
+// one address that is not loopback: a request from that address to itself passes
+// only when ALLOWED_HOSTS lists the address. Rootless Podman hands on a published
+// port's visitors in exactly that form, so it proves nothing about the caller.
+func TestHealthProbe_singleAddressBindNeedsItsEntry(t *testing.T) {
 	mux, _, csp := mustRegisterRoutes(t, newTestDeps(true))
-	h := buildHandler(mux, nil, csp, allowedHosts())
 
 	local := &net.TCPAddr{IP: net.ParseIP("192.0.2.5"), Port: 9848}
-	for _, tc := range []struct {
-		name, remoteAddr string
-		want             int
+	for name, tc := range map[string]struct {
+		hosts string
+		want  int
 	}{
-		{"probe from the bound address", "192.0.2.5:54321", http.StatusOK},
-		{"another peer naming the bound address", "192.0.2.9:54321", http.StatusForbidden},
+		"left out": {"webterm.example.com", http.StatusForbidden},
+		"listed":   {"webterm.example.com,192.0.2.5", http.StatusOK},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ALLOWED_HOSTS", tc.hosts)
+			h := buildHandler(mux, nil, csp, allowedHosts())
+
 			req := httptest.NewRequest(http.MethodGet, "http://192.0.2.5:9848"+healthPath, http.NoBody)
 			req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, local))
-			req.RemoteAddr = tc.remoteAddr
+			req.RemoteAddr = "192.0.2.5:54321"
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code != tc.want {
-				t.Errorf("GET %s from %s = %d, want %d", healthPath, tc.remoteAddr, rec.Code, tc.want)
+				t.Errorf("GET %s from the bound address = %d, want %d", healthPath, rec.Code, tc.want)
 			}
 		})
 	}

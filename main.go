@@ -52,23 +52,36 @@ import (
 //go:embed static
 var staticFS embed.FS
 
-// parseTrustedProxies reads TRUSTED_PROXIES, a comma-separated list of proxy
-// addresses, each one address, into the trusted-proxy set the access log's
-// client-IP resolver consults. Unset yields nil, "trust nothing", which logs the
-// unspoofable socket peer. Fails closed: while any entry is refused, a range
-// included, no proxy is trusted, the rule httpserver's own trusted-proxy set
-// applies. The warning names the refused positions only: a compose expansion
-// mistake could put a credential in an entry.
-func parseTrustedProxies() []netip.Prefix {
-	const key = "TRUSTED_PROXIES"
-	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(envx.String(envx.K(key)), ","))
-	if len(invalid) > 0 {
-		slog.Warn(key+" has refused entries; trusting no proxy until they are fixed",
-			"positions", entryPositions(invalid),
-			"hint", "give each proxy as one address, a bare IP such as 192.0.2.10 or a /32 or /128 CIDR; a range such as 10.0.0.0/8 is refused")
+// proxies answers the proxies trusted now, and nil trusts none. Read it anew for
+// each request: a trusted network leaves the host's own addresses out, and those
+// can change.
+type proxies func() []netip.Prefix
+
+func (p proxies) live() []netip.Prefix {
+	if p == nil {
 		return nil
 	}
-	return prefixes
+	return p()
+}
+
+// watchTrustedProxies reads TRUSTED_PROXIES, a comma-separated list of proxy
+// addresses and networks, and keeps the set current until ctx ends. Unset yields
+// nil: X-Forwarded-For is ignored and the socket peer is the client. A refused
+// entry counts for nothing and the others stay trusted; the warning gives
+// positions only, since a compose mistake could put a credential here.
+func watchTrustedProxies(ctx context.Context) proxies {
+	const key = "TRUSTED_PROXIES"
+	entries := strings.Split(envx.String(envx.K(key)), ",")
+	if !slices.ContainsFunc(entries, func(e string) bool { return strings.TrimSpace(e) != "" }) {
+		return nil
+	}
+	set, refused := httpserver.NewTrustedProxies(ctx, entries, slog.Default())
+	if len(refused) > 0 {
+		slog.Warn(key+" has refused entries; they count for nothing, the others stay trusted",
+			"positions", entryPositions(refused),
+			"hint", "write a proxy as its address, such as 192.0.2.10, or as its network, such as 172.18.0.0/16; a network that names everybody, such as 0.0.0.0/0, is refused")
+	}
+	return set.Live
 }
 
 func entryPositions(indexes []int) []int {
@@ -432,7 +445,7 @@ func run() error {
 		trustedUIDs:     trustedInstallUIDs,
 	})
 
-	trustedProxies := parseTrustedProxies()
+	trustedProxies := watchTrustedProxies(baseCtx)
 
 	hostPolicy := allowedHosts()
 
@@ -1468,7 +1481,10 @@ func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 // the origin gate decorates a refusal; the host allowlist before the origin gate, since
 // rebinding makes Origin and Host agree; CanonicalPaths directly below it and above
 // crossOrigin, so no dot segment carries a request past the loopback exemption.
-func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
+func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
+	clientIP := func(r *http.Request) string {
+		return httpserver.ClientIP(r, trustedProxies.live()...)
+	}
 	return httpserver.Chain(mux,
 		httpserver.Logging(
 			httpserver.WithLogger(slog.Default()),
@@ -1488,16 +1504,14 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 			// The session subtree logs its matched route template, never the raw path, so a
 			// session id never reaches the access log. The engine declares the prefix.
 			httpserver.WithTemplatePathsUnder(terminal.SessionsSubtreePath),
-			httpserver.WithClientIP(trustedProxies...),
+			httpserver.WithClientIPFunc(clientIP),
 		),
 		httpserver.Recoverer(httpserver.WithRecoverLogger(slog.Default()), httpserver.WithRecoverResponder(errorResponder)),
 		// The default JSON-only type list keeps the SSE stream (text/event-stream)
 		// unbuffered and identity; a /ws 101 is never a compression candidate and its
 		// hijack passes through; StaticHandler's assets arrive already gzipped.
 		httpserver.Gzip(),
-		terminal.AttachLog(slog.Default(), func(r *http.Request) string {
-			return httpserver.ClientIP(r, trustedProxies...)
-		}),
+		terminal.AttachLog(slog.Default(), clientIP),
 		httpserver.SecurityHeaders(
 			httpserver.WithCSP(csp),
 			// Untrusted child output renders clickable OSC 8 links, so COOP severs

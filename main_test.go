@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1960,8 +1959,8 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 	records := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 
-	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
-	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", allowedHosts())
+	proxy := trusting("192.0.2.1/32") // httptest.NewRequest's RemoteAddr
+	h := buildHandler(http.NewServeMux(), proxy, "default-src 'self'", allowedHosts())
 
 	req := httptest.NewRequest(http.MethodGet,
 		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)
