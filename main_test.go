@@ -976,7 +976,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 // warning that says so; a refused entry is dropped and named in one Warn line by
 // its position, counted from 1 with blank entries counted, never by its text,
 // while the server keeps serving the listed hosts; an all-refused list admits only
-// a request this machine sends to itself. Serial: capture.Default mutates the
+// a request over loopback. Serial: capture.Default mutates the
 // process-global default logger.
 func TestAllowedHosts(t *testing.T) {
 	mux := http.NewServeMux()
@@ -1005,7 +1005,7 @@ func TestAllowedHosts(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
 			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
 		}
-		if !records.Contains("every host is refused, except a request this machine sends to itself, until it is listed") {
+		if !records.Contains("every host is refused until it is listed, except over loopback") {
 			t.Errorf("warning = %q, want it to say every host is refused until it is listed", records.Messages())
 		}
 	})

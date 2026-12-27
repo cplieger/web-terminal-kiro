@@ -48,8 +48,8 @@ func TestWatchTrustedProxies(t *testing.T) {
 	for name, value := range map[string]string{"unset": "", "blank": "  ,  , "} {
 		t.Run(name+" trusts nobody", func(t *testing.T) {
 			t.Setenv("TRUSTED_PROXIES", value)
-			if got := watchTrustedProxies(t.Context()).live(); len(got) != 0 {
-				t.Errorf("trusted proxies = %v, want none", got)
+			if got := watchTrustedProxies(t.Context()); got != nil {
+				t.Errorf("trusted proxies = %v, want none and no watch", got.live())
 			}
 		})
 	}
@@ -266,6 +266,28 @@ func captureTextLogAt(t *testing.T, level slog.Level) *bytes.Buffer {
 	handler, _ := slogx.NewHandler(slogx.Options{Output: &buf, Level: level})
 	capture.SwapDefault(t, slog.New(handler))
 	return &buf
+}
+
+// TestBuildHandler_readsTheTrustedProxiesAnew pins that a proxy no longer trusted
+// speaks for nobody from the next request on. Serial: swaps the default logger.
+func TestBuildHandler_readsTheTrustedProxiesAnew(t *testing.T) {
+	trusted := trusting("192.0.2.1/32") // httptest.NewRequest's RemoteAddr
+	log := captureTextLog(t)
+	h := buildHandler(http.NewServeMux(), func() []netip.Prefix { return trusted.live() }, "default-src 'self'", nil)
+	get := func() string {
+		log.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		return log.String()
+	}
+	if got := get(); !strings.Contains(got, "client_ip=203.0.113.7") {
+		t.Errorf("while trusted the access log = %q, want the forwarded client", got)
+	}
+	trusted = nil
+	if got := get(); !strings.Contains(got, "client_ip=192.0.2.1") {
+		t.Errorf("no longer trusted the access log = %q, want the socket peer", got)
+	}
 }
 
 // TestBuildHandlerClientIPThreading pins the trusted-proxy set's threading into
