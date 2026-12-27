@@ -214,7 +214,7 @@ warn_if_tools_noexec() {
   # from a mangled binary, so it rides the structured line instead of stderr.
   # A share that keeps its own modes refuses chmod and may run the file all the same.
   if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout -k 2 10 "$probe"; } 2>&1); then
-    printf 'level=warn msg="the tools tree cannot execute a file this script just created; if the error below is a permission error, the kiro-cli install fails the same way and names a staged path rather than the cause" dir="%s" error="%s" hint="the filesystem under this path is most likely mounted noexec; mount /config from a filesystem that permits execution" component=entrypoint\n' \
+    printf 'level=warn msg="a test program in the tools tree did not run; kiro-cli and the tools are started from there" dir="%s" error="%s" hint="on a permission error the filesystem is mounted noexec, or a share gives its files no right to run; use a disk or a mount that allows both" component=entrypoint\n' \
       "$dir" "$(logfmt_value "$out")" >&2
   fi
   if ! rm -f "$probe"; then
@@ -349,15 +349,6 @@ require_writable "$HOME" "$HOME/.kiro/settings"
 
 # Writable is not executable, and the install needs both (see the function).
 warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
-
-# Best-effort: drop the write and exec probes orphaned by a hard container kill
-# (the ordinary path removes each one where it is created), and nothing else: files,
-# with mktemp's six characters. One left in the home folder stays. `rm -f` on an
-# unmatched glob is already a silent no-op returning 0, so a non-zero status here
-# is a REAL failure -- an immutable attribute, EPERM, a submount.
-if ! rm -f "$TOOLS"/.write-probe.?????? "$TOOLS"/kiro-cli-versions/.exec-probe.??????; then
-  printf 'level=warn msg="failed to remove orphaned boot-time temp artifacts; they keep occupying the /config volume" dir="%s" component=entrypoint\n' "$TOOLS" >&2
-fi
 
 # Reports tool metadata left at the /config root, which nothing reads; placed
 # after the walk proved $TOOLS is a real directory.

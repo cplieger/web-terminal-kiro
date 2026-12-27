@@ -114,7 +114,7 @@ New tabs wait for the first install pass at start, so the first tab sees every e
 
 The tools engine uses a tools folder that other accounts can write to, such as one on a network share or a NAS dataset with an app group. It then logs `another account can write to this directory, so it can replace a program this server runs`, with the account and the folder, where `ConfigDir` and `ToolsDir` both mean `/config/tools`. If that is not what you want, take the right away on the host. [Security](hardening.md#folders-other-accounts-can-reach) says what such an account can do.
 
-The engine stays off when a folder it manages cannot be used: a file stands in its place, it is a link that leads out of `/config/tools`, or the container's user cannot read it. An `ERROR` line names the folder and the reason. Put a real folder there, or give the container's user the right to it, and restart the container. Until then tabs still open, commands in the folders that are intact keep working, and `/healthz` reports `"tools": "degraded"`.
+The engine stays off when a folder it manages cannot be used: a file stands in its place, it is a link that leads out of `/config/tools`, or the container's user cannot read it. An `ERROR` line names the folder and the reason. Put a real folder there, or give the container's user the right to it, and restart the container. Until then tabs still open, a tool installed before works as far as its folders are intact, and `/healthz` reports `"tools": "degraded"`.
 
 `/healthz` reports two tool fields, and neither changes the container's healthy or unhealthy state:
 

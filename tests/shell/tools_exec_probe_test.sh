@@ -65,7 +65,7 @@ probes_left "$GOOD" && no "probe removed" "an .exec-probe file was left in the t
 if NOEXEC=$(noexec_mountpoint); then
   rc=0
   warn_if_tools_noexec "$NOEXEC" >"$WORK/out.log" 2>"$WORK/warn.log" || rc=$?
-  grep -q 'cannot execute a file this script just created' "$WORK/warn.log" \
+  grep -q 'a test program in the tools tree did not run' "$WORK/warn.log" \
     && ok "a noexec tools tree is reported" \
     || no "noexec tree reported" "no warning naming the refused execution: $(cat "$WORK/warn.log")"
   # The message is the deliverable, so the assertion names the part that carries
