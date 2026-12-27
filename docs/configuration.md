@@ -61,7 +61,7 @@ A malformed entry is refused, and so is a network that names everybody, such as 
 
 ## LISTEN_ADDR
 
-The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. If you name one address or host name that is not loopback, such as `192.0.2.5:9848`, add it to `ALLOWED_HOSTS` too, or the healthcheck is refused and reports the container `unhealthy`. The [tools commands](tools.md#from-inside-a-session) do not work then, because they need the server on loopback. Leave the host part empty to keep both. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
+The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. If you name one address or host name that is not loopback, such as `192.0.2.5:9848`, add it to `ALLOWED_HOSTS` too, or the healthcheck is refused and reports the container `unhealthy`. The [tools commands](tools.md#from-inside-a-session) do not work then, because they need the server on loopback. Leave the host part empty to keep both. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
 
 ## KIRO_CLI_CHAT_ARGS
 
