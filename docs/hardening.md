@@ -19,6 +19,12 @@ Neither step above stops DNS rebinding. A malicious web page open in your own br
 
 Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except a request the container sends to itself.
 
+## Folders other accounts can reach
+
+The `/config` folder on the host holds your sign-ins and keys, and the programs this container runs. An account on the host that can read `config/home` can use your sign-ins, and one that can write to `config` can replace kiro-cli or a tool, which then runs as the container's user, root by default. At start, the container closes `config/home` to everybody but its own user, where the disk allows it.
+
+A disk with permissions of its own, such as a network share, may not allow it. The terminal starts all the same, because who may use your disk is your decision. It logs one warning for each such folder: `another account can reach the folder with your sign-ins and keys`, or `another account can write to this directory` for the folder with the programs. While the first holds, `/healthz` carries `"home": "shared"`, as it was at the last start. To end it, give the folder to the user the container runs as and to nobody else, mount an SMB share with `dir_mode=0700,file_mode=0600`, or keep `/config` on a disk of its own.
+
 ## Behind a reverse proxy
 
 Terminate TLS at the proxy and require a login there: HTTP Basic auth at minimum, or forward auth with Authentik, oauth2-proxy or Caddy forward-auth for single sign-on. [Running an app behind a reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) has complete Caddy, nginx, Traefik and Nginx Proxy Manager setups for the WebSocket and the headers. Its examples add no login, so add one as below.
@@ -84,7 +90,7 @@ services:
     user: "1000:1000"
 ```
 
-Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. If the folders belonged to an account other than root that you do not trust as the new user, delete `config/tabs.json` before the `chown`. That account could have written the new user's ID into the file, and once the file belongs to the new user the server would resume the conversations it names. The same caution applies to everything else that account left in the folders, such as the shell startup files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID. The server also refuses a folder on the way to `/config/tools` that an account other than root and this user can write, as [`TRUSTED_INSTALL_UIDS`](configuration.md#trusted_install_uids) describes.
+Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. If the folders belonged to an account other than root that you do not trust as the new user, delete `config/tabs.json` before the `chown`. That account could have written the new user's ID into the file, and once the file belongs to the new user the server would resume the conversations it names. The same caution applies to everything else that account left in the folders, such as the shell startup files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID.
 
 Under another user, these things change:
 

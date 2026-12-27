@@ -205,28 +205,33 @@ case "$out" in
   *) no "a non-root boot warns it continues without containment" "got: $out" ;;
 esac
 
-# --- 10. the tools-tree checks hold for a non-root owner ----------------------
-load_function secure_tools_dir
-load_function harden_config_dir
-mkdir -p "$WORK/own/tools" "$WORK/own/home"
-chmod 775 "$WORK/own/tools"
-chmod 755 "$WORK/own/home"
+# --- 10. the folders with sign-ins are closed, and no disk stops the start -----
+load_function close_home_dirs
+own=$WORK/own
+mkdir -p "$own/.local" "$own/.kiro/settings" "$own/.ssh"
+chmod 755 "$own" "$own/.local" "$own/.kiro" "$own/.kiro/settings" "$own/.ssh"
 {
-  printf '%s\n' 'set -u' 'fatal() { printf "FATAL %s\n" "$1"; exit 1; }' 'tools_tree_was_writable=0'
-  cat "$WORK/secure_tools_dir.sh" "$WORK/harden_config_dir.sh"
-  printf '%s\n' 'secure_tools_dir "$1/tools" && harden_config_dir "$1/home" && printf "REACHED\n"'
+  cat "$WORK/close_home_dirs.sh"
+  printf '%s\n' 'close_home_dirs "$1" && printf "REACHED\n"'
 } >"$WORK/own.sh"
 chmod 644 "$WORK/own.sh"
 if [ "$EUID" -eq 0 ]; then
-  chown -R 1000:1000 "$WORK/own"
+  chown -R 1000:1000 "$own"
 fi
-out=$("${nonroot[@]}" bash "$WORK/own.sh" "$WORK/own" 2>&1)
-rc=$?
-[ "$rc" -eq 0 ] && [ "${out##*$'\n'}" = REACHED ] && ok "a non-root owner passes the tools and config checks" \
-  || no "a non-root owner passes the tools and config checks" "rc=$rc out=$out"
-[ "$(stat -c '%a' "$WORK/own/tools")" = 755 ] && [ "$(stat -c '%a' "$WORK/own/home")" = 700 ] \
-  && ok "a non-root owner's chmod tightens both trees" \
-  || no "a non-root owner's chmod tightens both trees" "tools=$(stat -c '%a' "$WORK/own/tools") home=$(stat -c '%a' "$WORK/own/home")"
+out=$("${nonroot[@]}" bash "$WORK/own.sh" "$own" 2>&1)
+modes=$(stat -c '%a' "$own" "$own/.local" "$own/.kiro" "$own/.kiro/settings" "$own/.ssh" | sort -u)
+[ "$out" = REACHED ] && [ "$modes" = 700 ] \
+  && ok "a non-root owner's folders with sign-ins are closed to everybody else" \
+  || no "a non-root owner's folders with sign-ins are closed" "out=$out modes=$(printf '%s' "$modes" | tr '\n' ' ')"
+out=$(
+  chmod() {
+    printf 'chmod: Operation not permitted\n' >&2
+    return 1
+  }
+  close_home_dirs "$own" 2>&1 && printf 'REACHED\n'
+)
+[ "$out" = REACHED ] && ok "a disk that refuses the mode does not stop the start" \
+  || no "a disk that refuses the mode does not stop the start" "got: $out"
 
 # --- 11. a restart replaces the earlier start's copies -------------------------
 # The running uid owns what mktemp creates, so it is the uid passed in; a HOME

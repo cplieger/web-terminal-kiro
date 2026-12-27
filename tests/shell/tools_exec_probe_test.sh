@@ -107,23 +107,4 @@ else
     || no "unwritable tree stays silent" "returned $rc and warned: $(cat "$WORK/warn.log")"
 fi
 
-# --- 4. the probe runs only on an already-tightened tree ------------------------
-# An ORDERING invariant, so it is read out of the shipped script rather than
-# executed: the probe is created, chmod 700'd and then EXECUTED AS ROOT, so on the
-# group/other-writable volume the taint flag exists for, running it before
-# secure_tools_dir has stripped those bits lets a foreign host user unlink it and
-# substitute a payload between the chmod and the exec. No single run can expose the
-# order the two call sites appear in.
-probe_line=$(grep -n '^warn_if_tools_noexec ' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-secure_line=$(grep -n '^secure_tools_dir "[$]TOOLS"$' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-if [ -z "$probe_line" ] || [ -z "$secure_line" ]; then
-  no "the exec probe runs after the tree is tightened" \
-    "could not find both call sites in $ENTRYPOINT (probe=${probe_line:-none} secure=${secure_line:-none})"
-else
-  [ "$probe_line" -gt "$secure_line" ] \
-    && ok "the exec probe is called after secure_tools_dir stripped group/other write bits" \
-    || no "the exec probe runs after the tree is tightened" \
-      "warn_if_tools_noexec is called at line $probe_line, above secure_tools_dir at line $secure_line"
-fi
-
 report

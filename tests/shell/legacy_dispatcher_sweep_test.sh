@@ -69,11 +69,11 @@ rc=$?
 [ "$rc" -eq 0 ] && [ -z "$err" ] && ok "empty argument is a silent no-op" \
   || no "empty argument" "rc=$rc output: $err"
 
-# --- 5. the boot sweeps only after $HOME/.local is 0700 -----------------------
+# --- 5. the boot sweeps only after $HOME/.local is closed ---------------------
 # Case 2's check-then-act guard is race-free only once $HOME/.local is 0700;
 # a sweep moved above that call reopens the swap with cases 1-4 still green.
 # Whole-line matches, so a commented or indented copy does not count.
-HARDEN_CALL='harden_config_dir "$HOME/.local"'
+HARDEN_CALL='close_home_dirs "$HOME"'
 SWEEP_CALL='sweep_legacy_dispatchers "$HOME/.local/bin"'
 harden_at=$(grep -nxF -- "$HARDEN_CALL" "$ENTRYPOINT" | cut -d: -f1 | tr '\n' ' ')
 sweep_at=$(grep -nxF -- "$SWEEP_CALL" "$ENTRYPOINT" | cut -d: -f1 | tr '\n' ' ')

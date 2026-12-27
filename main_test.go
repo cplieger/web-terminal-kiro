@@ -208,12 +208,6 @@ func writeToolsManifest(t *testing.T, configDir, manifest string) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatalf("create tools root: %v", err)
 	}
-	// A ZFS inheritable NFSv4 ACL can leave a 0o700 MkdirAll group-writable
-	// (0770), and toolbelt's VerifyRootIntegrity refuses a group-writable managed
-	// root; Chmod makes the root private for this helper's callers.
-	if err := os.Chmod(root, 0o700); err != nil {
-		t.Fatalf("make the tools root private: %v", err)
-	}
 	if err := os.WriteFile(filepath.Join(root, "tools.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
@@ -340,7 +334,7 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 	if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
 		t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelError, "tools engine refused a managed root"); got != 0 {
+	if got := records.CountLevel(slog.LevelError, "the tools engine cannot use a directory"); got != 0 {
 		t.Errorf("log = %q, want no per-root integrity line for a schema failure (got %d); errors.As must find nothing outside the ErrRootIntegrity class", records.Messages(), got)
 	}
 
@@ -499,62 +493,45 @@ func TestStartTools_toolsRootResolution(t *testing.T) {
 	}
 }
 
-// TestStartTools_rootIntegrityRefusalDegrades pins the app's half of toolbelt's
-// Config.VerifyRootIntegrity: this process runs as root and the engine's install
-// probe executes what it finds in <ToolsDir>/bin, so a symlinked or foreign-
-// writable managed root is refused. (1) The refusal DEGRADES rather than aborting
-// boot, so a dev box stays reachable and its volume can be repaired from inside
-// (state projection pinned by TestStartTools_engineStartFailure). (2) The findings
-// are logged one line per root with path and reason as fields, so an operator
-// sees which root and why. Serial: mutates the global default logger.
-func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
-	const perPathMsg = "tools engine refused a managed root"
+// TestStartTools_unusableFolderDegrades pins the app's half of a tools folder the
+// engine cannot use: the start goes on without it, so the volume can be repaired from
+// a tab, and one line names the directory and why. Serial: mutates the global default
+// logger.
+func TestStartTools_unusableFolderDegrades(t *testing.T) {
+	const perPathMsg = "the tools engine cannot use a directory"
 
 	for name, tc := range map[string]struct {
-		// unfit makes the tools root at path, or a directory beneath it, unfit
-		// for the engine.
+		// unfit makes the tools root at path, or something beneath it, unusable.
 		unfit      func(t *testing.T, path string)
 		wantReason string
 		// rel is the refused directory, relative to the tools root.
 		rel string
 	}{
-		"symlinked root": {
+		"a file in a directory's place": {
 			unfit: func(t *testing.T, path string) {
 				t.Helper()
-				target := t.TempDir()
-				if err := os.Symlink(target, path); err != nil {
-					t.Skipf("symlink unsupported here: %v", err)
+				if err := os.MkdirAll(filepath.Join(path, "python"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(path, "python", "tools"), nil, 0o600); err != nil {
+					t.Fatal(err)
 				}
 			},
-			wantReason: "is a symlink",
+			wantReason: "is not a directory",
+			rel:        filepath.Join("python", "tools"),
 		},
-		"group- or other-writable root": {
+		"a link that leads out of the folder": {
 			unfit: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatalf("create tools root: %v", err)
+				if err := os.MkdirAll(path, 0o755); err != nil {
+					t.Fatal(err)
 				}
-				// chmod, not the Mkdir perm: umask filters the latter, so a
-				// 0o777 request can silently land clean.
-				if err := os.Chmod(path, 0o777); err != nil {
-					t.Fatalf("loosen tools root: %v", err)
+				if err := os.Symlink(t.TempDir(), filepath.Join(path, "opt")); err != nil {
+					t.Fatal(err)
 				}
 			},
-			wantReason: "can be modified by",
-		},
-		"group- or other-writable directory beneath the root": {
-			unfit: func(t *testing.T, path string) {
-				t.Helper()
-				child := filepath.Join(path, "npm", "lib")
-				if err := os.MkdirAll(child, 0o755); err != nil {
-					t.Fatalf("create npm/lib: %v", err)
-				}
-				if err := os.Chmod(child, 0o777); err != nil {
-					t.Fatalf("loosen npm/lib: %v", err)
-				}
-			},
-			wantReason: "can be modified by",
-			rel:        filepath.Join("npm", "lib"),
+			wantReason: "leads outside the tools folder",
+			rel:        "opt",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -605,6 +582,27 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 				t.Errorf("log = %q, want a reason field containing %q so an operator can see WHY", records.Messages(), tc.wantReason)
 			}
 		})
+	}
+}
+
+// TestStartTools_openFolderStarts pins that a tools folder another account can write
+// to, such as a share or a dataset with an app group, is used, with one warning for
+// each folder that names who. Serial: mutates the global default logger.
+func TestStartTools_openFolderStarts(t *testing.T) {
+	records := capture.Default(t)
+	configDir := t.TempDir()
+	writeToolsManifest(t, configDir, `{"version": 2, "tools": {}}`)
+	if err := os.Chmod(filepath.Join(configDir, "tools"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	catalog := filepath.Join(configDir, "catalog.json")
+	rt := startTools(t.Context(), &baseTools{configDir: configDir, catalogPath: catalog})
+	t.Cleanup(rt.close)
+	if rt.engine == nil {
+		t.Fatalf("the engine did not start over an open folder; log = %q", records.Messages())
+	}
+	if got := records.CountLevel(slog.LevelWarn, "another account can write to this directory"); got != 1 {
+		t.Errorf("log = %q, want one warning that names who can write (got %d)", records.Messages(), got)
 	}
 }
 
@@ -1498,118 +1496,6 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 		})
 	}
 	wg.Wait()
-}
-
-// The TRUSTED_INSTALL_UIDS warning, duplicated verbatim from
-// parseTrustedInstallUIDs (main.go). Duplicating the prose is the point, as it is
-// for the TRUSTED_PROXIES hints: this record is the ONLY thing an operator sees
-// about a dropped entry, and an entry can be a compose-interpolated credential
-// (CWE-532), so both strings must stay FIXED and cannot grow an input-derived
-// tail. A deliberate rewording updates both sides; anything else is the
-// regression these pins exist to fail.
-const (
-	trustedUIDsBadMsg  = "dropping unusable TRUSTED_INSTALL_UIDS entries; the kiro-cli install and the tools engine keep enforcing custody against those identities"
-	trustedUIDsBadHint = "each entry is a single numeric uid greater than 0 (e.g. 1000,1001); root is trusted already, and every identity listed must be at least as privileged as this server"
-)
-
-// TestParseTrustedInstallUIDs pins the TRUSTED_INSTALL_UIDS contract: empty by
-// default (no trust grant), unusable entries dropped and the rest kept, 0 and
-// negatives refused like non-numeric text, deduplication, first-seen order
-// (asserted exactly, so the value is reproducible), and a warning by name and
-// count only. assertAttrSchema pins the record's exact attr set, which covers the
-// numeric cases whose text already appears in the fixed hint ("1000", "1001",
-// "0"), where a needle sweep would be vacuous. Serial: swaps the default logger.
-func TestParseTrustedInstallUIDs(t *testing.T) {
-	const key = "TRUSTED_INSTALL_UIDS"
-	const token = "s3cr3t-token-abc123"
-	cases := map[string]struct {
-		raw   string
-		unset bool
-		want  []int
-		// wantInvalid is the dropped-entry count the warning must report; 0 means
-		// no warning at all is expected.
-		wantInvalid int
-		// rawMustStayOut asks for the needle form of the confidentiality
-		// assertion, and is set only where finding the value in the log would PROVE
-		// a leak. It is off for the numeric cases, whose digits appear in the fixed
-		// hint's own examples.
-		rawMustStayOut bool
-	}{
-		// The default, in all three spellings of "the operator declared nothing":
-		// no grant, and silence — the strict custody check is the expected
-		// behaviour here, not a degraded one worth reporting.
-		"unset grants nothing":            {unset: true},
-		"empty grants nothing":            {raw: ""},
-		"whitespace only grants nothing":  {raw: "   \t "},
-		"a lone separator grants nothing": {raw: ","},
-
-		// The usable shapes.
-		"one uid":                       {raw: "1000", want: []int{1000}},
-		"several uids":                  {raw: "1000,1001,1002", want: []int{1000, 1001, 1002}},
-		"surrounding whitespace trims":  {raw: " 1000 ,\t1001 ", want: []int{1000, 1001}},
-		"blank entries are skipped":     {raw: "1000,,1001,", want: []int{1000, 1001}},
-		"a duplicate collapses":         {raw: "1000,1000,1001,1000", want: []int{1000, 1001}},
-		"first-seen order is preserved": {raw: "1002,1000,1001", want: []int{1002, 1000, 1001}},
-
-		// The rejected shapes, each dropped with one by-name warning rather than
-		// failing the boot.
-		"a non-numeric entry is dropped": {raw: "notauid", wantInvalid: 1, rawMustStayOut: true},
-		"zero is dropped":                {raw: "0", wantInvalid: 1},
-		"a negative uid is dropped":      {raw: "-1000", wantInvalid: 1},
-		"a float is dropped":             {raw: "1000.5", wantInvalid: 1, rawMustStayOut: true},
-
-		// The shape that motivates naming the key only: a compose interpolation
-		// mistake (TRUSTED_INSTALL_UIDS: ${SOME_TOKEN}) puts a credential here.
-		"a token-shaped value is dropped": {raw: token, wantInvalid: 1, rawMustStayOut: true},
-
-		// Mixed: the usable entries survive, and every dropped one is counted.
-		"valid entries survive alongside invalid ones": {
-			raw: "1000,notauid,0,-5,1001", want: []int{1000, 1001}, wantInvalid: 3, rawMustStayOut: false,
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			records := capture.Default(t)
-			// t.Setenv first even for the unset case: it registers the restore of
-			// whatever the ambient environment held, and the Unsetenv then makes
-			// the key genuinely absent for this subtest rather than empty.
-			t.Setenv(key, tc.raw)
-			if tc.unset {
-				if err := os.Unsetenv(key); err != nil {
-					t.Fatalf("unset %s: %v", key, err)
-				}
-			}
-
-			got := parseTrustedInstallUIDs()
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("parseTrustedInstallUIDs() with %s=%q (unset=%v) = %v, want %v", key, tc.raw, tc.unset, got, tc.want)
-			}
-			wantWarns := 0
-			if tc.wantInvalid > 0 {
-				wantWarns = 1
-			}
-			if n := records.CountLevel(slog.LevelWarn, ""); n != wantWarns {
-				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), wantWarns, n)
-			}
-			if wantWarns == 0 {
-				return
-			}
-			// Exact message, not a substring: a regression that appends the
-			// rejected entries to the sentence keeps every substring match green.
-			if n := records.CountExact(trustedUIDsBadMsg); n != 1 {
-				t.Errorf("log = %q, want exactly one Warn whose message is exactly %q (got %d); the message must be a fixed string with no input-derived tail",
-					records.Messages(), trustedUIDsBadMsg, n)
-			}
-			assertAttrSchema(t, records, slog.LevelWarn, trustedUIDsBadMsg, map[string]attrCheck{
-				"invalid_count": wantInt(tc.wantInvalid),
-				"hint":          wantString(trustedUIDsBadHint),
-			})
-			if tc.rawMustStayOut && logContains(records, tc.raw) {
-				t.Errorf("log = %q carries the raw %s value; a compose interpolation mistake can put a credential on this key, so a dropped entry must be warned about by NAME and COUNT only",
-					records.Messages(), key)
-			}
-		})
-	}
 }
 
 // TestParseCatalogRefresh_warnsByNameOnly pins which TOOL_CATALOG_REFRESH values
@@ -2887,15 +2773,6 @@ func TestKiroSettingsRequiresOnlyTheAutoUpdateGate(t *testing.T) {
 	want := []string{"settings", "app.disableAutoupdates", "true"}
 	if gates != 1 || len(required) != 1 || required[0].Name != "app.disableAutoupdates" || !slices.Equal(required[0].Args, want) {
 		t.Errorf("Required assertions = %+v with %d auto-update entries, want exactly one Required %q", required, gates, want)
-	}
-}
-
-// TestToolsConfigCarriesTheTrustedInstallUIDs pins that TRUSTED_INSTALL_UIDS reaches the
-// tools engine's integrity check as well as the kiro-cli install.
-func TestToolsConfigCarriesTheTrustedInstallUIDs(t *testing.T) {
-	cfg := toolsConfig(&baseTools{trustedUIDs: []int{1000, 1001}}, t.TempDir(), nil, nil)
-	if !slices.Equal(cfg.TrustedUIDs, []int{1000, 1001}) {
-		t.Errorf("toolsConfig().TrustedUIDs = %v, want [1000 1001]", cfg.TrustedUIDs)
 	}
 }
 
