@@ -1,6 +1,6 @@
 #!/bin/bash
-# Prepares persistent user/tool state, hardens paths the server executes from,
-# prepares per-session containment, exports the Renovate-pinned kiro-cli version
+# Prepares persistent user/tool state, closes the folder with the sign-ins, prepares
+# per-session containment, exports the Renovate-pinned kiro-cli version
 # and digests, and execs the server.
 # Does NOT install kiro-cli: the server does (toolbelt's pin, main.go) after the
 # listener binds, so a slow first-boot download answers 503. It is fetched at
@@ -186,6 +186,18 @@ close_home_dirs() {
   return 0
 }
 
+# Proves each folder writable: mkdir -p succeeds on one that exists, read-only or
+# another user's too. Ends the start with the folder's name instead of exec'ing a
+# server that cannot install kiro-cli, sign in or keep a setting.
+require_writable() {
+  local dir probe
+  for dir in "$@"; do
+    if ! probe=$(mktemp "$dir/.write-probe.XXXXXX") || ! rm -f "$probe"; then
+      fatal 'this uid cannot write to a folder the terminal needs (a read-only bind mount, or a host folder another uid owns?)' "dir=\"$dir\" uid=$EUID gid=$(id -g)"
+    fi
+  done
+}
+
 # Reports an install root the container cannot execute from: the manager stages
 # and execs the pinned archive inside this directory, so a noexec mount fails the
 # install with errors that never name the cause. Probed here rather than read from
@@ -284,7 +296,7 @@ export KIRO_CLI_VERSION KIRO_CLI_SHA256 KIRO_CLI_SHA256_ARM64 KIRO_CLI_NODE_VALI
 KIRO_CLI_TOOLS_DIR="$TOOLS"
 export KIRO_CLI_TOOLS_DIR
 
-# $HOME (/config/home) roots every credential-bearing tree hardened below, and
+# $HOME (/config/home) roots every credential-bearing tree, and
 # `mkdir -p "$HOME/.ssh"` would silently FOLLOW a symlinked $HOME outside the
 # /config mount. Check the boundary before any child path is created.
 if [ -L "$HOME" ]; then
@@ -306,8 +318,8 @@ provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
 
 # Creates every persistent directory parent-to-child, proving each component
 # is a real directory before its child is created: a single `mkdir -p` would
-# follow a symlink planted at any component, and $HOME/.local/bin is later swept
-# with `rm -rf "$dir"/kiro-cli*`.
+# follow a symlink planted at any component, and the sweep below deletes in
+# $HOME/.local/bin.
 printf 'level=info msg="preparing persistent directories" dir="%s" component=entrypoint\n' /config >&2
 make_config_dir /config
 make_config_dir "$TOOLS"
@@ -329,17 +341,7 @@ make_config_dir "$HOME/.kiro"
 # kiro-cli persists cli.json / mcp.json / permissions.yaml here.
 make_config_dir "$HOME/.kiro/settings"
 
-# mkdir -p succeeds when the directories already exist — even on a read-only
-# bind mount — so it is NOT proof that /config is writable. Prove it with a
-# create+remove probe and fail fast (the documented behavior for an
-# unwritable persistent volume) instead of exec'ing a server that cannot install
-# kiro-cli or persist anything. Runs BEFORE the chmod pass below: on a
-# read-only mount every chmod fails too, and four permission warnings ahead of
-# this fatal point the operator at the wrong cause.
-if ! probe=$(mktemp "$TOOLS/.write-probe.XXXXXX") || ! rm -f "$probe"; then
-  fatal '/config/tools is not writable by this uid (a read-only bind mount, or a host folder another uid owns?)' "uid=$EUID gid=$(id -g)"
-fi
-
+require_writable "$TOOLS" "$HOME" "$HOME/.kiro/settings"
 close_home_dirs "$HOME"
 
 # Writable is not executable, and the install needs both (see the function).
@@ -349,7 +351,8 @@ warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
 # (the ordinary path removes each one where it is created). `rm -rf` on an
 # unmatched glob is already a silent no-op returning 0, so a non-zero status here
 # is a REAL failure -- an immutable attribute, EPERM, a submount.
-if ! rm -rf "$TOOLS"/.write-probe.* "$TOOLS"/kiro-cli-versions/.exec-probe.*; then
+if ! rm -rf "$TOOLS"/.write-probe.* "$HOME"/.write-probe.* "$HOME"/.kiro/settings/.write-probe.* \
+  "$TOOLS"/kiro-cli-versions/.exec-probe.*; then
   printf 'level=warn msg="failed to remove orphaned boot-time temp artifacts; they keep occupying the /config volume" dir="%s" component=entrypoint\n' "$TOOLS" >&2
 fi
 

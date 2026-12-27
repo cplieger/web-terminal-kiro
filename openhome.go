@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -18,19 +19,22 @@ const homeShared = "shared"
 // made the folder private where the disk let it. A home that does not lead to the
 // volume mounted at mount, as outside the container, is not judged.
 func homeState(home, mount string) string {
-	real, err := filepath.EvalSymlinks(home)
+	folder, err := filepath.EvalSymlinks(home)
 	if err != nil {
-		real = filepath.Clean(home)
+		folder = filepath.Clean(home)
 	}
-	if !strings.HasPrefix(real, mount+"/") {
+	if !strings.HasPrefix(folder, mount+"/") {
 		return ""
 	}
-	return judgeHome(real)
+	return judgeHome(folder)
 }
 
 func judgeHome(home string) string {
 	reach, err := filesafe.CheckDataDir(home)
 	switch {
+	case errors.Is(err, filesafe.ErrNotOwned):
+		slog.Warn("another account can reach the folder with your sign-ins and keys",
+			"dir", home, "reach", "directory owned by another account", "hint", homeHint)
 	case err != nil:
 		slog.Warn("who can reach the folder with your sign-ins and keys could not be found out",
 			"dir", home, "error", err, "hint", homeHint)
@@ -43,4 +47,4 @@ func judgeHome(home string) string {
 	return homeShared
 }
 
-const homeHint = "give the folder to the user this container runs as, and to nobody else. On an SMB share, mount it with dir_mode=0700,file_mode=0600. Or keep /config on a disk of its own"
+const homeHint = "give the folder to the user this container runs as, and to nobody else. On an SMB share, mount it with dir_mode=0700,file_mode=0700, since programs run from it. Or keep /config on a disk of its own"

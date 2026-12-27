@@ -166,13 +166,11 @@ case "$out" in
   *FATAL*"uid=$EUID"*) ok "a failed config mkdir names the running uid" ;;
   *) no "a failed config mkdir names the running uid" "got: $out" ;;
 esac
-probe_src=$(extract_range '^if ! probe=\$(mktemp "\$TOOLS' '^fi$' "$WORK/probe.sh") || exit 1
-# The sourced range reads TOOLS, and its path is generated.
-# shellcheck disable=SC1090,SC2034
-out=$( (TOOLS="$WORK/absent/tools" && . "$probe_src") 2>&1)
+load_function require_writable
+out=$( (require_writable "$WORK/absent/tools") 2>&1)
 case "$out" in
-  *FATAL*"not writable"*"uid=$EUID"*) ok "a failed write probe names the running uid" ;;
-  *) no "a failed write probe names the running uid" "got: $out" ;;
+  *FATAL*"cannot write"*"dir=\"$WORK/absent/tools\" uid=$EUID"*) ok "a failed write probe names the folder and the running uid" ;;
+  *) no "a failed write probe names the folder and the running uid" "got: $out" ;;
 esac
 
 # --- 9. a non-root boot degrades containment and never stops ------------------
@@ -239,6 +237,29 @@ rm -rf "$own/.ssh" && ln -s "$WORK/elsewhere" "$own/.ssh"
 close_home_dirs "$own"
 [ "$(stat -c '%a' "$WORK/elsewhere")" = 755 ] && ok "a link in a folder's place is not followed" \
   || no "a link in a folder's place is not followed" "mode=$(stat -c '%a' "$WORK/elsewhere")"
+
+# A folder this uid cannot write to ends the start and is named.
+mkdir -p "$WORK/need/good" "$WORK/need/closed"
+chmod 700 "$WORK/need/good"
+chmod 500 "$WORK/need/closed"
+chmod 755 "$WORK/need"
+{
+  printf '%s\n' 'fatal() { printf "FATAL %s %s\n" "$1" "$2"; exit 1; }'
+  cat "$WORK/require_writable.sh"
+  printf '%s\n' 'require_writable "$@" 2>/dev/null && printf "REACHED\n"'
+} >"$WORK/need.sh"
+chmod 644 "$WORK/need.sh"
+if [ "$EUID" -eq 0 ]; then
+  chown 1000:1000 "$WORK/need/good" "$WORK/need/closed"
+fi
+out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" 2>&1)
+[ "$out" = REACHED ] && [ -z "$(ls -A "$WORK/need/good")" ] && ok "a writable folder passes and keeps no probe" \
+  || no "a writable folder passes and keeps no probe" "out=$out left=$(ls -A "$WORK/need/good")"
+out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" "$WORK/need/closed" 2>&1)
+case "$out" in
+  FATAL*"dir=\"$WORK/need/closed\""*) ok "a folder this uid cannot write to ends the start by name" ;;
+  *) no "a folder this uid cannot write to ends the start by name" "got: $out" ;;
+esac
 
 # --- 11. a restart replaces the earlier start's copies -------------------------
 # The running uid owns what mktemp creates, so it is the uid passed in; a HOME

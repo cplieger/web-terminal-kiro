@@ -169,13 +169,6 @@ func wantString(want string) attrCheck {
 	return func(v slog.Value) bool { return v.String() == want }
 }
 
-// wantInt requires an attr to be an integer equal to want. Kind is checked
-// too: a count replaced by a STRING of the same digits is a different
-// attribute -- the shape a "log a sample of what we rejected" edit produces.
-func wantInt(want int) attrCheck {
-	return func(v slog.Value) bool { return v.Kind() == slog.KindInt64 && v.Int64() == int64(want) }
-}
-
 // wantInts requires an attr to hold exactly the int slice want, in order.
 func wantInts(want []int) attrCheck {
 	return func(v slog.Value) bool {

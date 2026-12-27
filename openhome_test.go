@@ -46,6 +46,23 @@ func TestJudgeHome(t *testing.T) {
 		})
 	}
 
+	t.Run("owned by another account", func(t *testing.T) {
+		if os.Geteuid() != 0 {
+			t.Skip("giving a folder away needs root")
+		}
+		records := capture.Default(t)
+		home := t.TempDir()
+		if err := os.Chown(home, 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
+		if got := judgeHome(home); got != homeShared {
+			t.Errorf("judgeHome = %q, want %q", got, homeShared)
+		}
+		if got := records.CountLevel(slog.LevelWarn, "another account can reach the folder"); got != 1 {
+			t.Errorf("log = %q, want the warning that another account can reach it", records.Messages())
+		}
+	})
+
 	t.Run("not to be judged", func(t *testing.T) {
 		records := capture.Default(t)
 		if got := judgeHome(filepath.Join(t.TempDir(), "absent")); got != homeShared {
