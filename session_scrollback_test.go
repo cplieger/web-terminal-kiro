@@ -124,9 +124,7 @@ func TestResolveScrollback(t *testing.T) {
 		// offer paging, and the browser's fallback then retains MORE than the
 		// operator asked to save. Clamped up by the ENGINE, which says so.
 		{name: "below the paging floor clamps up and the engine says so", raw: "7", want: new(terminal.MinPagingCapacity), wantWarns: 1, rawMustStayOut: true},
-		// No upper bound: an absurd number is how this family spells "never
-		// truncate", and the engine's ring allocates only what it fills.
-		{name: "an absurd depth is honoured as given", raw: "50000000", want: new(50_000_000)},
+		{name: "beyond the engine's largest depth clamps down and the engine says so", raw: "50000000", want: new(terminal.MaxScrollbackCapacity), wantWarns: 1, rawMustStayOut: true},
 		{name: "negative is not reachable via the ring and reads as disabled", raw: "-7039187", want: new(0), wantWarns: 1, rawMustStayOut: true},
 	}
 	for _, tc := range tests {
@@ -156,6 +154,34 @@ func TestResolveScrollback(t *testing.T) {
 			if tc.rawMustStayOut && logContains(records, tc.raw) {
 				t.Errorf("log = %q carries the raw %s value; a compose expansion mistake can put a credential on this key, so a rejected value must be warned about by NAME only",
 					records.Messages(), terminal.ScrollbackEnvVar)
+			}
+		})
+	}
+}
+
+// TestResolveMaxSessions pins MAX_SESSIONS as docs/configuration.md states it: 50 when
+// unset, a number as given, 0 for no limit, and the default with one warning, which
+// never carries the value, for anything else. Serial: swaps the default logger.
+func TestResolveMaxSessions(t *testing.T) {
+	for _, tc := range []struct {
+		raw   string
+		want  int
+		warns int
+	}{
+		{"", 50, 0}, {"3", 3, 0}, {"0", 0, 0},
+		{"-7039187", 50, 1}, {"s3cr3t-token-abc123", 50, 1}, {"1.5", 50, 1},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			records := capture.Default(t)
+			t.Setenv(terminal.MaxSessionsEnvVar, tc.raw)
+			if got := resolveMaxSessions(); got != tc.want {
+				t.Errorf("resolveMaxSessions() with %q = %d, want %d", tc.raw, got, tc.want)
+			}
+			if got := records.CountLevel(slog.LevelWarn, ""); got != tc.warns {
+				t.Errorf("log = %q, want %d warnings (got %d)", records.Messages(), tc.warns, got)
+			}
+			if tc.warns > 0 && logContains(records, tc.raw) {
+				t.Errorf("log = %q carries the value", records.Messages())
 			}
 		})
 	}
