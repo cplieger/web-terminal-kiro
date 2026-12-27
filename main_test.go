@@ -2923,36 +2923,6 @@ func TestKiroInstallConfigCarriesTheReleaseShape(t *testing.T) {
 	}
 }
 
-// TestKiroDefaultSettingsFile pins the image's kiro-cli preferences file: kiro-cli
-// ignores a KIRO_DEFAULT_SETTINGS file over 1 MiB or that is not a JSON object, and a
-// key also asserted by kiroSettings would be reset every boot, so its default is dead.
-func TestKiroDefaultSettingsFile(t *testing.T) {
-	raw, err := os.ReadFile("kiro-cli-defaults.json")
-	if err != nil {
-		t.Fatalf("read kiro-cli-defaults.json: %v", err)
-	}
-	if len(raw) > 1<<20 {
-		t.Errorf("kiro-cli-defaults.json is %d bytes; kiro-cli ignores a defaults file over 1 MiB", len(raw))
-	}
-	var got map[string]any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("kiro-cli-defaults.json is not a JSON object: %v", err)
-	}
-	// app.warnOnElevatedPrivileges stays kiro-cli's own: root is an operator choice, so
-	// kiro-cli's warning about it is accurate.
-	want := map[string]any{
-		"telemetry.enabled": false,
-	}
-	if !maps.Equal(got, want) {
-		t.Errorf("kiro-cli-defaults.json = %v, want %v", got, want)
-	}
-	for _, a := range kiroSettings() {
-		if _, ok := got[a.Name]; ok {
-			t.Errorf("%q is both a default and a boot-time assertion; the assertion would overwrite every user change", a.Name)
-		}
-	}
-}
-
 // TestCrossOriginWriteAnswersTheEnvelope pins the refusal's body: a cross-site
 // write to a guarded route answers 403 with the cross_origin_refused envelope
 // and a request id, never the standard library's plain-text body.

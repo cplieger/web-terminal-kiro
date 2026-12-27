@@ -404,11 +404,6 @@ COPY --from=builder /tmp/tool-catalog.json /app/tool-catalog.json
 # runtime catalog refresh. It is the same file the verify step above gates
 # against, so the build cannot ship a catalog its own required set fails.
 COPY bundled-tools.json /app/bundled-tools.json
-# kiro-cli layers KIRO_DEFAULT_SETTINGS under cli.json only for a root-owned file
-# no group or other can write; no --chmod, which would also make /etc/kiro-cli
-# 0644 and untraversable for a non-root container user (docker/docs#20660).
-COPY kiro-cli-defaults.json /etc/kiro-cli/default-settings.json
-ENV KIRO_DEFAULT_SETTINGS=/etc/kiro-cli/default-settings.json
 COPY --chmod=755 entrypoint.sh /opt/web-terminal-kiro/entrypoint.sh
 # With KIRO_CLI_SANDBOX on, a tab's PATH leads with one of these two, so the
 # bwrap kiro-cli resolves is the checked shim or one that refuses (sandbox.go).
