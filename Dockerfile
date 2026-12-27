@@ -179,11 +179,11 @@ RUN set -e; mkdir -p static/vendor/fonts; \
 # static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
 # app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.107
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.125
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
 # copied from the registry; a hand bump of the version re-runs scripts/repin-sha.sh.
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=330cfeb4a7af4d6a9d69e41d54cfcaa90078787b9b308671ed98f10a2bfa1920
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=1e95aefe9786b1d42aa6b42d7eb697848cb1da496938eb8213694c41dee9789a
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
 ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.31
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
