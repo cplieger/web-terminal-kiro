@@ -57,7 +57,7 @@ Installed tools are linked into `/config/tools/bin`. The pinned kiro-cli has its
 
 ## The catalog
 
-Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails.
+Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. That package stays at version 6.0.3, because the language server needs a file TypeScript 7 no longer ships. A project with a TypeScript of its own uses that one. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails.
 
 At start, before any refresh, the server uses the last catalog it downloaded, unless the catalog built into the image is newer, by the time each was built. A download that fails the checks a refresh makes is not used. [Configuration](configuration.md) lists the catalog settings.
 
