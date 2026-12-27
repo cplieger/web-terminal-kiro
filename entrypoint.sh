@@ -182,7 +182,7 @@ make_config_dir() {
 # permissions of its own can refuse or ignore it, and who may use the disk is its
 # owner's decision, so the start goes on and the server says who can reach them.
 close_home_dirs() {
-  chmod 700 "$1" "$1/.local" "$1/.kiro" "$1/.kiro/settings" "$1/.ssh" 2>/dev/null
+  chmod -h 700 "$1" "$1/.local" "$1/.kiro" "$1/.kiro/settings" "$1/.ssh" 2>/dev/null
   return 0
 }
 
@@ -200,7 +200,8 @@ warn_if_tools_noexec() {
   probe=$(mktemp "$dir/.exec-probe.XXXXXX" 2>/dev/null) || return 0
   # The interpreter's own message carries the errno that separates a noexec mount
   # from a mangled binary, so it rides the structured line instead of stderr.
-  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && chmod 700 "$probe" && "$probe"; } 2>&1); then
+  # A share that keeps its own modes refuses chmod and may run the file all the same.
+  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout 10 "$probe"; } 2>&1); then
     printf 'level=warn msg="the tools tree cannot execute a file this script just created; the kiro-cli install will keep failing with a permission error that names a staged path rather than the cause" dir="%s" error="%s" hint="the filesystem under this path is most likely mounted noexec; mount /config from a filesystem that permits execution" component=entrypoint\n' \
       "$dir" "$(logfmt_value "$out")" >&2
   fi
@@ -220,13 +221,12 @@ sweep_legacy_dispatchers() {
   local dir=${1:-}
   # Never expand to /kiro-cli* on an unset/empty argument.
   [ -n "$dir" ] || return 0
-  # The glob expands THROUGH a symlinked $dir, so this rm -rf would delete
-  # the target's kiro-cli* entries.
   if [ -L "$dir" ] || [ ! -d "$dir" ]; then
     printf 'level=warn msg="legacy kiro-cli residue dir is a symlink or not a directory; refusing to sweep through it" dir="%s" component=entrypoint\n' "$(logfmt_value "$dir")" >&2
     return 0
   fi
-  if ! rm -rf "$dir/kiro-cli"*; then
+  # find follows no link, the folder itself included.
+  if ! find "$dir" -mindepth 1 -maxdepth 1 -name 'kiro-cli*' -exec rm -rf {} +; then
     printf 'level=warn msg="failed to remove legacy kiro-cli residue" dir="%s" component=entrypoint\n' "$dir" >&2
   fi
   return 0

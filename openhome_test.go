@@ -2,8 +2,11 @@ package main
 
 import (
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/slogx/capture"
@@ -62,7 +65,48 @@ func TestHomeState_outsideTheVolume(t *testing.T) {
 	if err := os.Chmod(home, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if got := homeState(home); got != "" || len(records.Records()) != 0 {
+	if got := homeState(home, configMountDir); got != "" || len(records.Records()) != 0 {
 		t.Errorf("homeState = %q with log %q, want nothing", got, records.Messages())
+	}
+}
+
+// TestHomeState_underAnotherName pins that a HOME that reaches the volume through a
+// link, which entrypoint.sh accepts, is judged like the folder itself.
+func TestHomeState_underAnotherName(t *testing.T) {
+	capture.Default(t)
+	mount, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(mount, "home"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(mount, "home"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(mount, alias); err != nil {
+		t.Fatal(err)
+	}
+	if got := homeState(filepath.Join(alias, "home"), mount); got != homeShared {
+		t.Errorf("homeState = %q, want %q", got, homeShared)
+	}
+}
+
+// TestHealth_homeField pins that /healthz carries the shared home beside either
+// verdict and leaves the status code alone.
+func TestHealth_homeField(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		deps := newTestDeps(ready)
+		deps.home = homeShared
+		rec := httptest.NewRecorder()
+		handleHealth(deps)(rec, httptest.NewRequest(http.MethodGet, healthPath, http.NoBody))
+		want := http.StatusOK
+		if !ready {
+			want = http.StatusServiceUnavailable
+		}
+		if rec.Code != want || !strings.Contains(rec.Body.String(), `"home":"shared"`) {
+			t.Errorf("ready %v: /healthz = %d %s, want %d with home shared", ready, rec.Code, rec.Body, want)
+		}
 	}
 }

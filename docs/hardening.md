@@ -23,7 +23,7 @@ Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you ope
 
 The `/config` folder on the host holds your sign-ins and keys, and the programs this container runs. An account on the host that can read `config/home` can use your sign-ins, and one that can write to `config` can replace kiro-cli or a tool, which then runs as the container's user, root by default. At start, the container closes `config/home` to everybody but its own user, where the disk allows it.
 
-A disk with permissions of its own, such as a network share, may not allow it. The terminal starts all the same, because who may use your disk is your decision. It logs one warning for each such folder: `another account can reach the folder with your sign-ins and keys`, or `another account can write to this directory` for the folder with the programs. While the first holds, `/healthz` carries `"home": "shared"`, as it was at the last start. To end it, give the folder to the user the container runs as and to nobody else, mount an SMB share with `dir_mode=0700,file_mode=0600`, or keep `/config` on a disk of its own.
+A disk with permissions of its own, such as a network share, may not allow it. The terminal starts all the same, because who may use your disk is your decision. It says so in the log at start: `another account can reach the folder with your sign-ins and keys`, or `another account can write to this directory` for the folder with the programs. While the first holds, `/healthz` carries `"home": "shared"`, as it was at the last start. To end it, give the folder to the user the container runs as and to nobody else, mount an SMB share with `dir_mode=0700,file_mode=0600`, or keep `/config` on a disk of its own.
 
 ## Behind a reverse proxy
 

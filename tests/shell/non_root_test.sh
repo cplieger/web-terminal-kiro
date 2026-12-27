@@ -223,6 +223,7 @@ modes=$(stat -c '%a' "$own" "$own/.local" "$own/.kiro" "$own/.kiro/settings" "$o
 [ "$out" = REACHED ] && [ "$modes" = 700 ] \
   && ok "a non-root owner's folders with sign-ins are closed to everybody else" \
   || no "a non-root owner's folders with sign-ins are closed" "out=$out modes=$(printf '%s' "$modes" | tr '\n' ' ')"
+chmod 755 "$own"
 out=$(
   chmod() {
     printf 'chmod: Operation not permitted\n' >&2
@@ -230,8 +231,14 @@ out=$(
   }
   close_home_dirs "$own" 2>&1 && printf 'REACHED\n'
 )
-[ "$out" = REACHED ] && ok "a disk that refuses the mode does not stop the start" \
+[ "$out" = REACHED ] && [ "$(stat -c '%a' "$own")" = 755 ] \
+  && ok "a disk that refuses the mode does not stop the start" \
   || no "a disk that refuses the mode does not stop the start" "got: $out"
+mkdir "$WORK/elsewhere" && chmod 755 "$WORK/elsewhere"
+rm -rf "$own/.ssh" && ln -s "$WORK/elsewhere" "$own/.ssh"
+close_home_dirs "$own"
+[ "$(stat -c '%a' "$WORK/elsewhere")" = 755 ] && ok "a link in a folder's place is not followed" \
+  || no "a link in a folder's place is not followed" "mode=$(stat -c '%a' "$WORK/elsewhere")"
 
 # --- 11. a restart replaces the earlier start's copies -------------------------
 # The running uid owns what mktemp creates, so it is the uid passed in; a HOME

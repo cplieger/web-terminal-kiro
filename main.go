@@ -502,7 +502,7 @@ func run() error {
 		toolsMissing:    tools.missing,
 		containment:     startContainment(),
 		sandbox:         sandbox.state,
-		home:            homeState(envx.String(envx.K("HOME"))),
+		home:            homeState(envx.String(envx.K("HOME")), configMountDir),
 	}
 	build := newSessionBuilder(deps)
 	mgr := registerRoutes(mux, deps, build(nil))

@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/cplieger/go/filesafe"
@@ -14,13 +15,17 @@ const homeShared = "shared"
 // homeState says whether another account can reach home, the folder on the /config
 // volume that holds the sign-ins and keys, and warns once when one can. The server
 // starts all the same: who may use the disk is its owner's decision. entrypoint.sh
-// made the folder private where the disk let it. A home elsewhere, as outside the
-// container, is not judged.
-func homeState(home string) string {
-	if !strings.HasPrefix(home, configMountDir+"/") {
+// made the folder private where the disk let it. A home that does not lead to the
+// volume mounted at mount, as outside the container, is not judged.
+func homeState(home, mount string) string {
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		real = filepath.Clean(home)
+	}
+	if !strings.HasPrefix(real, mount+"/") {
 		return ""
 	}
-	return judgeHome(home)
+	return judgeHome(real)
 }
 
 func judgeHome(home string) string {
