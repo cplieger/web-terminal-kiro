@@ -17,7 +17,7 @@ kiro-cli can also run the agent's commands in a sandbox that makes the system re
 
 Neither step above stops DNS rebinding. A malicious web page open in your own browser can point its own hostname at `127.0.0.1`, or at your LAN address, and drive even a terminal that listens on loopback only. The request then comes from your own machine, and its `Origin` matches the address it was sent to.
 
-Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except a request the container sends to itself.
+Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except over the container's own loopback.
 
 ## Behind a reverse proxy
 
@@ -31,13 +31,17 @@ webterm.example.com {
 		# Your user name, then the output of: caddy hash-password
 		alice <password hash>
 	}
-	reverse_proxy 192.0.2.5:9848
+	reverse_proxy web-terminal-kiro:9848
 }
 ```
 
-Replace `192.0.2.5` with the address of the Docker host, and put `webterm.example.com` in `ALLOWED_HOSTS`.
+Put `webterm.example.com` in `ALLOWED_HOSTS`. The terminal has no login of its own, so whoever reaches its port gets past the proxy's. Where the proxy runs decides how you close the port:
 
-Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
+- **In a container on the same Docker network:** delete the `ports:` lines. The example above fits this case.
+- **On the Docker host:** publish the port as `127.0.0.1:9848:9848`, and write `reverse_proxy 127.0.0.1:9848`.
+- **On another machine:** let a firewall admit only that machine to the port, and write the Docker host's address. Docker's published ports pass by some host firewalls, such as ufw, so check from a third machine that the port does not answer.
+
+Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
 
 ### The session id in the proxy log
 

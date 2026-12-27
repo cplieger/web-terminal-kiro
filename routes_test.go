@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1283,6 +1284,18 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ipv6 loopback peer: status = %d, want 200", rec.Code)
+	}
+
+	// The machine's own address on both ends is no proof: rootless Podman hands on a
+	// published port's visitors in this form.
+	req = httptest.NewRequest(http.MethodGet, "/api/tools", http.NoBody)
+	req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.0.2.5"), Port: 9848}))
+	req.RemoteAddr = "192.0.2.5:55555"
+	req.Host = "192.0.2.5:9848"
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("own address on both ends: status = %d, want 403", rec.Code)
 	}
 
 	// The documented client: kiro-cli's ! escape running `curl
