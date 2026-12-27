@@ -168,8 +168,12 @@ func TestResolveMaxSessions(t *testing.T) {
 		want  int
 		warns int
 	}{
-		{"", 50, 0}, {"3", 3, 0}, {"0", 0, 0},
-		{"-7039187", 50, 1}, {"s3cr3t-token-abc123", 50, 1}, {"1.5", 50, 1},
+		{"", 50, 0},
+		{"3", 3, 0},
+		{"0", 0, 0},
+		{"-7039187", 50, 1},
+		{"s3cr3t-token-abc123", 50, 1},
+		{"1.5", 50, 1},
 	} {
 		t.Run(tc.raw, func(t *testing.T) {
 			records := capture.Default(t)
