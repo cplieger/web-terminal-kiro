@@ -65,7 +65,7 @@ probes_left "$GOOD" && no "probe removed" "an .exec-probe file was left in the t
 if NOEXEC=$(noexec_mountpoint); then
   rc=0
   warn_if_tools_noexec "$NOEXEC" >"$WORK/out.log" 2>"$WORK/warn.log" || rc=$?
-  grep -q 'cannot execute a file this script just created' "$WORK/warn.log" \
+  grep -q 'a test program in the tools tree did not run' "$WORK/warn.log" \
     && ok "a noexec tools tree is reported" \
     || no "noexec tree reported" "no warning naming the refused execution: $(cat "$WORK/warn.log")"
   # The message is the deliverable, so the assertion names the part that carries
@@ -105,25 +105,6 @@ else
   [ "$rc" -eq 0 ] && [ ! -s "$WORK/warn.log" ] \
     && ok "an unwritable tools tree stays silent (the write probe owns that failure)" \
     || no "unwritable tree stays silent" "returned $rc and warned: $(cat "$WORK/warn.log")"
-fi
-
-# --- 4. the probe runs only on an already-tightened tree ------------------------
-# An ORDERING invariant, so it is read out of the shipped script rather than
-# executed: the probe is created, chmod 700'd and then EXECUTED AS ROOT, so on the
-# group/other-writable volume the taint flag exists for, running it before
-# secure_tools_dir has stripped those bits lets a foreign host user unlink it and
-# substitute a payload between the chmod and the exec. No single run can expose the
-# order the two call sites appear in.
-probe_line=$(grep -n '^warn_if_tools_noexec ' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-secure_line=$(grep -n '^secure_tools_dir "[$]TOOLS"$' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-if [ -z "$probe_line" ] || [ -z "$secure_line" ]; then
-  no "the exec probe runs after the tree is tightened" \
-    "could not find both call sites in $ENTRYPOINT (probe=${probe_line:-none} secure=${secure_line:-none})"
-else
-  [ "$probe_line" -gt "$secure_line" ] \
-    && ok "the exec probe is called after secure_tools_dir stripped group/other write bits" \
-    || no "the exec probe runs after the tree is tightened" \
-      "warn_if_tools_noexec is called at line $probe_line, above secure_tools_dir at line $secure_line"
 fi
 
 report

@@ -57,7 +57,7 @@ Installed tools are linked into `/config/tools/bin`. The pinned kiro-cli has its
 
 ## The catalog
 
-Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails.
+Download addresses, checksums and dependencies come from a catalog of about 900 tools, built from the mise and aqua registries by [tool-catalog](https://github.com/cplieger/tool-catalog). A template carries no install commands, so it never goes stale. Dependencies come along on their own. Enabling `typescript-language-server` also installs `node` and the `typescript` package. That package stays at version 6.0.3, because the language server needs a file TypeScript 7 no longer ships. A project with a TypeScript of its own uses that one. The server refreshes the catalog at start and then every `TOOL_CATALOG_REFRESH`, keeping the last good copy when a refresh fails.
 
 At start, before any refresh, the server uses the last catalog it downloaded, unless the catalog built into the image is newer, by the time each was built. A download that fails the checks a refresh makes is not used. [Configuration](configuration.md) lists the catalog settings.
 
@@ -85,6 +85,16 @@ Use plain package names only. Each of these is refused with the reason:
 
 Removing an `apt:` entry logs a message and uninstalls nothing. Packages are shared, and the engine will not remove one it cannot prove nothing else needs.
 
+## Install scripts of npm tools
+
+An `npm:` tool installs without the scripts its packages bring, because such a script runs with every right of this container. When a package had one, `GET localhost:9848/api/tools` lists its name under `skipped_scripts` beside the tool. Few tools need theirs. If a tool does not work without it, such as `amp`, which downloads its program that way, allow the scripts for that one tool:
+
+```bash
+curl -s -X PATCH localhost:9848/api/tools/amp -d '{"allow_scripts": true}'   # installs it again
+```
+
+In `tools.json`, the same is `"allow_scripts": true` in the tool's entry.
+
 ## GitHub's and GitLab's request limits
 
 Version checks and installs from GitHub releases go through GitHub's API. Without a token, GitHub allows 60 of those requests an hour for each IP address, so a long tool list can reach the limit. Set `GH_TOKEN`, described in [Configuration](configuration.md#gh_token), to raise it. Installs from GitLab releases go through GitLab's API, which has a limit of its own. The server sends GitLab no token.
@@ -102,11 +112,9 @@ Inside the container, `GET localhost:9848/api/tools/jobs` shows the failed job w
 
 New tabs wait for the first install pass at start, so the first tab sees every enabled tool on `PATH`. The web page and the health check stay reachable while it runs. If the pass fails, tabs open anyway, the failure is logged, and `/healthz` reports `"tools": "degraded"`.
 
-The tools engine does not start over a tools folder it cannot trust. It refuses a folder it manages that is a symlink, is not a folder, or can be changed by another account through its owner, its mode or an access-control list. The container's start script tightens modes, but it changes no owner and removes no access-control list.
+The tools engine uses a tools folder that other accounts can write to, such as one on a network share or a NAS dataset with an app group. It then logs `another account can write to this directory, so it can replace a program this server runs`, with the account and the folder, where `ConfigDir` and `ToolsDir` both mean `/config/tools`. If that is not what you want, take the right away on the host. [Security](hardening.md#folders-other-accounts-can-reach) says what such an account can do.
 
-Fix an owner inside the container with `chown root:root <folder>`. With a `user:` line, run `chown <uid>:<gid> <folder>` on the host instead, with that line's IDs. Remove an access-control-list grant on the host, because the image has no ACL tools: `setfacl -b <folder>` for a POSIX list, or the host's NFSv4 ACL tool for an NFSv4 list, as on ZFS or NFS. Replace a symlink or a file with a real folder.
-
-For a user that owns a folder or holds a grant on it, you can list its uid in `TRUSTED_INSTALL_UIDS` instead. That never clears a group grant, or a managed folder that is itself a symlink or a file. Then restart the container. Until then the engine stays off, tabs still open, and `/healthz` reports `"tools": "degraded"`.
+The engine stays off when a folder it manages cannot be used: a file stands in its place, it is a link that leads out of `/config/tools`, or the container's user cannot read it. An `ERROR` line names the folder and the reason. Put a real folder there, or give the container's user the right to it, and restart the container. Until then tabs still open, a tool installed before works as far as its folders are intact, and `/healthz` reports `"tools": "degraded"`.
 
 `/healthz` reports two tool fields, and neither changes the container's healthy or unhealthy state:
 

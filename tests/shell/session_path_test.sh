@@ -207,7 +207,7 @@ esac
 # through /config/tools/bin. ($containment_line is located once, in the extraction
 # block above, on an anchor that survives both a comment mention and a new flag;
 # do not recompute it here.)
-last_harden_line=$(grep -n '^secure_tools_dir\|^  secure_tools_dir' "$ENTRYPOINT" | tail -1 | cut -d: -f1)
+last_config_line=$(grep -nxF 'sweep_legacy_dispatchers "$HOME/.local/bin"' "$ENTRYPOINT" | cut -d: -f1)
 
 if [ -n "$containment_line" ] && [ "$narrow_line" -lt "$containment_line" ]; then
   ok "PATH is narrowed before the containment block resolves mount/setpriv/awk"
@@ -215,13 +215,12 @@ else
   no "narrow precedes containment" "narrow=$narrow_line containment=$containment_line -- the re-exec's own tools would resolve through /config/tools/bin"
 fi
 
-# The restore must be the LAST thing before the exec, after every hardening call,
-# or the checks that prove /config is private would themselves run with the bind
-# mount back on PATH.
-if [ -n "$last_harden_line" ] && [ "$restore_line" -gt "$last_harden_line" ]; then
-  ok "PATH is restored only after the /config hardening pass has finished"
+# The restore must be the LAST thing before the exec, after the last step on /config,
+# or this script's own commands would run with the bind mount back on PATH.
+if [ -n "$last_config_line" ] && [ "$restore_line" -gt "$last_config_line" ]; then
+  ok "PATH is restored only after the last step on /config"
 else
-  no "restore follows hardening" "restore=$restore_line last secure_tools_dir=$last_harden_line"
+  no "restore comes last" "restore=$restore_line last step on /config=$last_config_line"
 fi
 
 report

@@ -378,9 +378,7 @@ ENV KIRO_SKIP_BINARY_PINNING=1
 ENV KIRO_NO_AUTO_UPDATE=1
 # PATH leads with the install manager's link dir, so the pinned kiro-cli keeps its
 # bare name over a tools-engine tool of that name, then the engine's bin dir.
-# runtimes/{go,node}/bin stay off it: they would sit ahead of /usr/bin, the
-# entrypoint never creates or repairs them, and a binary planted while a tree was
-# group- or other-writable stays executable after the mode is tightened.
+# runtimes/{go,node}/bin stay off it: they would sit ahead of /usr/bin and shadow it.
 # tools/go/bin stays: it is GOPATH/bin, where the user's own `go install` lands.
 ENV PATH="/config/tools/kiro-cli-bin:/config/tools/bin:/config/tools/go/bin:/config/home/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # No GOROOT/GOBIN: the engine installs Go under versioned opt/go/<ver>/ trees
