@@ -25,7 +25,7 @@ The `/config` folder on the host holds your sign-ins and keys, and the programs 
 
 A disk with permissions of its own, such as a network share, may not allow it. The terminal starts all the same, because who may use your disk is your decision. It says so in the log at start: `another account can reach the folder with your sign-ins and keys`, or `another account can write to this directory` for the folder with the programs. While the first holds, `/healthz` carries `"home": "shared"`, as it was at the last start. To end it, give the folder to the user the container runs as and to nobody else, mount an SMB share with `dir_mode=0700,file_mode=0700`, or keep `/config` on a disk of its own. The files need the right to run, because kiro-cli and the tools are started from there.
 
-Closing the folder does not undo what such an account has already put there. If you do not trust it, stop the container, delete everything in `config/tools` except `tools.json`, and read that file and the shell start files in `config/home`. At the next start the container downloads kiro-cli and your tools again.
+Closing the folder does not undo what such an account has already put there. If you do not trust it, stop the container and rename `config/tools`. Then create `config/tools` again, copy your old `tools.json` into it after reading it, and read the shell start files in `config/home` too. At the next start the container downloads kiro-cli and the tools of that list again. Programs you had put there yourself, such as with `go install`, are still in the renamed folder.
 
 ## Behind a reverse proxy
 

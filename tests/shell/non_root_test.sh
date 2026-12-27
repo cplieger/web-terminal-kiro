@@ -261,6 +261,22 @@ case "$out" in
   *) no "a folder this uid cannot write to ends the start by name" "got: $out" ;;
 esac
 
+# Closing the home comes first: it gives the owner back a write right the folder lost.
+order=$(grep -nE '^(close_home_dirs|require_writable) ' "$ENTRYPOINT" | sed 's/^[0-9]*://')
+[ "$order" = 'require_writable "$TOOLS"
+close_home_dirs "$HOME"
+require_writable "$HOME" "$HOME/.kiro/settings"' ] && ok "the home is closed before it must be writable" \
+  || no "the home is closed before it must be writable" "$order"
+chmod 500 "$own"
+{
+  cat "$WORK/close_home_dirs.sh" "$WORK/require_writable.sh"
+  printf '%s\n' 'fatal() { printf "FATAL %s\n" "$2"; exit 1; }' 'close_home_dirs "$1" && require_writable "$1" && printf "REACHED\n"'
+} >"$WORK/both.sh"
+chmod 644 "$WORK/both.sh"
+out=$("${nonroot[@]}" bash "$WORK/both.sh" "$own" 2>&1)
+[ "$out" = REACHED ] && ok "a home that lost its write right starts again" \
+  || no "a home that lost its write right starts again" "got: $out"
+
 # --- 11. a restart replaces the earlier start's copies -------------------------
 # The running uid owns what mktemp creates, so it is the uid passed in; a HOME
 # other than the fixture's makes even root need copies.

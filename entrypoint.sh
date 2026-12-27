@@ -213,8 +213,8 @@ warn_if_tools_noexec() {
   # The interpreter's own message carries the errno that separates a noexec mount
   # from a mangled binary, so it rides the structured line instead of stderr.
   # A share that keeps its own modes refuses chmod and may run the file all the same.
-  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout 10 "$probe"; } 2>&1); then
-    printf 'level=warn msg="the tools tree cannot execute a file this script just created; the kiro-cli install will keep failing with a permission error that names a staged path rather than the cause" dir="%s" error="%s" hint="the filesystem under this path is most likely mounted noexec; mount /config from a filesystem that permits execution" component=entrypoint\n' \
+  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout -k 2 10 "$probe"; } 2>&1); then
+    printf 'level=warn msg="the tools tree cannot execute a file this script just created; if the error below is a permission error, the kiro-cli install fails the same way and names a staged path rather than the cause" dir="%s" error="%s" hint="the filesystem under this path is most likely mounted noexec; mount /config from a filesystem that permits execution" component=entrypoint\n' \
       "$dir" "$(logfmt_value "$out")" >&2
   fi
   if ! rm -f "$probe"; then
@@ -341,18 +341,21 @@ make_config_dir "$HOME/.kiro"
 # kiro-cli persists cli.json / mcp.json / permissions.yaml here.
 make_config_dir "$HOME/.kiro/settings"
 
-require_writable "$TOOLS" "$HOME" "$HOME/.kiro/settings"
+require_writable "$TOOLS"
+# In this order: closing the home folders gives their owner back a write right a
+# folder has lost.
 close_home_dirs "$HOME"
+require_writable "$HOME" "$HOME/.kiro/settings"
 
 # Writable is not executable, and the install needs both (see the function).
 warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
 
 # Best-effort: drop the write and exec probes orphaned by a hard container kill
-# (the ordinary path removes each one where it is created). `rm -rf` on an
+# (the ordinary path removes each one where it is created), and nothing else: files,
+# with mktemp's six characters. One left in the home folder stays. `rm -f` on an
 # unmatched glob is already a silent no-op returning 0, so a non-zero status here
 # is a REAL failure -- an immutable attribute, EPERM, a submount.
-if ! rm -rf "$TOOLS"/.write-probe.* "$HOME"/.write-probe.* "$HOME"/.kiro/settings/.write-probe.* \
-  "$TOOLS"/kiro-cli-versions/.exec-probe.*; then
+if ! rm -f "$TOOLS"/.write-probe.?????? "$TOOLS"/kiro-cli-versions/.exec-probe.??????; then
   printf 'level=warn msg="failed to remove orphaned boot-time temp artifacts; they keep occupying the /config volume" dir="%s" component=entrypoint\n' "$TOOLS" >&2
 fi
 
