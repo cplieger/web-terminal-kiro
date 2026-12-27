@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prepares persistent user/tool state, hardens paths the server executes from,
-# seeds the Kiro theme, prepares per-session containment,
-# exports the Renovate-pinned kiro-cli version and digests, and execs the server.
+# prepares per-session containment, exports the Renovate-pinned kiro-cli version
+# and digests, and execs the server.
 # Does NOT install kiro-cli: the server does (toolbelt's pin, main.go) after the
 # listener binds, so a slow first-boot download answers 503. It is fetched at
 # runtime because the image does not redistribute proprietary AWS Content.
@@ -425,8 +425,7 @@ make_config_dir "$HOME/.local"
 make_config_dir "$HOME/.local/bin"
 make_config_dir "$HOME/.ssh"
 make_config_dir "$HOME/.kiro"
-# kiro-cli persists cli.json / mcp.json / permissions.yaml here, long before
-# the theme block looks at this path.
+# kiro-cli persists cli.json / mcp.json / permissions.yaml here.
 make_config_dir "$HOME/.kiro/settings"
 
 # mkdir -p succeeds when the directories already exist — even on a read-only
@@ -619,31 +618,6 @@ if [ "$dpkg_audit_rc" -ne 0 ] || [ -n "$dpkg_audit_out" ] \
   timeout --signal=TERM --kill-after=30s 300s dpkg --configure -a || dpkg_fix_rc=$?
   if [ "$dpkg_fix_rc" -ne 0 ]; then
     printf 'level=warn msg="dpkg --configure -a failed; apt installs will keep failing until the container is recreated" rc=%d component=entrypoint\n' "$dpkg_fix_rc" >&2
-  fi
-fi
-
-# Hardcode dark theme. kiro-cli's "default" diff preset resolves
-# added-line bg to #00FF00 through the truecolor path — unreadable.
-theme_dir="$HOME/.kiro/settings"
-theme_file="$theme_dir/kiro_cli_theme.json"
-theme_tmp=''
-# Re-validated immediately before the write, even though the boot-time walk
-# already created and hardened this path: mkdir -p FOLLOWS a symlink, and the
-# mktemp + mv below replace a FIXED-NAME file in the directory where kiro-cli
-# also persists mcp.json (remote MCP tokens). A symlink here is fatal; a
-# failed mkdir stays a warn -- the theme is cosmetic.
-if [ -L "$theme_dir" ]; then
-  fatal 'refusing to write kiro-cli settings through a symlinked settings directory; its target may be outside the /config mount' "dir=\"$theme_dir\""
-fi
-if ! mkdir -p "$theme_dir"; then
-  printf 'level=warn msg="failed to create kiro-cli settings directory; theme not written and diff colors may be unreadable" dir="%s" component=entrypoint\n' "$theme_dir" >&2
-else
-  harden_config_dir "$theme_dir"
-  if ! theme_tmp=$(mktemp "${theme_file}.XXXXXX") \
-    || ! printf '{"baseTheme":"dark","diffPreset":"dark"}\n' >"$theme_tmp" \
-    || ! mv "$theme_tmp" "$theme_file"; then
-    [ -z "${theme_tmp:-}" ] || rm -f "$theme_tmp"
-    printf 'level=warn msg="failed to write kiro-cli theme file; diff colors may be unreadable" file="%s" component=entrypoint\n' "$theme_file" >&2
   fi
 fi
 
