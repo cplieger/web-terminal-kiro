@@ -45,6 +45,7 @@ type sessionNamer interface {
 type pushedTitle struct {
 	title string
 	conv  kiroResume
+	named bool // the title is a name given in kiro-cli
 }
 
 // sessionTitleSync reads which kiro-cli conversation each tab holds from its OSC 7577 record,
@@ -137,7 +138,8 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 	previous, pushed := s.pushed[tabID]
 	repointed := pushed && previous.conv != conv
 	title := s.names.name(conv.id)
-	if title == "" && !conv.cloud { // a remote conversation has no local record
+	named := title != ""
+	if !named && !conv.cloud { // a remote conversation has no local record
 		rec, _, state, err := s.sessionRecord(ctx, conv.id)
 		if state == recordPresent {
 			title = sessionTitle(rec.Title)
@@ -146,13 +148,14 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		}
 	}
 	if title == "" {
-		// A remote conversation has no title but the one given in kiro-cli, now taken back.
-		if repointed || conv.cloud {
+		if repointed || previous.named { // the name was taken back
 			s.clearTitle(mgr, tabID)
 		}
 		return
 	}
 	if pushed && !repointed && previous.title == title {
+		previous.named = named
+		s.pushed[tabID] = previous
 		return
 	}
 	// False: the tab closed after this sweep's liveness snapshot.
@@ -160,7 +163,7 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		delete(s.pushed, tabID)
 		return
 	}
-	s.pushed[tabID] = pushedTitle{conv: conv, title: title}
+	s.pushed[tabID] = pushedTitle{conv: conv, title: title, named: named}
 	// The title is the user's words, so only its length is logged; the tab id is
 	// the /ws capability and is never logged, in any form.
 	slog.Debug("session title: adopted kiro session title",
@@ -295,13 +298,18 @@ func (s *sessionTitleSync) sessionRecord(ctx context.Context, kiroID string) (re
 
 // sessionTitle is a record's title as a tab shows it, "" when it has none usable.
 func sessionTitle(raw string) string {
-	// The engine's rung drops only C0 and DEL, so C1, Bidi and U+2028/29 are sanitized here,
-	// before the trim, so a control-only title reads as no title.
-	title := strings.TrimSpace(textsafe.SanitizeSingleLine(raw))
+	title := tabText(raw)
 	if title == placeholderTitle {
 		return ""
 	}
 	return title
+}
+
+// tabText is text from kiro-cli's files as a tab shows it. The engine's rung drops only C0
+// and DEL, so C1, Bidi and U+2028/29 are sanitized here, before the trim, so a control-only
+// text reads as none.
+func tabText(raw string) string {
+	return strings.TrimSpace(textsafe.SanitizeSingleLine(raw))
 }
 
 // readSmallFile reads one regular, non-symlink state file of at most limit bytes, refusing a

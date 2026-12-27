@@ -79,6 +79,43 @@ func TestKiroNameOfACloudConversation(t *testing.T) {
 	}
 }
 
+// A name taken back leaves nothing behind, also when the conversation has no title yet.
+func TestKiroNameTakenBackFromAnUntitledConversation(t *testing.T) {
+	f := newTitleFixture(t)
+	f.mapping("tab1", titleThreadA)
+	f.session("hash0", titleThreadA, titleJSON(titleThreadA, placeholderTitle))
+	set := f.setter("tab1")
+	f.kiroNamed(`{"` + titleThreadA + `":{"title":"` + placeholderTitle + `"}}`)
+	f.sync.pass(t.Context(), set)
+	f.kiroNamed(`{}`)
+	f.sync.pass(t.Context(), set)
+	if want := []string{"tab1=" + placeholderTitle, "tab1="}; !slices.Equal(set.calls, want) {
+		t.Errorf("pushed %q, want the name, then none: what a person typed is no placeholder", set.calls)
+	}
+}
+
+// Two names for one conversation: the one under the id the tab reports, else always the same.
+func TestKiroNameUnderTwoFormsOfTheID(t *testing.T) {
+	uuid := strings.TrimPrefix(titleThreadA, "sess_")
+	for name, tc := range map[string]struct{ body, want string }{
+		"the reported id wins": {`{"` + uuid + `":{"title":"bare"},"` + titleThreadA + `":{"title":"reported"}}`, "reported"},
+		"else the first id":    {`{"cli_` + uuid + `_b":{"title":"b"},"cli_` + uuid + `_a":{"title":"a"}}`, "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 20 { // map order differs from run to run
+				f := newTitleFixture(t)
+				f.mapping("tab1", titleThreadA)
+				f.kiroNamed(tc.body)
+				set := f.setter("tab1")
+				f.sync.pass(t.Context(), set)
+				if !slices.Equal(set.calls, []string{"tab1=" + tc.want}) {
+					t.Fatalf("pushed %q, want %q", set.calls, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // A file that cannot be read changes nothing; one that is gone takes the names with it.
 func TestKiroNameStaysWhileTheFileIsUnreadable(t *testing.T) {
 	f := newTitleFixture(t)
@@ -89,14 +126,18 @@ func TestKiroNameStaysWhileTheFileIsUnreadable(t *testing.T) {
 	f.kiroNamed(`{"` + titleThreadA + `":{"title":"Named"}}`)
 	f.sync.pass(t.Context(), set)
 
-	for _, body := range []string{`{"`, `[]`, `"text"`, `{"x":{"title":"` + strings.Repeat("x", kiroNamesLimit) + `"}}`} {
+	for _, body := range []string{`{"`, `[]`, `"text"`, `null`, `{"x":{"title":"` + strings.Repeat("x", kiroNamesLimit) + `"}}`} {
 		f.kiroNamed(body)
 		f.sync.pass(t.Context(), set)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("/etc/hostname", path); err != nil {
+	elsewhere := filepath.Join(t.TempDir(), "names.json")
+	if err := os.WriteFile(elsewhere, []byte(`{"`+titleThreadA+`":{"title":"from elsewhere"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, path); err != nil {
 		t.Fatal(err)
 	}
 	f.sync.pass(t.Context(), set)
@@ -124,7 +165,7 @@ func TestKiroNameReadsWhatItCan(t *testing.T) {
 		titleThreadB + `":{"title":7},"` + titleThreadC + `":null,"other":[1]}`)
 	set := f.setter("tab1", "tab2", "tab3")
 	f.sync.pass(t.Context(), set)
-	if want := []string{"tab1=" + sessionTitle("a\x1b[31mb\u202e"), "tab2=own title"}; !slices.Equal(set.calls, want) {
+	if want := []string{"tab1=a [31mb", "tab2=own title"}; !slices.Equal(set.calls, want) {
 		t.Errorf("pushed %q, want %q", set.calls, want)
 	}
 }

@@ -1,13 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,10 +26,15 @@ const kiroNamesLimit = 8 << 20
 // kiroNames is the names people gave conversations in kiro-cli, read again when the file
 // changes. A file that cannot be read leaves the last ones in place. Poller-goroutine only.
 type kiroNames struct {
-	byConversation map[string]string // by conversationKey
-	read           fs.FileInfo       // the file the names came from, nil for none
-	failure        string            // the last failure logged, so one logs once
+	byID map[string]string // as kiro-cli wrote the id
+	// byConversation is for an id in another form; the first of two in the ids' order.
+	byConversation map[string]string
+	read           fs.FileInfo // the file last read, good or not, nil for none
+	failure        string      // the last failure logged, so one logs once
 }
+
+// errNoNames is a names file without the object kiro-cli writes.
+var errNoNames = errors.New("no JSON object of at most 8 MiB")
 
 // refresh brings the names up to the file at path.
 func (n *kiroNames) refresh(ctx context.Context, path string) {
@@ -41,10 +49,10 @@ func (n *kiroNames) refresh(ctx context.Context, path string) {
 	}
 	var entries map[string]json.RawMessage
 	if err == nil {
-		var raw []byte
-		if raw, err = readSmallFile(ctx, path, kiroNamesLimit); err == nil {
-			err = json.Unmarshal(raw, &entries)
-		}
+		entries, err = readKiroNames(ctx, path, info.Size())
+	}
+	if errors.Is(err, errNoNames) {
+		n.read = info // it stays so until it changes
 	}
 	if err != nil {
 		if msg := err.Error(); msg != n.failure {
@@ -53,25 +61,44 @@ func (n *kiroNames) refresh(ctx context.Context, path string) {
 		}
 		return
 	}
-	names := make(map[string]string, len(entries))
-	for id, raw := range entries {
+	*n = kiroNames{byID: make(map[string]string), byConversation: make(map[string]string), read: info}
+	for _, id := range slices.Sorted(maps.Keys(entries)) {
 		// An entry without a name (a bookmark, a tag), or one kiro-cli would not read either.
 		var entry struct {
 			Title string `json:"title"`
 		}
-		if json.Unmarshal(raw, &entry) != nil {
+		if json.Unmarshal(entries[id], &entry) != nil {
 			continue
 		}
-		if name := sessionTitle(entry.Title); name != "" {
-			names[conversationKey(id)] = name
+		name := tabText(entry.Title)
+		if name == "" {
+			continue
+		}
+		n.byID[id] = name
+		if key := conversationKey(id); n.byConversation[key] == "" {
+			n.byConversation[key] = name
 		}
 	}
-	*n = kiroNames{byConversation: names, read: info}
+}
+
+func readKiroNames(ctx context.Context, path string, size int64) (map[string]json.RawMessage, error) {
+	if size > kiroNamesLimit {
+		return nil, errNoNames
+	}
+	raw, err := readSmallFile(ctx, path, kiroNamesLimit)
+	if err != nil {
+		return nil, err
+	}
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		return nil, errNoNames
+	}
+	return entries, nil
 }
 
 // name is the name a person gave the conversation id, "" for none.
 func (n *kiroNames) name(id string) string {
-	return n.byConversation[conversationKey(id)]
+	return cmp.Or(n.byID[id], n.byConversation[conversationKey(id)])
 }
 
 var kiroIDForms = regexp.MustCompile(`(?i)^(?:(?:sess_)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|cli_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_[a-z0-9_-]+)$`)
