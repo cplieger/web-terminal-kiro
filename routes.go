@@ -192,10 +192,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 		// ServeMux synthesizes 405 only when NO pattern matches, and the "/" static mount
 		// matches every path — so without this mount a GET here gets a bare 404. Less
 		// specific than the POST pattern above, so POST still reaches the handler.
-		mountLoopback(mux, kiroRescanPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "kiro-cli rescan is POST-only")
-		}))
+		mountLoopback(mux, kiroRescanPath, httpserver.MethodNotAllowed(errorResponder, http.MethodPost))
 	}
 
 	// Browser-facing, so it sits behind the same host allowlist and cross-origin check as
@@ -203,19 +200,13 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	if deps.uploadDir != "" {
 		mux.Handle("POST "+uploadsPath, handleUpload(deps.uploadDir, maxUploadSize))
 		// Same two-pattern shape as kiroRescanPath: the "/" mount would otherwise 404 a GET.
-		mux.HandleFunc(uploadsPath, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "image upload is POST-only")
-		})
+		mux.Handle(uploadsPath, httpserver.MethodNotAllowed(errorResponder, http.MethodPost))
 	}
 
 	mux.Handle("GET "+healthPath, handleHealth(deps))
 	// Same two-pattern shape as kiroRescanPath: the "/" mount would otherwise serve
 	// every other method.
-	mux.HandleFunc(healthPath, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Allow", "GET, HEAD")
-		errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "the health check answers GET and HEAD only")
-	})
+	mux.Handle(healthPath, httpserver.MethodNotAllowed(errorResponder, http.MethodGet, http.MethodHead))
 
 	return mgr
 }
