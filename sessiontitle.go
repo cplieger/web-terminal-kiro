@@ -68,6 +68,7 @@ type sessionTitleSync struct {
 	restoring func() bool
 	// sessionsRoot is $HOME/.kiro/sessions, the store sessionRecord looks a conversation up in.
 	sessionsRoot string
+	names        kiroNames
 }
 
 // newSessionTitleSync builds the syncer over the HOME kiro-cli writes.
@@ -87,6 +88,9 @@ func newSessionTitleSync(home string) *sessionTitleSync {
 // pass runs one sweep over one liveness snapshot: map each live tab to the conversation its
 // record names, push that conversation's title if it changed, and forget closed tabs.
 func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
+	if filepath.IsAbs(s.sessionsRoot) {
+		s.names.refresh(ctx, filepath.Join(s.sessionsRoot, kiroNamesFile))
+	}
 	sessions := mgr.List()
 	live := make(map[terminal.SessionID]struct{}, len(sessions))
 	pairs := make(map[terminal.SessionID]string, len(sessions))
@@ -132,8 +136,8 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID terminal.SessionID, conv kiroResume) {
 	previous, pushed := s.pushed[tabID]
 	repointed := pushed && previous.conv != conv
-	title := ""
-	if !conv.cloud { // a remote conversation has no local record
+	title := s.names.name(conv.id)
+	if title == "" && !conv.cloud { // a remote conversation has no local record
 		rec, _, state, err := s.sessionRecord(ctx, conv.id)
 		if state == recordPresent {
 			title = sessionTitle(rec.Title)
@@ -142,7 +146,8 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		}
 	}
 	if title == "" {
-		if repointed {
+		// A remote conversation has no title but the one given in kiro-cli, now taken back.
+		if repointed || conv.cloud {
 			s.clearTitle(mgr, tabID)
 		}
 		return
@@ -156,7 +161,7 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		return
 	}
 	s.pushed[tabID] = pushedTitle{conv: conv, title: title}
-	// The title is the user's first message, so only its length is logged; the tab id is
+	// The title is the user's words, so only its length is logged; the tab id is
 	// the /ws capability and is never logged, in any form.
 	slog.Debug("session title: adopted kiro session title",
 		"kiro_session", conv.id, "title_runes", utf8.RuneCountInString(title))
