@@ -403,7 +403,7 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
       static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
       feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts && \
-    sh scripts/assert-emit.sh && \
+    bash scripts/assert-emit.sh static/index.html static && \
     for pkg in web-terminal-engine web-terminal-ui ui; do \
       cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \
     done && \

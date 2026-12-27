@@ -309,13 +309,13 @@ cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" s
 cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
 cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/
 cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-ui/
-# Assert the emit produced the page's entry modules (app.js, its siblings and
-# every importmap target): a tsconfig outDir/rootDir change or a lib src-layout
-# move otherwise yields a clean build whose page 404s at runtime. Canonical
-# recipe: scripts/assert-emit.sh, shared with the Dockerfile builder, and it
-# DERIVES the target list from the page's own importmap rather than restating
-# it here.
-sh scripts/assert-emit.sh
+# Assert the emit produced the module graph the page loads (its module scripts,
+# its importmap targets and every module they import): a tsconfig outDir/rootDir
+# change or a lib src-layout move otherwise yields a clean build whose page 404s
+# at runtime. Canonical recipe: scripts/assert-emit.sh, shared with the
+# Dockerfile builder, and it DERIVES the lists from the page and the emitted
+# files rather than restating them here.
+bash scripts/assert-emit.sh static/index.html static
 
 printf '[5/7] fonts (Monaspace Neon NF + the Web Terminal Glyphs overlay, cached) + CSS bundle (from UI package)\n'
 # Same sources, filenames and digests as the Dockerfile, derived from its own
