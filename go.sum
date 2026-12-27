@@ -16,8 +16,8 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.17 h1:j+AC1HraIrXIG6ynshWO/661isXtNh
 github.com/cplieger/go/health/v2 v2.1.0-dev.17/go.mod h1:WF3IzCD7eoeQhP68uocJZxLpbTZvmNyK6rR8QPLHCLg=
 github.com/cplieger/go/httpcache v1.2.0-dev.24 h1:/wtr2lbnYMHiu664kcLwmgklutjMZSWcCq5lSA8AB7k=
 github.com/cplieger/go/httpcache v1.2.0-dev.24/go.mod h1:NQXmp/exhXvs7N8Vg3T0fFYBtcHUgkN0nVjLtIG/n7g=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34 h1:t8cZZEf1zdWpfJdoETl7OSY5+/kMOY5CEsO7n4h5PjI=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34/go.mod h1:G3SwAD/aM0u4IW1HtFdJf9IWXcl3NS0/1cP0J32ChCo=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.37 h1:QQ7/YsIeuHlMkI+TL9YLweFCUO/b/+PlwgHCs1LHS7w=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.37/go.mod h1:y7P1QvcOv8KooT/Mlmw83/xSrujKKTFweafHbc1BJrM=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.76 h1:XIu5/otc8BunO650gGFAsahUtKM77j/ntYCRxbLBU50=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.76/go.mod h1:2MqbGX87r+2PLu6XhDgVtHxNb7Tc6zGsv7hvC+bYI3k=
 github.com/cplieger/go/httpwire v1.0.0-dev.87 h1:oSzRglZuUl9oMFIPARzRmFK5bSIkIKVM371i53v8zDU=
@@ -50,8 +50,8 @@ github.com/cplieger/go/systembin v1.0.0-dev.2 h1:L7y6G298RdJNnroIVvHoxlbgcBAj+BQ
 github.com/cplieger/go/systembin v1.0.0-dev.2/go.mod h1:/MweZyj2SDZhr6rBokwdzpl5SHoKjB2MA10eGUXYFXk=
 github.com/cplieger/go/textsafe v1.2.0-dev.3 h1:TvyPxET3BOu9Rflte2zXyILuVtDh3Cv0vBol3RBQ/C8=
 github.com/cplieger/go/textsafe v1.2.0-dev.3/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
-github.com/cplieger/go/urlform v1.3.0-dev.4 h1:baifo7kR5VeL/4SD7VnE4uKOw6fsLFsUw1BdaXxo8kA=
-github.com/cplieger/go/urlform v1.3.0-dev.4/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
+github.com/cplieger/go/urlform v1.3.0-dev.5 h1:p/jRBD/uXjLkyyNHWz6zH3JVp+pj/uqUd/EBdsTTp7E=
+github.com/cplieger/go/urlform v1.3.0-dev.5/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.208 h1:2gpvaMUjQ2c6QNxTDJyasueaW9HhQvqOmuHbnjNb9FQ=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.208/go.mod h1:4OzCn1GhQd9Pt0uX31CHpe8ETfrNWHEC7VnueeVpRfY=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.116 h1:GEvo3/Q5qD5EWKFMofR9ekYhKf+iV07JiUBbgLFy3rI=
