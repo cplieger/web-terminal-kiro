@@ -22,9 +22,9 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests the container sends to itself, such as its healthcheck, and logs a warning. | _(unset)_ |
-| `TRUSTED_PROXIES` | Your reverse proxy's addresses, one IP each. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. A range such as `10.0.0.0/8` is refused, and while any entry is refused no proxy is trusted. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
+| `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
+| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. If you name one address here, such as `192.0.2.5:9848`, put it into `ALLOWED_HOSTS` too. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
@@ -42,21 +42,25 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 
 List the exact names and addresses you type in the browser, for example `localhost,192.0.2.5,webterm.example.com`. Use bare names and addresses only, with no scheme, path or CIDR range such as `192.0.2.0/24`. This list is the check that stops DNS rebinding, described in [Security](hardening.md).
 
-A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. When `LISTEN_ADDR` names one IP address, a request from that address to that address is admitted too, which is how the healthcheck reaches it. Any other name still needs to be in the list. An uptime prober from outside must use a name in the list.
+A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. Any other name or address needs to be in the list, also the one `LISTEN_ADDR` names, because the healthcheck asks that address. An uptime prober from outside must use a name in the list.
 
 A request to a host the list does not name is refused with `403` and the code `host_not_allowed`, reads and writes alike, over HTTPS too, except the loopback requests described above. A write to a listed host, such as opening, renaming or closing a tab or pasting an image, must also show it comes from the page itself, or it is refused with `403` and the code `cross_origin_refused`. A browser marks a write to an `https` or `localhost` address with `Sec-Fetch-Site: same-origin`, which passes. It sends no such header to a plain-HTTP LAN address such as `http://192.0.2.5:9848`, so there the write passes only when its `Origin` is the address it was sent to and that name or IP is in the list. A script that writes to the page's routes sends `Sec-Fetch-Site: same-origin`. The tools commands and the kiro-cli rescan inside the container need no header.
 
-A malformed entry, such as one with a scheme, a path, a CIDR range or a lone port such as `:9848`, is dropped, and startup goes on. One warning names each dropped entry's position in the list, counted from 1 with empty entries counted, never its text, and says how many distinct hosts were kept. When every entry is malformed, the server refuses every request this machine does not send to itself.
+A malformed entry, such as one with a scheme, a path, a CIDR range or a lone port such as `:9848`, is dropped, and startup goes on. One warning names each dropped entry's position in the list, counted from 1 with empty entries counted, never its text, and says how many distinct hosts were kept. When every entry is malformed, the server answers only requests over loopback.
 
-Unset or blank, the server refuses every host, reads included, except the loopback requests described above, such as the healthcheck. A browser on the Docker host reaches the container through a published port, not over its loopback, so list `localhost` too. The server warns at start that every host is refused, except a request this machine sends to itself, until it is listed.
+Unset or blank, the server refuses every host, reads included, except the loopback requests described above, such as the healthcheck. A browser on the Docker host reaches the container through a published port, not over its loopback, so list `localhost` too. The server warns at start that every host is refused until it is listed, except over loopback.
 
 ## TRUSTED_PROXIES
 
-With this unset, the access log records the address that opened the connection and ignores `X-Forwarded-For`, so nobody can fake the logged address. That is the right choice when the terminal is reached directly. Behind a proxy, set it to the proxy's addresses, each one IP or a `/32` or `/128` CIDR, for example `192.0.2.10,192.0.2.100`. An entry naming more than one address, such as `10.0.0.0/8` or the default route `0.0.0.0/0`, is refused, as is a malformed one. While any entry is refused the server trusts no proxy and warns with the entry's position, counted from 1, never its text, and startup continues.
+With this unset, the access log records the address that opened the connection and ignores `X-Forwarded-For`, so nobody can fake the logged address. That is the right choice when the terminal is reached directly. Behind a proxy, set it to the proxy's address or its network, for example `192.0.2.10` or `172.18.0.0/16`, with a comma between two entries. A proxy in a container has no fixed address, so give the Docker network it shares with the terminal. Every machine in that network can then claim to be any visitor.
+
+A network leaves out the default gateway and the container's own addresses, because Docker and Podman can hand on strangers under them. While the server cannot read those addresses, no network counts, and it warns. A proxy on the Docker host itself reaches the terminal under the gateway's address, so give that address as an entry of its own. The server warns about such an entry at start.
+
+A malformed entry is refused, and so is a network that names everybody, such as `0.0.0.0/0`. A refused entry counts for nothing and does not affect the others. The server warns with its position, counted from 1, never its text, and startup continues.
 
 ## LISTEN_ADDR
 
-The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. A host given as a name other than `localhost` must also be in `ALLOWED_HOSTS`, or the healthcheck is refused and reports the container `unhealthy`. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
+The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. If you name one address or host name that is not loopback, such as `192.0.2.5:9848`, add it to `ALLOWED_HOSTS` too, or the healthcheck is refused and reports the container `unhealthy`. The [tools commands](tools.md#from-inside-a-session) do not work then, because they need the server on loopback. Leave the host part empty to keep both. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
 
 ## KIRO_CLI_CHAT_ARGS
 

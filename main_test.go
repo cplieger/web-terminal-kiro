@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -975,7 +974,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 // warning that says so; a refused entry is dropped and named in one Warn line by
 // its position, counted from 1 with blank entries counted, never by its text,
 // while the server keeps serving the listed hosts; an all-refused list admits only
-// a request this machine sends to itself. Serial: capture.Default mutates the
+// a request over loopback. Serial: capture.Default mutates the
 // process-global default logger.
 func TestAllowedHosts(t *testing.T) {
 	mux := http.NewServeMux()
@@ -1004,7 +1003,7 @@ func TestAllowedHosts(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
 			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
 		}
-		if !records.Contains("every host is refused, except a request this machine sends to itself, until it is listed") {
+		if !records.Contains("every host is refused until it is listed, except over loopback") {
 			t.Errorf("warning = %q, want it to say every host is refused until it is listed", records.Messages())
 		}
 	})
@@ -1846,8 +1845,8 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 	records := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 
-	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
-	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", allowedHosts())
+	proxy := trusting("192.0.2.1/32") // httptest.NewRequest's RemoteAddr
+	h := buildHandler(http.NewServeMux(), proxy, "default-src 'self'", allowedHosts())
 
 	req := httptest.NewRequest(http.MethodGet,
 		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)

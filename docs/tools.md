@@ -133,7 +133,7 @@ The engine reads `tools.json` again on every command, so an edit made while the 
 
 ## From inside a session
 
-The same engine answers on loopback only, so the commands work from a tab or from kiro-cli itself:
+The same engine answers on loopback only, so the commands work from a tab or from kiro-cli itself. They need the server to listen there, so do not name another address in [`LISTEN_ADDR`](configuration.md#listen_addr).
 
 ```bash
 curl -s localhost:9848/api/tools | jq '.tools[] | {name, installed}'
