@@ -18,8 +18,8 @@ github.com/cplieger/go/httpcache v1.2.0-dev.24 h1:/wtr2lbnYMHiu664kcLwmgklutjMZS
 github.com/cplieger/go/httpcache v1.2.0-dev.24/go.mod h1:NQXmp/exhXvs7N8Vg3T0fFYBtcHUgkN0nVjLtIG/n7g=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34 h1:t8cZZEf1zdWpfJdoETl7OSY5+/kMOY5CEsO7n4h5PjI=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.34/go.mod h1:G3SwAD/aM0u4IW1HtFdJf9IWXcl3NS0/1cP0J32ChCo=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.76 h1:XIu5/otc8BunO650gGFAsahUtKM77j/ntYCRxbLBU50=
-github.com/cplieger/go/httpserver/v3 v3.0.0-dev.76/go.mod h1:2MqbGX87r+2PLu6XhDgVtHxNb7Tc6zGsv7hvC+bYI3k=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.78 h1:b2qs4bxTJxeB3qWg0CtHW3KPsSuR8J71EydVWorZA3U=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.78/go.mod h1:g1oGmqDWb32uvpReoEBj8FyFxu0GIuNWq3jx5kCahPY=
 github.com/cplieger/go/httpwire v1.0.0-dev.87 h1:oSzRglZuUl9oMFIPARzRmFK5bSIkIKVM371i53v8zDU=
 github.com/cplieger/go/httpwire v1.0.0-dev.87/go.mod h1:hkBO7k6kbnSQs1Rr6nw0CKETrj/plxlZyAPBIA6fpho=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 h1:ZvhEXUx5Krf5ban0/vYnMhex5dJKiNK8EfVx9hhYM7o=
@@ -32,8 +32,8 @@ github.com/cplieger/go/masked v1.1.0-dev.3 h1:nEwyyv7ZxVqFXgimG9qCwxwHGM3mRWK41T
 github.com/cplieger/go/masked v1.1.0-dev.3/go.mod h1:N0eIef0pWyTxOuLGCA1z0aWB1XDMk7SFRePPF39R/eQ=
 github.com/cplieger/go/pathinside v1.2.0-dev.4 h1:2PNIZMkGcaJ7hr/98SaxsNTb5ZoRU6CBNvjzj0onuzE=
 github.com/cplieger/go/pathinside v1.2.0-dev.4/go.mod h1:0AeBErC3Me8BEO7YqL+B1pwMUnhcmB2/PM1fWRz/6w0=
-github.com/cplieger/go/proxyrule v1.0.0-dev.1 h1:VsgdcQcKz3y28RJoSp77vD5WgRCnSl1OTl+AcAc3u+Y=
-github.com/cplieger/go/proxyrule v1.0.0-dev.1/go.mod h1:gEb62MDwqpedBLboiK6S7UCM/NiyYUuYABbIolKywSQ=
+github.com/cplieger/go/proxyrule v1.0.0-dev.2 h1:h/9S4zTd0X9ERPkByOPufWR06CjgQ3yUSBCT1+6WVmo=
+github.com/cplieger/go/proxyrule v1.0.0-dev.2/go.mod h1:BHQ0j9MNaAhnItOkWP0OHQ32pzjoQA7IjQuArTXwUVE=
 github.com/cplieger/go/ratelimit v1.0.0-dev.2 h1:SH/IRHhsajeOA80Z/rGtS2WZKmAMGhihm76/obPDbxY=
 github.com/cplieger/go/ratelimit v1.0.0-dev.2/go.mod h1:OyGXUPuCd39L6un2HobipPHQagNgHeNnCnAuK+bXo+k=
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.30 h1:tbH2N7kb87tSyNxKKjsSf97LowInd3AJEXIg5mwakJo=
@@ -52,10 +52,10 @@ github.com/cplieger/go/textsafe v1.2.0-dev.3 h1:TvyPxET3BOu9Rflte2zXyILuVtDh3Cv0
 github.com/cplieger/go/textsafe v1.2.0-dev.3/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
 github.com/cplieger/go/urlform v1.3.0-dev.4 h1:baifo7kR5VeL/4SD7VnE4uKOw6fsLFsUw1BdaXxo8kA=
 github.com/cplieger/go/urlform v1.3.0-dev.4/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.199 h1:UIJGYWuNBOqcJ1u5dXx0VaE/xVuitkB7cSjqxzUff1A=
-github.com/cplieger/toolbelt/v3 v3.16.0-dev.199/go.mod h1:4OzCn1GhQd9Pt0uX31CHpe8ETfrNWHEC7VnueeVpRfY=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.125 h1:zCPiQfJrY/SN80IymCV0dp8I16f4YrFz8PFeSWSPsh0=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.125/go.mod h1:TIvmjL3tjQroTg3h8sSngK5EkEF6Qb5HgAjP8bm0HmE=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.208 h1:2gpvaMUjQ2c6QNxTDJyasueaW9HhQvqOmuHbnjNb9FQ=
+github.com/cplieger/toolbelt/v3 v3.16.0-dev.208/go.mod h1:4OzCn1GhQd9Pt0uX31CHpe8ETfrNWHEC7VnueeVpRfY=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.126 h1:JQ5FmlSzLsHrcsGzKItK+JEiazTQH87TP8Flfbrfm4I=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.126/go.mod h1:TIvmjL3tjQroTg3h8sSngK5EkEF6Qb5HgAjP8bm0HmE=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/expr-lang/expr v1.18.2 h1:GKxKdrmk6zPdYUPR4jgQgkKSuoKcZRv0RWd9njNFbrc=

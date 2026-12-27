@@ -37,7 +37,6 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | `BUNDLED_TOOLS_PATH` | The file in the image naming the four language servers no registry carries, merged over every loaded catalog. | `/app/bundled-tools.json` |
 | `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
 | `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
-| `TRUSTED_INSTALL_UIDS` | Numeric user IDs trusted to write the folder holding kiro-cli and your tools. Leave it unset unless the startup check refuses a folder you trust. | _(unset)_ |
 | `KIRO_CLI_SANDBOX` | Check at start that kiro-cli's command sandbox can run, and give it bubblewrap when it can. Needs the profiles in [Command sandbox](sandbox.md). | `false` |
 
 ## ALLOWED_HOSTS
@@ -103,12 +102,6 @@ The tools engine asks GitHub's API for the latest release or the tags of each to
 The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes each of those requests fail. The startup log names the variable it used, never the value. The token goes to `api.github.com` with those requests and with the check of GitHub's API version that comes before them. A file download carries none, and neither does a catalog refresh, even from a `TOOL_CATALOG_URL` on that host. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
 
 Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
-
-## TRUSTED_INSTALL_UIDS
-
-Before installing kiro-cli, and before the tools engine starts, the server checks who can write each folder on the way to `/config/tools`. It refuses when an account other than root and the container's own user can, because what lands there later runs as the container's user, root by default. The same list applies to both checks. Leave this unset, which makes no exception, for almost every setup. Set it only when the check refuses a volume you know is safe.
-
-Each user ID you list states that the account is already as privileged as this server. Listing an account that is not hands it a way to run code as the container's user. An entry that is not a whole number above `0` is skipped with a warning that names the variable and how many entries were dropped.
 
 ## KIRO_CLI_SANDBOX
 

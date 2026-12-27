@@ -179,11 +179,11 @@ RUN set -e; mkdir -p static/vendor/fonts; \
 # static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
 # app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.125
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.126
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
 # copied from the registry; a hand bump of the version re-runs scripts/repin-sha.sh.
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=1e95aefe9786b1d42aa6b42d7eb697848cb1da496938eb8213694c41dee9789a
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=9e58de0e9a979e291b9ec45918869b4d6d1023f0cc8cda0c1be5288d3a58629b
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
 ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.31
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
@@ -378,9 +378,7 @@ ENV KIRO_SKIP_BINARY_PINNING=1
 ENV KIRO_NO_AUTO_UPDATE=1
 # PATH leads with the install manager's link dir, so the pinned kiro-cli keeps its
 # bare name over a tools-engine tool of that name, then the engine's bin dir.
-# runtimes/{go,node}/bin stay off it: they would sit ahead of /usr/bin, the
-# entrypoint never creates or repairs them, and a binary planted while a tree was
-# group- or other-writable stays executable after the mode is tightened.
+# runtimes/{go,node}/bin stay off it: they would sit ahead of /usr/bin and shadow it.
 # tools/go/bin stays: it is GOPATH/bin, where the user's own `go install` lands.
 ENV PATH="/config/tools/kiro-cli-bin:/config/tools/bin:/config/tools/go/bin:/config/home/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # No GOROOT/GOBIN: the engine installs Go under versioned opt/go/<ver>/ trees

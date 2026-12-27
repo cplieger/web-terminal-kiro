@@ -98,6 +98,8 @@ type routeDeps struct {
 	uploadDir string
 	// sandbox is the startup check's /healthz state; "" omits the field.
 	sandbox string
+	// home is homeState's answer for /healthz; "" omits the field.
+	home string
 	// managerOptions are added to the session manager's, tabStore.managerOptions among them.
 	managerOptions []terminal.ManagerOption
 }
@@ -178,7 +180,8 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// the Host header, never forwarded headers, so it cannot be spoofed through a
 	// proxy nor reached by a DNS-rebound page.
 	if deps.tools != nil {
-		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder))
+		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder),
+			httpapi.WithOwnOriginCheck()) // LoopbackOnly in front refuses every request a browser sends
 		mountLoopback(mux, toolsPath, toolsAPI)
 		mountLoopback(mux, toolsPath+"/", toolsAPI)
 	}
@@ -442,6 +445,7 @@ type healthBody struct {
 	Tools        string   `json:"tools,omitempty"`
 	ToolsMissing *int     `json:"tools_missing,omitempty"`
 	Sandbox      string   `json:"sandbox,omitempty"`
+	Home         string   `json:"home,omitempty"`
 }
 
 // capturedResponse holds one handler's answer so handleHealth can extend it.
@@ -465,13 +469,13 @@ func (c *capturedResponse) Write(p []byte) (int, error) {
 }
 
 // handleHealth answers /healthz with health.CheckHandler's verdict, code and headers,
-// adding the tools, tools_missing and sandbox keys to its body.
+// adding the tools, tools_missing, sandbox and home keys to its body.
 func handleHealth(deps *routeDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		answer := capturedResponse{header: http.Header{}}
 		health.CheckHandler(healthChecks(deps)...).ServeHTTP(&answer, r)
 		maps.Copy(w.Header(), answer.header)
-		body := healthBody{Sandbox: deps.sandbox}
+		body := healthBody{Sandbox: deps.sandbox, Home: deps.home}
 		n, counted := deps.toolsMissing()
 		if counted {
 			body.ToolsMissing = &n

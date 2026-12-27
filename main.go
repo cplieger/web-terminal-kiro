@@ -176,24 +176,6 @@ func parseCatalogRefresh(raw string) time.Duration {
 	return s.Interval
 }
 
-// parseTrustedInstallUIDs decodes TRUSTED_INSTALL_UIDS, a comma-separated list of
-// numeric uids, into the identities the kiro-cli install and the tools engine may find
-// with write access to the tools tree without treating custody as broken. EMPTY BY DEFAULT, and the
-// default is the point: setting it asserts what the library's field doc requires — every
-// uid listed is already at least as privileged as this server — because one that is NOT
-// can escalate through a binary this app installs and then executes. A malformed entry
-// is DROPPED, which is fail-closed: a uid that never lands keeps the check enforcing.
-func parseTrustedInstallUIDs() []int {
-	const key = "TRUSTED_INSTALL_UIDS"
-	uids, rejected := pin.ParseIdentities(envx.String(envx.K(key)))
-	if rejected > 0 {
-		slog.Warn("dropping unusable "+key+" entries; the kiro-cli install and the tools engine keep enforcing custody against those identities",
-			"invalid_count", rejected,
-			"hint", "each entry is a single numeric uid greater than 0 (e.g. 1000,1001); root is trusted already, and every identity listed must be at least as privileged as this server")
-	}
-	return uids
-}
-
 // sessionCommand builds the per-session PTY command: `kiro-cli chat` behind a sign-in
 // guard that runs `kiro-cli login --use-device-flow` in the terminal first when `whoami`
 // exits non-zero. The device flow is the only sign-in that works here: kiro-cli's
@@ -443,9 +425,6 @@ func run() error {
 	kiroToolsDir := envx.String(envx.K("KIRO_CLI_TOOLS_DIR"))
 	ghToken, ghTokenEnv := githubToken()
 
-	// ONE parse for both custody checks, the tools engine's (baseTools below) and the
-	// kiro-cli install's (baseKiro): each must receive this same slice.
-	trustedInstallUIDs := parseTrustedInstallUIDs()
 	tools := startTools(baseCtx, &baseTools{
 		configDir:   configMountDir,
 		toolsDir:    kiroToolsDir,
@@ -459,7 +438,6 @@ func run() error {
 		refreshInterval: parseCatalogRefresh(envx.String(envx.K(catalogRefreshKey))),
 		githubToken:     ghToken,
 		githubTokenEnv:  ghTokenEnv,
-		trustedUIDs:     trustedInstallUIDs,
 	})
 
 	trustedProxies := watchTrustedProxies(baseCtx)
@@ -478,15 +456,12 @@ func run() error {
 
 	// No idle reaping: a session outliving its browser is the resume feature. The
 	// engine's limit on open sessions and the create-rate limiter are the bounds.
-	tainted := os.Getenv("KIRO_CLI_TOOLS_TAINTED") == "1"
 	kiro := startKiroCLI(&baseKiro{
-		version:            envx.String(envx.K("KIRO_CLI_VERSION")),
-		sha256:             envx.String(envx.K("KIRO_CLI_SHA256")),
-		sha256ARM64:        envx.String(envx.K("KIRO_CLI_SHA256_ARM64")),
-		toolsDir:           kiroToolsDir,
-		tainted:            tainted,
-		chatArgs:           chatArgs,
-		trustedInstallUIDs: trustedInstallUIDs,
+		version:     envx.String(envx.K("KIRO_CLI_VERSION")),
+		sha256:      envx.String(envx.K("KIRO_CLI_SHA256")),
+		sha256ARM64: envx.String(envx.K("KIRO_CLI_SHA256_ARM64")),
+		toolsDir:    kiroToolsDir,
+		chatArgs:    chatArgs,
 	})
 	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String(envx.K("HOME")))
 	tuning := newEngineTuning(parseHighThroughput(), envx.String(envx.K(nodeValidatedKey)), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
@@ -558,6 +533,7 @@ func run() error {
 		toolsMissing:    tools.missing,
 		containment:     startContainment(),
 		sandbox:         sandbox.state,
+		home:            homeState(envx.String(envx.K("HOME")), configMountDir),
 	}
 	build := newSessionBuilder(deps)
 	mgr := registerRoutes(mux, deps, build(nil))
@@ -642,19 +618,14 @@ const (
 )
 
 // baseKiro carries startKiroCLI's inputs: the three Renovate-pinned literals the
-// entrypoint exports, the tools tree they install into, the taint observation only
-// the entrypoint can make, this deployment's extra chat flags, and the operator's
-// install-custody trust list.
+// entrypoint exports, the tools tree they install into and this deployment's extra
+// chat flags.
 type baseKiro struct {
 	version     string
 	sha256      string
 	sha256ARM64 string
 	toolsDir    string
 	chatArgs    []string
-	// trustedInstallUIDs are the operator-declared identities whose write access
-	// to the installation tree does not break custody. Empty by default.
-	trustedInstallUIDs []int
-	tainted            bool
 }
 
 // kiroRuntime is the running kiro-cli subsystem handed to the routes. Every field
@@ -837,7 +808,7 @@ func kiroSpawnEnv(env []string) []string {
 }
 
 // kiroInstallConfig is this app's install of the kiro-cli release: the profile, the
-// pins, the tools tree, the taint observation and the local policy.
+// pins, the tools tree and the local policy.
 //
 // A function rather than an inline literal so the namespace test can build a manager
 // from the EXACT configuration production runs: the collision it guards is a property
@@ -866,14 +837,6 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 		Assertions:     kiroSettings(),
 		// The probe and the assertions run before app.disableAutoupdates is set, and under any HOME.
 		Env: kiroSpawnEnv(nil),
-		// With the taint set, no pre-existing version directory may be activated at
-		// all: a forgeable sentinel is worthless evidence on a tree another host
-		// user could write. marotte deliberately leaves this UNSET — it has no
-		// hardening pass that could make the observation.
-		Untrusted: cfg.tainted,
-		// Empty by default so the library's custody check applies in full; setting
-		// it asserts what the library's own field doc requires.
-		TrustedUIDs: cfg.trustedInstallUIDs,
 	}
 }
 
@@ -923,9 +886,6 @@ type baseTools struct {
 	// the zero value sends them anonymously. githubTokenEnv names the variable it came from.
 	githubToken    masked.Secret
 	githubTokenEnv string
-	// trustedUIDs are TRUSTED_INSTALL_UIDS, the users whose write access to the
-	// tools tree does not fail the engine's integrity check.
-	trustedUIDs []int
 	// bundledToolsPaths are this app's own bundled-tools files, applied by the
 	// engine over every catalog it loads. A missing file is a hard engine
 	// failure by design: the four language servers the seed names live only
@@ -1242,7 +1202,7 @@ func warnIfToolsBinUnreachable(toolsDir string) {
 	}
 	slog.Warn("the tools tree is not on PATH: every tool the manifest installs will be invisible to kiro-cli and to terminal sessions, even though /healthz will report tools=ok",
 		"tools_bin", binDir,
-		"hint", "add "+binDir+" to this process's PATH. In the container that means the image's ENV PATH (or a compose override of it) no longer leads with the tools tree entrypoint.sh hardened and exported; outside it, a bare `go run` inherits the developer's PATH, so the derived tree is expected to be absent from it.")
+		"hint", "add "+binDir+" to this process's PATH. In the container that means the image's ENV PATH (or a compose override of it) no longer leads with the tools tree entrypoint.sh exported; outside it, a bare `go run` inherits the developer's PATH, so the derived tree is expected to be absent from it.")
 }
 
 // logRootIntegrityFindings turns a toolbelt root-integrity refusal into one
@@ -1255,8 +1215,9 @@ func logRootIntegrityFindings(err error, toolsRoot string) {
 		return
 	}
 	for _, f := range unfit.Findings {
-		slog.Error("tools engine refused a managed root as unfit to execute from; it stays unmanaged until the volume is repaired",
-			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason)
+		slog.Error("the tools engine cannot use a directory of its folder and stays off",
+			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason,
+			"hint", "put a real directory there, or a link to a place inside the tools folder, then restart the container")
 	}
 }
 
@@ -1291,12 +1252,7 @@ func toolsConfig(cfg *baseTools, toolsRoot string, github toolbelt.ForgeReader, 
 		System:       []string{"git", "jq", "curl", "unzip", "xz", "ssh", "tar", "bash", "socat"},
 		Logger:       slog.Default(),
 		OnJobChanged: onJob,
-		TrustedUIDs:  cfg.trustedUIDs,
 		GitHub:       github,
-		// Refuses a managed root writable by anyone but root, this process or TrustedUIDs:
-		// toolbelt's install probe executes what it finds in <ToolsDir>/bin, as root.
-		// Additive to entrypoint.sh, which cannot see a root reshaped after it ran.
-		VerifyRootIntegrity: true,
 	}
 }
 

@@ -166,13 +166,11 @@ case "$out" in
   *FATAL*"uid=$EUID"*) ok "a failed config mkdir names the running uid" ;;
   *) no "a failed config mkdir names the running uid" "got: $out" ;;
 esac
-probe_src=$(extract_range '^if ! probe=\$(mktemp "\$TOOLS' '^fi$' "$WORK/probe.sh") || exit 1
-# The sourced range reads TOOLS, and its path is generated.
-# shellcheck disable=SC1090,SC2034
-out=$( (TOOLS="$WORK/absent/tools" && . "$probe_src") 2>&1)
+load_function require_writable
+out=$( (require_writable "$WORK/absent/tools") 2>&1)
 case "$out" in
-  *FATAL*"not writable"*"uid=$EUID"*) ok "a failed write probe names the running uid" ;;
-  *) no "a failed write probe names the running uid" "got: $out" ;;
+  *FATAL*"cannot write"*"dir=\"$WORK/absent/tools\" uid=$EUID"*) ok "a failed write probe names the folder and the running uid" ;;
+  *) no "a failed write probe names the folder and the running uid" "got: $out" ;;
 esac
 
 # --- 9. a non-root boot degrades containment and never stops ------------------
@@ -205,28 +203,82 @@ case "$out" in
   *) no "a non-root boot warns it continues without containment" "got: $out" ;;
 esac
 
-# --- 10. the tools-tree checks hold for a non-root owner ----------------------
-load_function secure_tools_dir
-load_function harden_config_dir
-mkdir -p "$WORK/own/tools" "$WORK/own/home"
-chmod 775 "$WORK/own/tools"
-chmod 755 "$WORK/own/home"
+# --- 10. the folders with sign-ins are closed, and no disk stops the start -----
+load_function close_home_dirs
+own=$WORK/own
+mkdir -p "$own/.local" "$own/.kiro/settings" "$own/.ssh"
+chmod 755 "$own" "$own/.local" "$own/.kiro" "$own/.kiro/settings" "$own/.ssh"
 {
-  printf '%s\n' 'set -u' 'fatal() { printf "FATAL %s\n" "$1"; exit 1; }' 'tools_tree_was_writable=0'
-  cat "$WORK/secure_tools_dir.sh" "$WORK/harden_config_dir.sh"
-  printf '%s\n' 'secure_tools_dir "$1/tools" && harden_config_dir "$1/home" && printf "REACHED\n"'
+  cat "$WORK/close_home_dirs.sh"
+  printf '%s\n' 'close_home_dirs "$1" && printf "REACHED\n"'
 } >"$WORK/own.sh"
 chmod 644 "$WORK/own.sh"
 if [ "$EUID" -eq 0 ]; then
-  chown -R 1000:1000 "$WORK/own"
+  chown -R 1000:1000 "$own"
 fi
-out=$("${nonroot[@]}" bash "$WORK/own.sh" "$WORK/own" 2>&1)
-rc=$?
-[ "$rc" -eq 0 ] && [ "${out##*$'\n'}" = REACHED ] && ok "a non-root owner passes the tools and config checks" \
-  || no "a non-root owner passes the tools and config checks" "rc=$rc out=$out"
-[ "$(stat -c '%a' "$WORK/own/tools")" = 755 ] && [ "$(stat -c '%a' "$WORK/own/home")" = 700 ] \
-  && ok "a non-root owner's chmod tightens both trees" \
-  || no "a non-root owner's chmod tightens both trees" "tools=$(stat -c '%a' "$WORK/own/tools") home=$(stat -c '%a' "$WORK/own/home")"
+out=$("${nonroot[@]}" bash "$WORK/own.sh" "$own" 2>&1)
+modes=$(stat -c '%a' "$own" "$own/.local" "$own/.kiro" "$own/.kiro/settings" "$own/.ssh" | sort -u)
+[ "$out" = REACHED ] && [ "$modes" = 700 ] \
+  && ok "a non-root owner's folders with sign-ins are closed to everybody else" \
+  || no "a non-root owner's folders with sign-ins are closed" "out=$out modes=$(printf '%s' "$modes" | tr '\n' ' ')"
+chmod 755 "$own"
+out=$(
+  chmod() {
+    printf 'chmod: Operation not permitted\n' >&2
+    return 1
+  }
+  close_home_dirs "$own" 2>&1 && printf 'REACHED\n'
+)
+[ "$out" = REACHED ] && [ "$(stat -c '%a' "$own")" = 755 ] \
+  && ok "a disk that refuses the mode does not stop the start" \
+  || no "a disk that refuses the mode does not stop the start" "got: $out"
+mkdir "$WORK/elsewhere" && chmod 755 "$WORK/elsewhere"
+rm -rf "$own/.ssh" && ln -s "$WORK/elsewhere" "$own/.ssh"
+close_home_dirs "$own"
+[ "$(stat -c '%a' "$WORK/elsewhere")" = 755 ] && ok "a link in a folder's place is not followed" \
+  || no "a link in a folder's place is not followed" "mode=$(stat -c '%a' "$WORK/elsewhere")"
+
+# A folder this uid cannot write to ends the start and is named.
+mkdir -p "$WORK/need/good" "$WORK/need/closed"
+chmod 700 "$WORK/need/good"
+chmod 500 "$WORK/need/closed"
+chmod 755 "$WORK/need"
+{
+  printf '%s\n' 'fatal() { printf "FATAL %s %s\n" "$1" "$2"; exit 1; }'
+  cat "$WORK/require_writable.sh"
+  printf '%s\n' 'require_writable "$@" 2>/dev/null && printf "REACHED\n"'
+} >"$WORK/need.sh"
+chmod 644 "$WORK/need.sh"
+if [ "$EUID" -eq 0 ]; then
+  chown 1000:1000 "$WORK/need/good" "$WORK/need/closed"
+fi
+out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" 2>&1)
+[ "$out" = REACHED ] && [ -z "$(ls -A "$WORK/need/good")" ] && ok "a writable folder passes and keeps no probe" \
+  || no "a writable folder passes and keeps no probe" "out=$out left=$(ls -A "$WORK/need/good")"
+out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" "$WORK/need/closed" 2>&1)
+case "$out" in
+  FATAL*"dir=\"$WORK/need/closed\""*) ok "a folder this uid cannot write to ends the start by name" ;;
+  *) no "a folder this uid cannot write to ends the start by name" "got: $out" ;;
+esac
+
+# The boot's own three calls, in their order: closing the home gives its owner back a
+# write right the folder lost, so it comes before the check for one.
+mkdir -p "$own/tools" "$own/.kiro/settings" && rm -f "$own/.ssh" && mkdir "$own/.ssh"
+if [ "$EUID" -eq 0 ]; then
+  chown -R 1000:1000 "$own"
+fi
+chmod 500 "$own"
+{
+  cat "$WORK/close_home_dirs.sh" "$WORK/require_writable.sh"
+  printf '%s\n' 'fatal() { printf "FATAL %s\n" "$2"; exit 1; }' 'HOME=$1 TOOLS=$1/tools'
+  grep -E '^(close_home_dirs|require_writable) ' "$ENTRYPOINT"
+  printf '%s\n' 'printf "REACHED\n"'
+} >"$WORK/both.sh"
+chmod 644 "$WORK/both.sh"
+[ "$(grep -cE '^(close_home_dirs|require_writable) ' "$WORK/both.sh")" -ge 3 ] || no "the boot's calls" "not found in $ENTRYPOINT"
+out=$("${nonroot[@]}" bash "$WORK/both.sh" "$own" 2>&1)
+[ "$out" = REACHED ] && ok "a home that lost its write right starts again" \
+  || no "a home that lost its write right starts again" "got: $out"
 
 # --- 11. a restart replaces the earlier start's copies -------------------------
 # The running uid owns what mktemp creates, so it is the uid passed in; a HOME

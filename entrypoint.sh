@@ -1,6 +1,6 @@
 #!/bin/bash
-# Prepares persistent user/tool state, hardens paths the server executes from,
-# prepares per-session containment, exports the Renovate-pinned kiro-cli version
+# Prepares persistent user/tool state, closes the folder with the sign-ins, prepares
+# per-session containment, exports the Renovate-pinned kiro-cli version
 # and digests, and execs the server.
 # Does NOT install kiro-cli: the server does (toolbelt's pin, main.go) after the
 # listener binds, so a slow first-boot download answers 503. It is fetched at
@@ -163,7 +163,7 @@ fi
 # Creates ONE level of a persistent directory and proves it is a real directory,
 # not a symlink, before anything is written or deleted beneath it: `mkdir -p`
 # follows a symlink at any component, so callers walk the chain parent to child
-# and set modes after the walk (harden_config_dir, secure_tools_dir).
+# and set modes after the walk (close_home_dirs).
 make_config_dir() {
   local dir=$1
   if [ -L "$dir" ]; then
@@ -177,107 +177,25 @@ make_config_dir() {
   fi
 }
 
-# Sets 0700 on one /config-resident directory. mkdir -p creates new dirs
-# umask-wide (root umask 022 -> 0755) and leaves an existing dir's mode alone;
-# these dirs live on the /config host bind mount, where a wider mode lets
-# other host users read credential-bearing material (ssh keys, mcp.json
-# tokens, .netrc/credential stores). A mount can keep a wider mode than chmod
-# asked for, so the mode is read back: boot fails while another user can change
-# the dir (and plant what the terminal runs), and everyone being able to enter
-# $HOME, which holds the other dirs, is one warning.
-harden_config_dir() {
-  local dir=$1 mode
-  if [ -L "$dir" ]; then
-    fatal 'refusing to use a symlinked config directory; its target may be outside the /config mount' "dir=\"$dir\""
-  fi
-  if [ ! -d "$dir" ]; then
-    fatal 'config path is not a directory' "dir=\"$dir\""
-  fi
-  chmod 700 "$dir" 2>/dev/null
-  mode=$(stat -c '%a' "$dir" 2>/dev/null) || mode=""
-  if [ -z "$mode" ]; then
-    fatal 'failed to read config directory mode; cannot prove it is private' "dir=\"$dir\""
-  fi
-  # 8#$mode: %a prints octal without a base prefix. 0022 = the group and other write
-  # bits; a dir that chmod could not close and another user owns is theirs to change.
-  if [ $((8#$mode & 0022)) -ne 0 ] || { [ $((8#$mode & 0077)) -ne 0 ] && [ ! -O "$dir" ]; }; then
-    fatal 'another user can change a config directory holding sign-ins and keys; refusing to boot with it' "dir=\"$dir\" mode=$mode"
-  fi
-  if [ "$dir" = "$HOME" ] && [ $((8#$mode & 0001)) -ne 0 ]; then
-    printf 'level=warn msg="everyone on the host can read the sign-ins and keys kept here; this disk did not keep mode 0700" dir="%s" mode=%s hint="mount the disk with private modes, such as dir_mode=0700,file_mode=0600 for SMB, or move /config to a local disk" component=entrypoint\n' "$dir" "$mode" >&2
-  fi
+# Keeps the folders with sign-ins and keys for this container's user alone: ssh keys,
+# mcp.json tokens and credential stores live on the /config bind mount. A disk with
+# permissions of its own can refuse or ignore it, and who may use the disk is its
+# owner's decision, so the start goes on and the server says who can reach them.
+close_home_dirs() {
+  chmod -h 700 "$1" "$1/.local" "$1/.kiro" "$1/.kiro/settings" "$1/.ssh" 2>/dev/null
+  return 0
 }
 
-# --- persistent tool-tree integrity ---------------------------------------------
-# $TOOLS/kiro-cli-bin and $TOOLS/bin lead PATH beside the install root
-# $TOOLS/kiro-cli-versions, and the install manager accepts a present version
-# directory on its forgeable `.complete` sentinel. On a /config volume that once
-# permitted group/other writes, another host user could plant one for this
-# container to launch. So: refuse symlinks, strip group/other write bits, fail
-# boot if they survive, and record that the tree WAS writable so the taint flag
-# exported below makes the manager trust no pre-existing version directory.
-tools_tree_was_writable=0
-# $2 (default 1) arms the taint flag when the dir was writable. Pass 0 for a PATH
-# segment that never holds kiro-cli.
-secure_tools_dir() {
-  local dir=$1 arm=${2:-1} owned=${3:-1} mode
-  # `owned` decides what an UNRECOVERABLE state costs. This is a dev-box
-  # container the operator reshapes, so a broken state must heal itself or be
-  # fixable from inside it.
-  #   owned=1  the dirs make_config_dir or toolbelt creates outside $HOME: a symlink
-  #            or plain file there is anomalous and a reinstall repairs it. Fatal.
-  #   owned=0  $TOOLS/go and $TOOLS/go/bin (GOPATH/bin): on PATH but never
-  #            created or repaired here, no integrity-gated binary. Warn, skip.
-  if [ -L "$dir" ]; then
-    if [ "$owned" -eq 0 ]; then
-      printf 'level=warn msg="PATH-segment directory is a symlink; skipping it (its target may be outside the /config mount, and this tree holds no integrity-gated binary)" dir="%s" component=entrypoint\n' "$dir" >&2
-      return 0
+# Proves each folder writable: mkdir -p succeeds on one that exists, read-only or
+# another user's too. Ends the start with the folder's name instead of exec'ing a
+# server that cannot install kiro-cli, sign in or keep a setting.
+require_writable() {
+  local dir probe
+  for dir in "$@"; do
+    if ! probe=$(mktemp "$dir/.write-probe.XXXXXX") || ! rm -f "$probe"; then
+      fatal 'this uid cannot write to a folder the terminal needs (a read-only bind mount, or a host folder another uid owns?)' "dir=\"$dir\" uid=$EUID gid=$(id -g)"
     fi
-    fatal 'refusing to use a symlinked tools directory; its target may be outside the /config mount' "dir=\"$dir\""
-  fi
-  if [ ! -d "$dir" ]; then
-    if [ "$owned" -eq 0 ]; then
-      printf 'level=warn msg="PATH-segment path is not a directory; skipping it" dir="%s" component=entrypoint\n' "$dir" >&2
-      return 0
-    fi
-    fatal 'tools path is not a directory' "dir=\"$dir\""
-  fi
-  mode=$(stat -c '%a' "$dir" 2>/dev/null) || mode=""
-  if [ -z "$mode" ]; then
-    if [ "$owned" -eq 0 ]; then
-      printf 'level=warn msg="failed to read PATH-segment directory mode; skipping it" dir="%s" component=entrypoint\n' "$dir" >&2
-      return 0
-    fi
-    fatal 'failed to read tools directory mode; cannot prove it is not group/other-writable' "dir=\"$dir\""
-  fi
-  # 0022 = the group and other write bits; 8#$mode because %a has no base prefix.
-  if [ $((8#$mode & 0022)) -eq 0 ]; then
-    return 0
-  fi
-  if [ "$arm" -eq 0 ]; then
-    printf 'level=warn msg="PATH-segment directory permits group/other writes; tightening it (no kiro-cli quarantine: this tree never holds one)" dir="%s" mode=%s component=entrypoint\n' "$dir" "$mode" >&2
-  else
-    tools_tree_was_writable=1
-    printf 'level=warn msg="tools directory permits group/other writes; tightening it and treating any kiro-cli it already holds as untrusted" dir="%s" mode=%s component=entrypoint\n' "$dir" "$mode" >&2
-  fi
-  if ! chmod go-w "$dir"; then
-    printf 'level=warn msg="failed to strip group/other write bits from tools directory; verifying the resulting mode instead" dir="%s" component=entrypoint\n' "$dir" >&2
-  fi
-  mode=$(stat -c '%a' "$dir" 2>/dev/null) || mode=""
-  if [ -z "$mode" ]; then
-    if [ "$owned" -eq 0 ]; then
-      printf 'level=warn msg="failed to re-read PATH-segment directory mode after tightening; leaving it out of the trusted set" dir="%s" component=entrypoint\n' "$dir" >&2
-      return 0
-    fi
-    fatal 'failed to re-read tools directory mode after tightening' "dir=\"$dir\""
-  fi
-  if [ $((8#$mode & 0022)) -ne 0 ]; then
-    if [ "$owned" -eq 0 ]; then
-      printf 'level=warn msg="PATH-segment directory remains group/other-writable after tightening; a foreign host user could plant a binary this container runs, but bricking boot on a tree the entrypoint neither creates nor repairs is the worse failure" dir="%s" mode=%s component=entrypoint\n' "$dir" "$mode" >&2
-      return 0
-    fi
-    fatal 'tools directory holding the first-on-PATH kiro-cli remains group/other-writable; refusing to trust the persistent binary tree' "dir=\"$dir\" mode=$mode"
-  fi
+  done
 }
 
 # Reports an install root the container cannot execute from: the manager stages
@@ -285,9 +203,6 @@ secure_tools_dir() {
 # install with errors that never name the cause. Probed here rather than read from
 # /proc/mounts, since a submount or security module decides execve on its own.
 # Warn, never fatal: readiness already reports the install as unavailable.
-# Must run AFTER secure_tools_dir stripped this tree's group/other write bits: the
-# probe is created, chmod'ed and executed, and a foreign writer could swap it
-# between the chmod and the exec.
 warn_if_tools_noexec() {
   local dir=$1 probe out
   # Unwritable is the write probe's verdict, not this one's: warning here would
@@ -297,8 +212,9 @@ warn_if_tools_noexec() {
   probe=$(mktemp "$dir/.exec-probe.XXXXXX" 2>/dev/null) || return 0
   # The interpreter's own message carries the errno that separates a noexec mount
   # from a mangled binary, so it rides the structured line instead of stderr.
-  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && chmod 700 "$probe" && "$probe"; } 2>&1); then
-    printf 'level=warn msg="the tools tree cannot execute a file this script just created; the kiro-cli install will keep failing with a permission error that names a staged path rather than the cause" dir="%s" error="%s" hint="the filesystem under this path is most likely mounted noexec; mount /config from a filesystem that permits execution" component=entrypoint\n' \
+  # A share that keeps its own modes refuses chmod and may run the file all the same.
+  if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout -k 2 10 "$probe"; } 2>&1); then
+    printf 'level=warn msg="a test program in the tools tree did not run; kiro-cli and the tools are started from there" dir="%s" error="%s" hint="on a permission error the filesystem is mounted noexec, or a share gives its files no right to run; use a disk or a mount that allows both" component=entrypoint\n' \
       "$dir" "$(logfmt_value "$out")" >&2
   fi
   if ! rm -f "$probe"; then
@@ -317,15 +233,12 @@ sweep_legacy_dispatchers() {
   local dir=${1:-}
   # Never expand to /kiro-cli* on an unset/empty argument.
   [ -n "$dir" ] || return 0
-  # The glob expands THROUGH a symlinked $dir, so this rm -rf would delete
-  # the target's kiro-cli* entries. make_config_dir's check of $dir ran while its
-  # parent could still be loose; the call site runs after harden_config_dir made
-  # the parent 0700, so no group or other writer can swap $dir after this check.
   if [ -L "$dir" ] || [ ! -d "$dir" ]; then
     printf 'level=warn msg="legacy kiro-cli residue dir is a symlink or not a directory; refusing to sweep through it" dir="%s" component=entrypoint\n' "$(logfmt_value "$dir")" >&2
     return 0
   fi
-  if ! rm -rf "$dir/kiro-cli"*; then
+  # find follows no link, the folder itself included.
+  if ! find "$dir" -mindepth 1 -maxdepth 1 -name 'kiro-cli*' -exec rm -rf {} +; then
     printf 'level=warn msg="failed to remove legacy kiro-cli residue" dir="%s" component=entrypoint\n' "$dir" >&2
   fi
   return 0
@@ -383,7 +296,7 @@ export KIRO_CLI_VERSION KIRO_CLI_SHA256 KIRO_CLI_SHA256_ARM64 KIRO_CLI_NODE_VALI
 KIRO_CLI_TOOLS_DIR="$TOOLS"
 export KIRO_CLI_TOOLS_DIR
 
-# $HOME (/config/home) roots every credential-bearing tree hardened below, and
+# $HOME (/config/home) roots every credential-bearing tree, and
 # `mkdir -p "$HOME/.ssh"` would silently FOLLOW a symlinked $HOME outside the
 # /config mount. Check the boundary before any child path is created.
 if [ -L "$HOME" ]; then
@@ -405,8 +318,8 @@ provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
 
 # Creates every persistent directory parent-to-child, proving each component
 # is a real directory before its child is created: a single `mkdir -p` would
-# follow a symlink planted at any component, and $HOME/.local/bin is later swept
-# with `rm -rf "$dir"/kiro-cli*`.
+# follow a symlink planted at any component, and the sweep below deletes in
+# $HOME/.local/bin.
 printf 'level=info msg="preparing persistent directories" dir="%s" component=entrypoint\n' /config >&2
 make_config_dir /config
 make_config_dir "$TOOLS"
@@ -428,177 +341,17 @@ make_config_dir "$HOME/.kiro"
 # kiro-cli persists cli.json / mcp.json / permissions.yaml here.
 make_config_dir "$HOME/.kiro/settings"
 
-# mkdir -p succeeds when the directories already exist — even on a read-only
-# bind mount — so it is NOT proof that /config is writable. Prove it with a
-# create+remove probe and fail fast (the documented behavior for an
-# unwritable persistent volume) instead of exec'ing a server that cannot install
-# kiro-cli or persist anything. Runs BEFORE the chmod pass below: on a
-# read-only mount every chmod fails too, and four permission warnings ahead of
-# this fatal point the operator at the wrong cause.
-if ! probe=$(mktemp "$TOOLS/.write-probe.XXXXXX") || ! rm -f "$probe"; then
-  fatal '/config/tools is not writable by this uid (a read-only bind mount, or a host folder another uid owns?)' "uid=$EUID gid=$(id -g)"
-fi
+require_writable "$TOOLS"
+# In this order: closing the home folders gives their owner back a write right a
+# folder has lost.
+close_home_dirs "$HOME"
+require_writable "$HOME" "$HOME/.kiro/settings"
 
-# Tightens the tree holding the first-on-PATH binary. /config is checked too: a
-# writable parent lets an attacker replace $TOOLS wholesale. Runs BEFORE the
-# exec, so the taint flag exported below is final by the time the manager reads it.
-# Parents first, here and in the harden_config_dir pass below: each check and
-# chmod acts on a path, which only holds once no group or other user can write its parent
-# (tools_dir_hardening_test.sh pins the order).
-secure_tools_dir /config
-secure_tools_dir "$TOOLS"
-secure_tools_dir "$TOOLS/kiro-cli-bin"
-secure_tools_dir "$TOOLS/kiro-cli-versions"
-# The toolbelt engine's managed tree, every directory its root-integrity check
-# judges. The server's toolbelt.New creates a missing one owner-writable only,
-# but changes no mode of one a volume already holds, so only those are repaired
-# here; chmod follows a symlink, which secure_tools_dir refuses first.
-for managed_dir in "$TOOLS/bin" "$TOOLS/opt"; do
-  [ -e "$managed_dir" ] || [ -L "$managed_dir" ] || continue
-  secure_tools_dir "$managed_dir"
-done
-# arm=0: neither tree ever holds kiro-cli, so a loose mode here is no reason
-# to distrust a version directory and re-download.
-for managed_dir in "$TOOLS/npm" "$TOOLS/npm/bin" "$TOOLS/npm/lib" "$TOOLS/npm/lib/node_modules" \
-  "$TOOLS/python" "$TOOLS/python/bin" "$TOOLS/python/tools" "$TOOLS/python/interpreters"; do
-  [ -e "$managed_dir" ] || [ -L "$managed_dir" ] || continue
-  secure_tools_dir "$managed_dir" 0 1
-done
-
-# The credential-bearing dirs created above (see harden_config_dir for why, and
-# for the symlink guard).
-harden_config_dir "$HOME"
-harden_config_dir "$HOME/.local"
-harden_config_dir "$HOME/.kiro"
-harden_config_dir "$HOME/.kiro/settings"
-harden_config_dir "$HOME/.ssh"
-
-# Writable is not executable, and the install needs both (see the function). Placed
-# below the tightening pass on purpose: the probe is exec'd, so it must not
-# be created while the tree it lands in is still group/other-writable.
+# Writable is not executable, and the install needs both (see the function).
 warn_if_tools_noexec "$TOOLS/kiro-cli-versions"
 
-# The install root's two glob levels: version directories, dispatchers and their
-# contents. The root's mode says nothing about them: an entry that is a symlink,
-# is group/other-writable or has an unreadable mode arms the taint, and a
-# writable one is tightened.
-for version_entry in "$TOOLS/kiro-cli-versions"/* "$TOOLS/kiro-cli-versions"/*/*; do
-  # -L before -e: [ -e ] dereferences, so testing it first would skip a
-  # dangling symlink -- exactly as anomalous as a live one -- silently.
-  if [ -L "$version_entry" ]; then
-    tools_tree_was_writable=1
-    printf 'level=warn msg="an entry inside the kiro-cli install root is a symlink; treating every pre-existing version directory as untrusted so the manager reinstalls from the pinned SHA-verified archive" path="%s" component=entrypoint\n' \
-      "$(logfmt_value "$version_entry")" >&2
-    continue
-  fi
-  [ -e "$version_entry" ] || continue
-  # Never act THROUGH a symlink: the */* glob traverses a symlinked level-1
-  # entry, so a level-2 name can be a regular file OUTSIDE the install root
-  # ([ -L ] tests only the final component). The level-1 pass already armed
-  # the taint on that symlink, so skip its children rather than tightening them.
-  version_entry_parent=${version_entry%/*}
-  if [ "$version_entry_parent" != "$TOOLS/kiro-cli-versions" ] && [ -L "$version_entry_parent" ]; then
-    continue
-  fi
-  version_entry_mode=$(stat -c '%a' "$version_entry" 2>/dev/null) || version_entry_mode=""
-  if [ -n "$version_entry_mode" ] && [ $((8#$version_entry_mode & 0022)) -eq 0 ]; then
-    continue
-  fi
-  tools_tree_was_writable=1
-  printf 'level=warn msg="an entry inside the kiro-cli install root is group/other-writable or its mode cannot be read; tightening it and treating every pre-existing version directory as untrusted so the manager reinstalls from the pinned SHA-verified archive" path="%s" mode=%s component=entrypoint\n' \
-    "$(logfmt_value "$version_entry")" "${version_entry_mode:-unknown}" >&2
-  version_entry_chmod_rc=0
-  chmod go-w "$version_entry" 2>/dev/null || version_entry_chmod_rc=$?
-  # Trust the RESULT, not chmod's status: a bind-mounted or foreign-semantics
-  # filesystem (a ZFS inheritable ACL, observed here) can acknowledge a chmod
-  # without applying it, so a zero status proves nothing.
-  version_entry_mode_after=$(stat -c '%a' "$version_entry" 2>/dev/null) || version_entry_mode_after=""
-  if [ -z "$version_entry_mode_after" ] || [ $((8#$version_entry_mode_after & 0022)) -ne 0 ]; then
-    printf 'level=warn msg="an entry inside the kiro-cli install root is STILL group/other-writable, or its mode cannot be verified, after tightening; the install manager reinstalls from the pinned archive regardless, but this path stays rewritable by any host user in its group until the volume permissions are fixed" path="%s" mode=%s was=%s chmod_rc=%d component=entrypoint\n' \
-      "$(logfmt_value "$version_entry")" "${version_entry_mode_after:-unknown}" "${version_entry_mode:-unknown}" "$version_entry_chmod_rc" >&2
-  fi
-done
-# $TOOLS/go/bin (GOPATH/bin) is a /config-resident PATH dir ahead of /usr/bin.
-# arm=0 (never holds kiro-cli), owned=0 (never created or repaired here, so an
-# odd shape warns rather than fails boot). `chmod go-w` never re-verifies files
-# planted while the tree was writable: quarantining them would delete the
-# user's own `go install` output.
-for path_dir in "$TOOLS/go" "$TOOLS/go/bin"; do
-  [ -e "$path_dir" ] || [ -L "$path_dir" ] || continue
-  secure_tools_dir "$path_dir" 0 0
-done
-# Directory modes leave every binary in $TOOLS/kiro-cli-bin and $TOOLS/bin
-# unexamined, and these dirs LEAD PATH. A group/other-writable file is
-# rewritable in place with no write access to the directory, and the toolbelt
-# engine really does leave group-writable modes on some volumes. Tighten what
-# we can; never quarantine.
-# stat -L / chmod deliberately DEREFERENCE: both hold symlinks into the
-# engine's opt/<tool>/<ver>/ trees or the manager's version dirs, and the
-# target's mode decides whether a foreign host user can rewrite what this container runs.
-tightened_tool_bins=0
-for tool_bin in "$TOOLS/kiro-cli-bin"/* "$TOOLS/bin"/*; do
-  # An unmatched glob, or a dangling symlink -- nothing that can be executed.
-  [ -e "$tool_bin" ] || continue
-  # No name is exempt, the manager's own convenience symlink included: its
-  # target sits under kiro-cli-versions/, tightened by the loop above, so it
-  # passes the mode check below.
-  tool_bin_mode=$(stat -Lc '%a' "$tool_bin" 2>/dev/null) || tool_bin_mode=""
-  if [ -n "$tool_bin_mode" ] && [ $((8#$tool_bin_mode & 0022)) -eq 0 ]; then
-    continue
-  fi
-  # chmod FOLLOWS the symlink, and the only entries reaching here already
-  # carry a group/other write bit (device nodes at 0666, shared host dirs at
-  # 0777) -- a planted `x -> /dev/null` would degrade every process in the
-  # container, a link into /workspace would undo the host operator's own
-  # permission. Only targets inside $TOOLS are ours to tighten.
-  tool_bin_real=$(realpath -e "$tool_bin" 2>/dev/null) || tool_bin_real=""
-  case "$tool_bin_real" in
-    "$TOOLS"/*) ;;
-    *)
-      printf 'level=warn msg="skipping a group/other-writable tools bin entry whose target resolves outside the tools tree; tightening it would chmod a path this container does not own" path="%s" resolved="%s" mode=%s component=entrypoint\n' \
-        "$(logfmt_value "$tool_bin")" "$(logfmt_value "${tool_bin_real:-unknown}")" "${tool_bin_mode:-unknown}" >&2
-      continue
-      ;;
-  esac
-  loose_mode=$tool_bin_mode
-  chmod_rc=0
-  chmod go-w "$tool_bin" || chmod_rc=$?
-  # Trust the RESULT, not chmod's status, for the same reason as above. A mode
-  # still loose, or unreadable, stays OUT of the count below.
-  tool_bin_mode=$(stat -Lc '%a' "$tool_bin" 2>/dev/null) || tool_bin_mode=""
-  if [ -z "$tool_bin_mode" ] || [ $((8#$tool_bin_mode & 0022)) -ne 0 ]; then
-    printf 'level=warn msg="a binary on the first-on-PATH tools tree is still group/other-writable, or its mode cannot be verified after tightening; a foreign host user could rewrite it in place and this container runs it" path="%s" mode=%s was=%s chmod_rc=%d component=entrypoint\n' \
-      "$(logfmt_value "$tool_bin")" "${tool_bin_mode:-unknown}" "${loose_mode:-unknown}" "$chmod_rc" >&2
-    continue
-  fi
-  tightened_tool_bins=$((tightened_tool_bins + 1))
-done
-if [ "$tightened_tool_bins" -ne 0 ]; then
-  printf 'level=warn msg="tightened group/other-writable binaries on the first-on-PATH tools tree; they were rewritable in place by any host user in their group" dir="%s" count=%d component=entrypoint\n' \
-    "$TOOLS/kiro-cli-bin $TOOLS/bin" "$tightened_tool_bins" >&2
-fi
-
-# Hands the taint observation to the manager: the directories are private NOW,
-# but anything already inside a tree that was group/other-writable was
-# writable by another host user, and the manager accepts an existing version
-# directory on the strength of its own forgeable `.complete` sentinel. With
-# this set the manager activates only a version IT installed this boot.
-KIRO_CLI_TOOLS_TAINTED="$tools_tree_was_writable"
-export KIRO_CLI_TOOLS_TAINTED
-if [ "$tools_tree_was_writable" -eq 1 ]; then
-  printf 'level=warn msg="the tools tree was group/other-writable; telling the install manager to distrust every kiro-cli version directory already on the volume and reinstall from the pinned SHA-verified archive" dir="%s" component=entrypoint\n' "$TOOLS" >&2
-fi
-
-# Best-effort: drop the write and exec probes orphaned by a hard container kill
-# (the ordinary path removes each one where it is created). `rm -rf` on an
-# unmatched glob is already a silent no-op returning 0, so a non-zero status here
-# is a REAL failure -- an immutable attribute, EPERM, a submount.
-if ! rm -rf "$TOOLS"/.write-probe.* "$TOOLS"/kiro-cli-versions/.exec-probe.*; then
-  printf 'level=warn msg="failed to remove orphaned boot-time temp artifacts; they keep occupying the /config volume" dir="%s" component=entrypoint\n' "$TOOLS" >&2
-fi
-
 # Reports tool metadata left at the /config root, which nothing reads; placed
-# after the walk proved $TOOLS is a real private directory.
+# after the walk proved $TOOLS is a real directory.
 warn_legacy_tool_metadata /config "$TOOLS"
 
 sweep_legacy_dispatchers "$HOME/.local/bin"
