@@ -90,7 +90,7 @@ History is held in memory and grows as a session produces it, so a large value c
 
 ## MAX_SESSIONS
 
-A tab beyond the limit is refused, and nothing starts. A tab whose kiro-cli has ended counts until you close it. A restart of the container brings back every tab that was open, also beyond the limit. A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+While that many tabs are open, a new one is refused, and nothing starts. A tab whose kiro-cli has ended counts until you close it. The limit holds back no tab that a restart of the container [brings back](how-it-works.md#tabs-after-a-restart). A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
 
 ## TOOL_CATALOG_REFRESH
 

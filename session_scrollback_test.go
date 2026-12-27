@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,7 +127,7 @@ func TestResolveScrollback(t *testing.T) {
 		// offer paging, and the browser's fallback then retains MORE than the
 		// operator asked to save. Clamped up by the ENGINE, which says so.
 		{name: "below the paging floor clamps up and the engine says so", raw: "7", want: new(terminal.MinPagingCapacity), wantWarns: 1, rawMustStayOut: true},
-		{name: "beyond the engine's largest depth clamps down and the engine says so", raw: "50000000", want: new(terminal.MaxScrollbackCapacity), wantWarns: 1, rawMustStayOut: true},
+		{name: "beyond the engine's largest depth clamps down and the engine says so", raw: "50000000", want: new(1_000_000), wantWarns: 1, rawMustStayOut: true},
 		{name: "negative is not reachable via the ring and reads as disabled", raw: "-7039187", want: new(0), wantWarns: 1, rawMustStayOut: true},
 	}
 	for _, tc := range tests {
@@ -188,5 +191,43 @@ func TestResolveMaxSessions(t *testing.T) {
 				t.Errorf("log = %q carries the value", records.Messages())
 			}
 		})
+	}
+}
+
+// TestMaxSessions_refusesTheNextTab pins the limit's wiring through the mounted create
+// route: with one tab allowed the second is refused by code, and closing the first
+// makes room again.
+func TestMaxSessions_refusesTheNextTab(t *testing.T) {
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/sh", "-c", "exec cat")
+	deps.maxSessions = 1
+	mux := http.NewServeMux()
+	_, csp := testStaticSurface()
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	quietTeardown(t, deps)
+	srv := httptest.NewServer(buildHandler(mux, nil, csp, nil))
+	t.Cleanup(srv.Close)
+
+	id := createSession(t, srv)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"session_limit"`) {
+		t.Fatalf("second tab = %d %s, want 409 session_limit", rec.Code, rec.Body)
+	}
+	if !mgr.Close(terminal.SessionID(id)) {
+		t.Fatal("the first tab could not be closed")
+	}
+	// The place is free once the closed tab's processes are gone.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
+		if rec.Code == http.StatusCreated {
+			return
+		}
+		if rec.Code != http.StatusConflict || time.Now().After(deadline) {
+			t.Fatalf("a tab after the close = %d %s, want 201", rec.Code, rec.Body)
+		}
 	}
 }
