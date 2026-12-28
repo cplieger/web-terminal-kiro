@@ -24,7 +24,9 @@ Tabs saved before the app read kiro-cli's `OSC 7577` reports hold no resume reco
 
 ## Sign-in
 
-When a tab opens and kiro-cli is not signed in, the tab runs kiro-cli's device sign-in first. It prints an address and a one-time code. Open the address in any browser, your phone included, and enter the code, and the chat then starts in the same tab. Your sign-in, settings and installed tools live on the `/config` volume and survive recreating the container.
+When a tab opens and kiro-cli is not signed in, the tab runs kiro-cli's device sign-in first. Its menu offers a Builder ID, Google, GitHub and your organization. For a company account, choose your organization and enter what kiro-cli asks for, such as the start URL your administrator gave you. The terminal needs no setting for it.
+
+kiro-cli then prints an address and a one-time code. Open the address in any browser, your phone included, and enter the code, and the chat then starts in the same tab. Your sign-in, settings and installed tools live on the `/config` volume and survive recreating the container.
 
 ## The kiro-cli install
 
