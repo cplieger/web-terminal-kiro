@@ -26,9 +26,9 @@ func TestBundledTools_eachSeededServerIsAsked(t *testing.T) {
 	if len(seed) == 0 {
 		t.Fatal("the seed names no tool")
 	}
-	for _, tool := range seed {
-		if cmd := bundled.Entries[tool.Name].LspCommand; len(cmd) == 0 || slices.Contains(cmd, "") {
-			t.Errorf("%s: lsp_command = %q, want the command that starts it", tool.Name, cmd)
+	for name := range seed {
+		if cmd := bundled.Entries[name].LspCommand; len(cmd) == 0 || slices.Contains(cmd, "") {
+			t.Errorf("%s: lsp_command = %q, want the command that starts it", name, cmd)
 		}
 	}
 }
