@@ -1,53 +1,15 @@
-// Vitest 4.1 configuration for web-terminal-kiro TypeScript unit tests.
-//
-// TWO projects, and the DEFAULT is the browser: a test file runs in real
-// headless Chromium unless its name opts out. There is no `environment` and no
-// per-file environment pragma any more — Browser Mode is a runner, not an
-// environment, and it replaces the DOM emulator this suite used to load.
-// The browser is where this app's markup actually runs, so a <link> really
-// loads, sequential focus navigation really exists, and `disabled` is really
-// reflected.
-//
-// The opt-out is the `.node.test.ts` suffix: reason in the stem, placement in
-// the suffix. `app.node.test.ts` is the ONLY file that needs it, and it needs it
-// for capabilities no Vite import can express — a recursive walk of two
-// dependency `src` trees inside node_modules that TS-parses every file it finds,
-// a served-directory listing, a runtime-derived file list, and PNG header bytes.
-// Everything the browser half reads arrives as a `?raw` import instead, which is
-// resolved at transform time and therefore fails to RESOLVE when an asset is
-// renamed, where a filesystem read only threw once the test ran.
-//
-// The glob is `**/*.node.test.ts`, not `src/**/*.node.test.ts`: this package's
-// tests sit at the package ROOT (there is no src/), and a src-anchored glob
-// would match nothing, putting the node file in the browser project in silence.
-// Verify per-project file counts in the run output after touching either glob.
-//
-// `extends: true` is load-bearing, not decoration: without it a project inherits
-// NOTHING from the options below, so `expect.requireAssertions`, `allowOnly`,
-// `mockReset`, `sequence` and the exclusions would all silently stop applying to
-// both halves of the suite.
-//
-// `channel: "chromium"` opts into Chromium's newer headless mode, the real
-// browser rather than the separate headless-shell build. CI installs it with
-// `npx playwright install --with-deps chromium`; locally it is a one-time
-// `npx --no-install playwright install chromium`.
-//
-// Run: vitest --run (single pass) or vitest (watch mode)
+// Two projects; the default is the browser (real headless Chromium), and a
+// `.node.test.ts` file opts out. app.node.test.ts is the only one: it walks
+// dependency src trees, lists the served directory and reads PNG bytes, which no
+// Vite import can express. The browser half reads assets as `?raw` imports, so a
+// renamed asset fails to resolve. The glob has no src/ prefix because the tests
+// sit at the package root: check the per-project file counts after touching it.
 import { playwright } from "@vitest/browser-playwright";
 import { configDefaults, defineConfig } from "vitest/config";
 
-// Vitest's defaults (node_modules at any depth, .git); spreading
-// configDefaults.exclude avoids narrowing the built-in "**/node_modules/**" to a
-// top-level-only glob.
-// "**/.stryker-tmp/**" keeps a leftover Stryker sandbox (an interrupted mutation
-// run does not clean it up) from double-collecting the suite's test files with
-// stale or mutated copies.
-// "**/*.e2e.test.ts" is Playwright's namespace (playwright.config.ts testMatch),
-// not vitest's: a playwright spec imports @playwright/test, which fails at
-// collection under vitest, so without this exclusion the unit gate goes red on a
-// file it can never run.
-// (Compiled output under ../static needs no entry: include/exclude resolve
-// against this directory, so files outside it are never collected.)
+// configDefaults.exclude keeps vitest's "**/node_modules/**"; a leftover Stryker
+// sandbox would double-collect mutated copies; "*.e2e.test.ts" files are
+// Playwright specs, which fail at collection under vitest.
 const EXCLUDED = [...configDefaults.exclude, "**/.stryker-tmp/**", "**/*.e2e.test.ts"];
 
 // The one file that cannot run in the browser. Spelled once and used twice: the
@@ -59,6 +21,7 @@ export default defineConfig({
   test: {
     projects: [
       {
+        // Without extends a project inherits none of the root options below.
         extends: true,
         test: {
           name: "node",
@@ -143,16 +106,10 @@ export default defineConfig({
     testTimeout: 2000,
     hookTimeout: 5000,
 
-    // Flag tests slower than 100ms — the node half's whole cost is synchronous
-    // fixture reads and parses: app.ts, the served directory listing, the icon
-    // bytes, and the vendored-graph importmap walk, which recursively reads and
-    // TS-parses both @cplieger/web-terminal-{ui,engine} src trees (measured
-    // 85–140ms, so it trips this threshold on a loaded machine). No network and
-    // no async I/O: anything slower than a fixture read is a logic problem, not a
-    // wait. The threshold is left where it is deliberately — the walk's real cost
-    // is worth staying visible rather than absorbed by a bigger number. It is a
-    // root-only option, so the browser half inherits it and a browser round trip
-    // will exceed it routinely; that is reporter annotation, never a failure.
+    // The node half's cost is synchronous fixture reads plus the importmap walk
+    // over both dependency src trees (85-140 ms, left visible on purpose). The
+    // option is root-only, so browser round trips exceed it: an annotation, never
+    // a failure.
     slowTestThreshold: 100,
 
     // Reproducible ordering. hooks: "stack" = afterEach/afterAll run in
@@ -171,22 +128,11 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["**/*.ts"],
-      // vitest ships NO built-in coverage exclusions -- coverageConfigDefaults
-      // .exclude is [] in both 4.1.11 and 5.0.0, because v4 moved the responsibility to
-      // coverage.include (the "**/*.ts" above). So unlike test.exclude, which spreads a
-      // genuinely non-empty configDefaults.exclude, this array IS the whole set and
-      // every entry has to be spelled here.
-      // The "**/" prefixes are load-bearing on vitest 5: it matches these against the
-      // root-relative path without picomatch's `contains`, so a bare "*.test.ts" stops
-      // reaching e2e/boot.e2e.test.ts and v8 would report that Playwright spec at 0%.
-      // "node_modules/**" is equally load-bearing -- this list feeds tinyglobby's
-      // `ignore` for untested-file discovery, and "**/*.ts" without it walks the
-      // dependency tree.
-      // "*.test.ts" also covers "*.node.test.ts", which still ends in ".test.ts".
-      // "*.config.ts" covers playwright.config.ts, which the include matched and
-      // v8 reported at 0%, holding the 90% thresholds permanently red.
-      // "*.d.ts" is not covered by anything else: an ambient declaration file
-      // matches the include too, and would re-red the thresholds the same way.
+      // vitest ships no coverage exclusions, so this is the whole set. The "**/"
+      // prefixes are needed on vitest 5, which matches root-relative paths without
+      // `contains`; "node_modules/**" keeps untested-file discovery out of the
+      // dependency tree; "*.config.ts" and "*.d.ts" files would otherwise report
+      // at 0% and hold the thresholds red.
       exclude: ["node_modules/**", "**/*.test.ts", "**/*.d.ts", "**/*.config.ts"],
       reportOnFailure: true,
       reporter: ["text", "text-summary", "lcov"],

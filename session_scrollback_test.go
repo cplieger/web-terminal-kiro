@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,25 +15,11 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// This file pins what this app decides about retained-history depth, which after
-// 2026-08 is deliberately NOTHING: the session factory omits
-// terminal.WithScrollbackCapacity so the engine's own default applies, and an
-// operator overrides it per deployment through the env var the ENGINE names.
-//
-// It used to pin a literal wired into registerRoutes (5000, then 20000). That was
-// the wrong thing to guard: the depth is a sizing decision shared by this app,
-// web-terminal-server and marotte, so a number here made it three numbers that
-// drift, and the test only asserted that someone had typed the same digits twice.
-// What is worth guarding is the PLUMBING — that the app adds no opinion of its
-// own, that the shared variable actually reaches the ring, and that the one
-// adjustment made to an operator's number is the engine's rather than a local
-// copy of the threshold.
-//
-// THE SHAPE OF THESE ASSERTIONS IS LOAD-BEARING. An early version of the literal
-// test was VACUOUS: it emitted 2500 lines and asserted oldest == 0, so ANY
-// capacity above ~2500 passed. So each case emits PAST the capacity it expects,
-// making eviction observable, and asserts committed-oldest EXACTLY. Red-check any
-// change by editing the factory and confirming the failure.
+// This app sets no retained-history depth: the session factory omits
+// terminal.WithScrollbackCapacity, so the engine default applies and the operator
+// overrides it through the env var the engine names. Each case emits past the
+// capacity it expects and asserts committed-oldest exactly, so eviction is
+// observable.
 
 // retainedLines drives the production session factory with the given deps,
 // emits `emitted` lines, and returns the retention the ring settled on
@@ -103,26 +92,12 @@ func TestSessionScrollbackHonoursTheSharedEnvVar(t *testing.T) {
 	}
 }
 
-// TestResolveScrollback pins the operator-facing read of the shared
-// retained-history knob: the depth it returns AND what it puts in the log. The
-// log half is what nothing else covers, and it is a house rule rather than a
-// preference — TRUSTED_PROXIES (count only), KIRO_CLI_CHAT_ARGS (flag count),
-// LOG_LEVEL and TOOL_CATALOG_REFRESH are all read by-name-only because a
-// compose expansion mistake can put a credential on any key (CWE-532), and the
-// last carries a test saying so. Four properties:
-//
-//   - absent and blank fall through to the engine default, and do so SILENTLY: a
-//     warning on the path every deployment that never set the knob takes is a
-//     line on every boot forever;
-//   - a malformed value falls through with exactly ONE Warn, which names the key
-//     and carries no copy of the raw value in its message or in any attribute;
-//   - a value the ENGINE clamps gets the engine's own warning, which names the
-//     key and never the number: a numeric credential parses as an integer too;
-//   - the returned depth is the engine's verdict, never a local copy of the
-//     threshold.
-//
-// Serial: capture.Default mutates the process-global default logger, and
-// t.Setenv forbids t.Parallel anyway.
+// TestResolveScrollback pins the depth resolveScrollback returns and its log:
+// absent or blank falls through to the engine default silently, a malformed
+// value logs one Warn naming the key and never the value (a compose expansion
+// mistake can put a credential on any key, CWE-532), an engine-clamped value
+// gets the engine's warning, and the depth is the engine's verdict. Serial:
+// capture.Default swaps the process-global default logger.
 func TestResolveScrollback(t *testing.T) {
 	const token = "s3cr3t-token-abc123"
 	tests := []struct {
@@ -152,9 +127,7 @@ func TestResolveScrollback(t *testing.T) {
 		// offer paging, and the browser's fallback then retains MORE than the
 		// operator asked to save. Clamped up by the ENGINE, which says so.
 		{name: "below the paging floor clamps up and the engine says so", raw: "7", want: new(terminal.MinPagingCapacity), wantWarns: 1, rawMustStayOut: true},
-		// No upper bound: an absurd number is how this family spells "never
-		// truncate", and the engine's ring allocates only what it fills.
-		{name: "an absurd depth is honoured as given", raw: "50000000", want: new(50_000_000)},
+		{name: "beyond the engine's largest depth clamps down and the engine says so", raw: "50000000", want: new(1_000_000), wantWarns: 1, rawMustStayOut: true},
 		{name: "negative is not reachable via the ring and reads as disabled", raw: "-7039187", want: new(0), wantWarns: 1, rawMustStayOut: true},
 	}
 	for _, tc := range tests {
@@ -186,5 +159,75 @@ func TestResolveScrollback(t *testing.T) {
 					records.Messages(), terminal.ScrollbackEnvVar)
 			}
 		})
+	}
+}
+
+// TestResolveMaxSessions pins MAX_SESSIONS as docs/configuration.md states it: 50 when
+// unset, a number as given, 0 for no limit, and the default with one warning, which
+// never carries the value, for anything else. Serial: swaps the default logger.
+func TestResolveMaxSessions(t *testing.T) {
+	for _, tc := range []struct {
+		raw   string
+		want  int
+		warns int
+	}{
+		{"", 50, 0},
+		{"3", 3, 0},
+		{"0", 0, 0},
+		{"-7039187", 50, 1},
+		{"s3cr3t-token-abc123", 50, 1},
+		{"1.5", 50, 1},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			records := capture.Default(t)
+			t.Setenv(terminal.MaxSessionsEnvVar, tc.raw)
+			if got := resolveMaxSessions(); got != tc.want {
+				t.Errorf("resolveMaxSessions() with %q = %d, want %d", tc.raw, got, tc.want)
+			}
+			if got := records.CountLevel(slog.LevelWarn, ""); got != tc.warns {
+				t.Errorf("log = %q, want %d warnings (got %d)", records.Messages(), tc.warns, got)
+			}
+			if tc.warns > 0 && logContains(records, tc.raw) {
+				t.Errorf("log = %q carries the value", records.Messages())
+			}
+		})
+	}
+}
+
+// TestMaxSessions_refusesTheNextTab pins the limit's wiring through the mounted create
+// route: with one tab allowed the second is refused by code, and closing the first
+// makes room again.
+func TestMaxSessions_refusesTheNextTab(t *testing.T) {
+	deps := newTestDeps(true)
+	deps.cmd = staticCmd("/bin/sh", "-c", "exec cat")
+	deps.maxSessions = 1
+	mux := http.NewServeMux()
+	_, csp := testStaticSurface()
+	mgr := registerRoutes(mux, deps, newSessionBuilder(deps)(nil))
+	t.Cleanup(func() { shutdownManager(t, mgr) })
+	quietTeardown(t, deps)
+	srv := httptest.NewServer(buildHandler(mux, nil, csp, nil))
+	t.Cleanup(srv.Close)
+
+	id := createSession(t, srv)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"session_limit"`) {
+		t.Fatalf("second tab = %d %s, want 409 session_limit", rec.Code, rec.Body)
+	}
+	if !mgr.Close(terminal.SessionID(id)) {
+		t.Fatal("the first tab could not be closed")
+	}
+	// The place is free once the closed tab's processes are gone.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
+		if rec.Code == http.StatusCreated {
+			return
+		}
+		if rec.Code != http.StatusConflict || time.Now().After(deadline) {
+			t.Fatalf("a tab after the close = %d %s, want 201", rec.Code, rec.Body)
+		}
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpserver/v3"
@@ -58,7 +58,7 @@ esac
 // and pins the guard's contract: a logged-out CLI (whoami exits 1) gets the
 // DEVICE-flow login before chat — the only sign-in flow that works from a
 // browser terminal on a headless container (the default flow tries to open a
-// local browser, fails, and used to leave a dead session wedging the page) —
+// local browser and fails, leaving a dead session that wedges the page) —
 // and a logged-in CLI goes straight to chat with no login call.
 func TestSessionCommand_loginGuard(t *testing.T) {
 	cases := []struct {
@@ -207,19 +207,6 @@ func writeToolsManifest(t *testing.T, configDir, manifest string) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatalf("create tools root: %v", err)
 	}
-	// MkdirAll's mode is a REQUEST, not a setting: it is masked by the umask
-	// and, on a filesystem carrying an inheritable group-write ACL, the
-	// directory is born group-writable whatever was asked for (measured on a
-	// ZFS nfs4acl dataset: 0770 from a 0o700 MkdirAll -- the same condition
-	// this app's own docs record for pin's install root, where
-	// "os.MkdirAll with dirMode = 0o755 cannot beat a ZFS inheritable ACL").
-	// toolbelt's VerifyRootIntegrity then refuses to construct the engine over
-	// a group-writable managed root, so every test below reaches the
-	// root-integrity refusal instead of the shape it means to exercise. Chmod
-	// is the only call that SETS the mode.
-	if err := os.Chmod(root, 0o700); err != nil {
-		t.Fatalf("make the tools root private: %v", err)
-	}
 	if err := os.WriteFile(filepath.Join(root, "tools.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
@@ -258,16 +245,11 @@ func TestStartTools_configDirMissing(t *testing.T) {
 	}
 }
 
-// TestStartTools_configDirUnusable pins the third and fourth stat outcomes,
-// which used to collapse into the missing-dir path: a config path that is a
-// regular FILE, and one whose stat FAILS for a reason other than absence (a
-// self-referential symlink is a deterministic ELOOP). Both are a broken mount
-// of a production subsystem, not the deliberate out-of-container disable, so
-// they follow degraded-not-dead: the engine stays nil (no /api/tools mount) and
-// syncing reports false (sessions ungated) but state() reports "degraded" so
-// /healthz carries the informational tools field instead of omitting it and
-// presenting a failed subsystem as intentionally off. Serial: mutates the global
-// default logger.
+// TestStartTools_configDirUnusable pins two stat outcomes: a config path that is
+// a regular file, and one whose stat fails for a reason other than absence (a
+// self-referential symlink gives ELOOP). Both are a broken mount, so they are
+// degraded-not-dead: no engine, sessions ungated, and state "degraded" so
+// /healthz reports the tools field. Serial: swaps the default logger.
 func TestStartTools_configDirUnusable(t *testing.T) {
 	loop := filepath.Join(t.TempDir(), "loop")
 	if err := os.Symlink(loop, loop); err != nil {
@@ -316,29 +298,19 @@ func TestStartTools_configDirUnusable(t *testing.T) {
 	}
 }
 
-// TestStartTools_engineStartFailure pins degraded-not-dead for a NON-integrity
-// engine failure: a manifest in the retired v1 format fails toolbelt.New (strict
-// v2 schema), and startTools logs the Error and continues without an engine
-// instead of taking the server down. Unlike the missing-config-dir path (an
-// intentionally disabled subsystem: no engine, empty state, health omits the
-// tools field entirely), a FAILED production subsystem must stay visible: the
-// returned runtime carries state "degraded" so /healthz reports
-// {"status":"ok","tools":"degraded"} per the documented
-// tools=syncing|ok|degraded contract, while the engine stays nil and syncing
-// reports false so sessions remain ungated.
-//
-// It also pins the other half of the root-integrity wiring: this error is not a
-// *toolbelt.RootIntegrityError, so the errors.As recovery adds nothing and the
-// single failed-to-start line is all an operator gets — the integrity path's
-// per-root lines must not appear for every unrelated failure. Serial: mutates
-// the global default logger.
+// TestStartTools_engineStartFailure pins degraded-not-dead for a non-integrity
+// engine failure (a folder where tools.json belongs): startTools logs the
+// Error and continues with no engine, state "degraded" ("tools":"degraded" on
+// /healthz) and sessions ungated. The error is not a
+// *toolbelt.RootIntegrityError, so exactly one failed-to-start Error and no
+// per-root integrity line are logged. Serial: swaps the default logger.
 func TestStartTools_engineStartFailure(t *testing.T) {
 	records := capture.Default(t)
 
 	dir := t.TempDir()
-	// The manifest lives in the tools root now (ConfigDir == ToolsDir), so that
-	// is where a retired-format one has to be planted to be read at all.
-	writeToolsManifest(t, dir, `{"runtimes":{"node":{"enabled":false}}}`)
+	if err := os.MkdirAll(filepath.Join(dir, "tools", "tools.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 
@@ -361,7 +333,7 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 	if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
 		t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelError, "tools engine refused a managed root"); got != 0 {
+	if got := records.CountLevel(slog.LevelError, "the tools engine cannot use a directory"); got != 0 {
 		t.Errorf("log = %q, want no per-root integrity line for a schema failure (got %d); errors.As must find nothing outside the ErrRootIntegrity class", records.Messages(), got)
 	}
 
@@ -381,22 +353,25 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 
 // TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools pins what
 // docs/tools.md "When tools.json is invalid" promises: toolbelt refuses the whole
-// file, so the engine does not start and installs, updates and removes nothing,
-// while a tool installed before the edit stays linked on PATH. The start log is
-// the one place that names the problem, since /healthz reports only
-// tools=degraded: the field once its key is valid, the broken rule for an
-// invalid key, the parse error for a file that is not JSON. None names the
+// file and changes nothing until it is right again, while a tool installed before the
+// edit stays linked on PATH and new tabs open. The log names the problem, since
+// /healthz reports only tools=degraded: the field once its key is valid, the broken
+// rule for an invalid key, the parse error for a file that is not JSON. None names the
 // config dir's absolute path.
 func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 50 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
 	cases := []struct {
 		name     string
 		manifest string
 		want     string // in the error attribute
 		absent   string // never in it; empty when no value needs keeping out
+		repaired bool   // the file is put right while the app runs
 	}{
-		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", ""},
-		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@scope/name":{}}}`, "invalid tool name", "@scope/name"},
-		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", ""},
+		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", "", false},
+		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget", false},
+		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,15 +392,25 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 			t.Cleanup(rt.close)
 
-			if rt.engine != nil {
-				t.Fatal("engine is non-nil over an invalid tools.json; want no engine, so nothing is installed, updated or removed from that file")
+			if rt.engine == nil {
+				t.Fatal("no engine over an invalid tools.json; want one that waits for the repair")
 			}
-			if got := rt.state(); got != toolsStateDegraded {
-				t.Errorf("state = %q, want %q", got, toolsStateDegraded)
+			if rt.engine.ManifestProblem() == nil {
+				t.Error("the engine sees no problem in the file")
 			}
-			const failedMsg = "tools engine failed to start; continuing without it"
+			if rt.syncing() {
+				t.Error("syncing over an invalid tools.json; want new tabs to open")
+			}
+			health := func() string {
+				missing, counted := rt.missing()
+				return toolsHealth(rt.state(), missing, counted)
+			}
+			if got := health(); got != toolsStateDegraded {
+				t.Errorf("tools on /healthz = %q, want %q", got, toolsStateDegraded)
+			}
+			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
-				t.Fatalf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
+				t.Fatalf("log = %q, want exactly one Error that names the problem (got %d)", records.Messages(), got)
 			}
 			got, _ := records.AttrValueExact(failedMsg, "error")
 			if !strings.Contains(got, tc.want) {
@@ -440,7 +425,64 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			if _, err := os.Stat(installed); err != nil {
 				t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
 			}
+			if !tc.repaired {
+				return
+			}
+			await := func(want, when string) {
+				t.Helper()
+				for deadline := time.Now().Add(time.Minute); health() != want; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("tools on /healthz a minute after %s = %q, want %q with no restart", when, health(), want)
+					}
+				}
+			}
+			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
+			await(toolsStateOK, "the repair")
 		})
+	}
+}
+
+// A list that breaks while the server runs ends no job: /healthz says so all the same, the
+// log names the problem once for each break and once that it is over, with no restart.
+func TestStartTools_manifestBrokenWhileRunning(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 20 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
+	records := capture.Default(t)
+	dir := t.TempDir()
+	const good = `{"version":2,"tools":{}}`
+	writeToolsManifest(t, dir, good)
+	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
+	t.Cleanup(rt.close)
+	await := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("not within a minute: %s; tools on /healthz = %q, log = %q", what, rt.state(), records.Messages())
+			}
+		}
+	}
+	await("ok after the start", func() bool { return rt.state() == toolsStateOK })
+
+	const (
+		broken = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
+		over   = "toolbelt: tools.json can be used again"
+	)
+	for n := 1; n <= 2; n++ {
+		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
+		await("degraded over the broken list", func() bool { return rt.state() == toolsStateDegraded })
+		time.Sleep(4 * recountRetry) // several more looks at the same broken file
+		if got := records.CountLevel(slog.LevelError, broken); got != n {
+			t.Errorf("Errors after break %d = %d, want one for each", n, got)
+		}
+		writeToolsManifest(t, dir, good)
+		await("ok over the repaired list", func() bool { return rt.state() == toolsStateOK })
+		if got := records.CountLevel(slog.LevelInfo, over); got != n {
+			t.Errorf("Infos after repair %d = %d, want one for each", n, got)
+		}
+	}
+	if got, _ := records.AttrValueExact(broken, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
+		t.Errorf("error = %q, want it to contain %q and not the path %q", got, "parse:", dir)
 	}
 }
 
@@ -471,19 +513,11 @@ func TestStartTools_bootConvergenceLiftsGate(t *testing.T) {
 	}
 }
 
-// TestStartTools_toolsRootResolution pins the tool subsystem's ONE root: the
-// engine's ConfigDir (tools.json, tools-state.json, tool-catalog.cached.json)
-// and its ToolsDir (bin/opt/npm/python) are the same directory, and both resolve
-// to the path the entrypoint exported and hardened (baseTools.toolsDir, from
-// KIRO_CLI_TOOLS_DIR) when it is set, falling back to <configDir>/tools only
-// outside the container where no pin is exported.
-//
-// Before this, the metadata followed a config knob while the artifacts followed
-// the entrypoint's export, so the two halves of one subsystem could sit on
-// different volumes: state describing a tree that was not there, and a
-// hand-authored manifest the engine no longer read. Observable because
-// toolbelt.New creates <ToolsDir>/bin (its single PATH dir) and seeds
-// <ConfigDir>/tools.json as it starts.
+// TestStartTools_toolsRootResolution pins the tool subsystem's one root: the
+// engine's ConfigDir and ToolsDir are the same directory, the one the entrypoint
+// exported and hardened (KIRO_CLI_TOOLS_DIR) when set, else <configDir>/tools
+// outside the container. toolbelt.New creates <ToolsDir>/bin and seeds
+// <ConfigDir>/tools.json, which makes both observable.
 func TestStartTools_toolsRootResolution(t *testing.T) {
 	for name, exportRoot := range map[string]bool{
 		"the exported root wins over the derivation":     true,
@@ -515,8 +549,7 @@ func TestStartTools_toolsRootResolution(t *testing.T) {
 					t.Errorf("stat %s = %v; want the engine's %s under the resolved tools root (the tree entrypoint.sh hardened and every session has on PATH)", filepath.Join(wantRoot, entry), err, entry)
 				}
 			}
-			// The metadata must not stay at the mount root, which is where the
-			// deleted config knob used to put it.
+			// The metadata must not land at the mount root.
 			if _, err := os.Stat(filepath.Join(configDir, "tools.json")); err == nil {
 				t.Errorf("the manifest was seeded at %s, beside the mount instead of inside the tools tree it describes", filepath.Join(configDir, "tools.json"))
 			}
@@ -529,45 +562,45 @@ func TestStartTools_toolsRootResolution(t *testing.T) {
 	}
 }
 
-// TestStartTools_rootIntegrityRefusalDegrades pins the app's half of toolbelt's
-// Config.VerifyRootIntegrity: this process runs as root and the engine's install
-// probe executes what it finds in <ToolsDir>/bin, so a symlinked or foreign-
-// writable managed root is refused. (1) The refusal DEGRADES rather than aborting
-// boot, so a dev box stays reachable and its volume can be repaired from inside
-// (state projection pinned by TestStartTools_engineStartFailure). (2) The findings
-// are logged one line per root with path and reason as fields, so an operator
-// sees which root and why. Serial: mutates the global default logger.
-func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
-	const perPathMsg = "tools engine refused a managed root"
+// TestStartTools_unusableFolderDegrades pins the app's half of a tools folder the
+// engine cannot use: the start goes on without it, so the volume can be repaired from
+// a tab, and one line names the directory and why. Serial: mutates the global default
+// logger.
+func TestStartTools_unusableFolderDegrades(t *testing.T) {
+	const perPathMsg = "the tools engine cannot use a directory"
 
 	for name, tc := range map[string]struct {
-		// unfit makes the tools root at path unfit for the engine.
+		// unfit makes the tools root at path, or something beneath it, unusable.
 		unfit      func(t *testing.T, path string)
 		wantReason string
+		// rel is the refused directory, relative to the tools root.
+		rel string
 	}{
-		"symlinked root": {
+		"a file in a directory's place": {
 			unfit: func(t *testing.T, path string) {
 				t.Helper()
-				target := t.TempDir()
-				if err := os.Symlink(target, path); err != nil {
-					t.Skipf("symlink unsupported here: %v", err)
+				if err := os.MkdirAll(filepath.Join(path, "python"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(path, "python", "tools"), nil, 0o600); err != nil {
+					t.Fatal(err)
 				}
 			},
-			wantReason: "is a symlink",
+			wantReason: "is not a directory",
+			rel:        filepath.Join("python", "tools"),
 		},
-		"group- or other-writable root": {
+		"a link that leads out of the folder": {
 			unfit: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatalf("create tools root: %v", err)
+				if err := os.MkdirAll(path, 0o755); err != nil {
+					t.Fatal(err)
 				}
-				// chmod, not the Mkdir perm: umask filters the latter, so a
-				// 0o777 request can silently land clean.
-				if err := os.Chmod(path, 0o777); err != nil {
-					t.Fatalf("loosen tools root: %v", err)
+				if err := os.Symlink(t.TempDir(), filepath.Join(path, "opt")); err != nil {
+					t.Fatal(err)
 				}
 			},
-			wantReason: "can be modified by",
+			wantReason: "leads outside the tools folder",
+			rel:        "opt",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -605,14 +638,14 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 			if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
 				t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 			}
-			// ConfigDir and ToolsDir are the same path, and toolbelt judges each
-			// of its arguments in turn, so the root is reported twice: the app
-			// collapses that into ONE line per path+reason.
+			// One unfit directory gives ONE line naming it: the shared root, which
+			// toolbelt judges once for ConfigDir and ToolsDir, or npm/lib in the
+			// child case.
 			if got := records.CountLevel(slog.LevelError, perPathMsg); got != 1 {
-				t.Errorf("log = %q, want exactly one per-root Error naming the offending root (got %d); ConfigDir == ToolsDir makes toolbelt report it twice", records.Messages(), got)
+				t.Errorf("log = %q, want exactly one per-root Error naming the offending root (got %d)", records.Messages(), got)
 			}
-			if !records.HasAttr(perPathMsg, "root", root) {
-				t.Errorf("log = %q, want a root=%s field so an operator can see WHICH root was refused", records.Messages(), root)
+			if refused := filepath.Join(root, tc.rel); !records.HasAttr(perPathMsg, "root", refused) {
+				t.Errorf("log = %q, want a root=%s field so an operator can see WHICH root was refused", records.Messages(), refused)
 			}
 			if !records.AttrContains(perPathMsg, "reason", tc.wantReason) {
 				t.Errorf("log = %q, want a reason field containing %q so an operator can see WHY", records.Messages(), tc.wantReason)
@@ -621,15 +654,34 @@ func TestStartTools_rootIntegrityRefusalDegrades(t *testing.T) {
 	}
 }
 
-// TestHostAllowlist pins the ALLOWED_HOSTS anti-DNS-rebinding gate
-// through the real middleware stack (buildHandler): a rebinding attack makes
-// an attacker-controlled hostname resolve to this server, so Origin and Host
-// AGREE and an Origin check alone admits both session creation and the
-// /ws upgrade — the exact-host allowlist must reject those requests BEFORE
-// the terminal routes, while an explicitly allowed Host still reaches them.
-// Also pins canonicalization (port/case/trailing dot/IPv6 spelling), that
-// X-Forwarded-Host cannot bypass the check, that the cross-origin guard still
-// runs AFTER an allowed host, and that an unset allowlist checks no Host.
+// TestStartTools_openFolderStarts pins that a tools folder another account can write
+// to, such as a share or a dataset with an app group, is used, with one warning for
+// each folder that names who. Serial: mutates the global default logger.
+func TestStartTools_openFolderStarts(t *testing.T) {
+	records := capture.Default(t)
+	configDir := t.TempDir()
+	writeToolsManifest(t, configDir, `{"version": 2, "tools": {}}`)
+	if err := os.Chmod(filepath.Join(configDir, "tools"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	catalog := filepath.Join(configDir, "catalog.json")
+	rt := startTools(t.Context(), &baseTools{configDir: configDir, catalogPath: catalog})
+	t.Cleanup(rt.close)
+	if rt.engine == nil {
+		t.Fatalf("the engine did not start over an open folder; log = %q", records.Messages())
+	}
+	if got := records.CountLevel(slog.LevelWarn, "another account can write to this directory"); got != 1 {
+		t.Errorf("log = %q, want one warning that names who can write (got %d)", records.Messages(), got)
+	}
+}
+
+// TestHostAllowlist pins the ALLOWED_HOSTS anti-DNS-rebinding gate through
+// buildHandler: a rebound hostname makes Origin and Host agree, so the exact-host
+// allowlist must refuse session creation and the /ws upgrade before the terminal
+// routes. Also pins canonicalization, that X-Forwarded-Host cannot bypass it,
+// that the cross-origin guard still runs after an allowed host, and that an
+// explicitly nil policy checks no Host (an empty setting answers only loopback:
+// TestHostAllowlist_blankConfigurationAnswersOnlyLoopback).
 func TestHostAllowlist(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/sessions", func(w http.ResponseWriter, _ *http.Request) {
@@ -717,15 +769,12 @@ func TestHostAllowlist(t *testing.T) {
 	})
 }
 
-// TestHostAllowlist_loopbackCarveOut pins the container-internal carve-out
-// through the real middleware stack: with a browser-facing allowlist that
-// names NO loopback entry, the image's own consumers — the Docker healthcheck
-// (Host 127.0.0.1) and in-container tools clients (Host localhost) — must
-// still be admitted because BOTH their socket peer and Host are loopback,
-// while each attack shape the gate exists for stays rejected: a same-host
-// browser hit by DNS rebinding presents a loopback PEER but the attacker's
-// HOST (Host leg fails), and a remote client forging Host: 127.0.0.1 is not
-// a loopback PEER (peer leg fails). A malformed RemoteAddr fails closed.
+// TestHostAllowlist_loopbackCarveOut pins the container-internal carve-out: with
+// an allowlist naming no loopback entry, the healthcheck (Host 127.0.0.1) and
+// in-container clients (Host localhost) are admitted because socket peer and Host
+// are both loopback, while a DNS-rebound browser (loopback peer, attacker's Host)
+// and a remote client forging Host 127.0.0.1 stay refused. A malformed RemoteAddr
+// fails closed.
 func TestHostAllowlist_loopbackCarveOut(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, _ *http.Request) {
@@ -884,8 +933,8 @@ func TestStartTools_emptyManifestSkipsGate(t *testing.T) {
 // nudge, which the boot-convergence path only exercises on the warning side:
 // an ENABLED catalog-marked language server must silence the Warn (the whole
 // point of the Lsp inventory marker), while an inventory read failure must report
-// its own manifest-unreadable Warn without emitting the no-LSP nudge. Serial:
-// mutates the process-global default logger.
+// its own Warn without emitting the no-LSP nudge. Serial: mutates the
+// process-global default logger.
 func TestWarnIfNoLSPEnabled(t *testing.T) {
 	const warnMsg = "no language servers enabled"
 
@@ -937,11 +986,8 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 1 {
 			t.Errorf("log = %q, want exactly one %q Warn (no enabled language server; got %d)", records.Messages(), warnMsg, got)
 		}
-		// The nudge tells an operator to edit a file, so it must name the file the
-		// engine actually reads. Both hints used to spell "/config/tools.json"
-		// literally and went stale when the manifest moved under /config/tools/,
-		// sending the operator to a path that no longer exists. Pinning the field
-		// to the resolved path is what makes that regression fail here.
+		// The nudge tells an operator to edit a file, so its field must name the
+		// file the engine reads: the resolved path, never a spelled-out one.
 		// AttrValue (substring), not AttrValueExact: warnMsg is the stable prefix
 		// the count assertions key on, while the emitted message carries a
 		// "; kiro code intelligence will be limited" tail.
@@ -965,9 +1011,30 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {
 			t.Errorf("log = %q; the held manifest enables gopls, so the nudge must stay silent (got %d)", records.Messages(), got)
 		}
-		const readFailMsg = "tools: manifest unreadable; cannot tell whether a language server is enabled"
+		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
 		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 0 {
 			t.Errorf("log = %q; Inventory answers the held manifest, so no read-failure Warn (got %d)", records.Messages(), got)
+		}
+	})
+
+	t.Run("an unreadable install record warns without the nudge", func(t *testing.T) {
+		eng, manifestPath := newEngine(t, `{"version":2,"tools":{}}`, "")
+		// toolbelt refuses a tools-state.json it cannot decode on every read.
+		statePath := filepath.Join(filepath.Dir(manifestPath), "tools-state.json")
+		if err := os.WriteFile(statePath, []byte("{not json"), 0o644); err != nil {
+			t.Fatalf("corrupt install record: %v", err)
+		}
+		records := capture.Default(t)
+		warnIfNoLSPEnabled(eng, manifestPath)
+		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
+		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 1 {
+			t.Errorf("log = %q, want exactly one read-failure Warn (got %d)", records.Messages(), got)
+		}
+		if hint, ok := records.AttrValue(readFailMsg, "hint"); !ok || !strings.Contains(hint, "tools-state.json") {
+			t.Errorf("hint = %q (present=%t); the repair hint must name the install record, which is the file refused here", hint, ok)
+		}
+		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {
+			t.Errorf("log = %q; a failed read says nothing about language servers, so no nudge (got %d)", records.Messages(), got)
 		}
 	})
 }
@@ -977,7 +1044,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 // warning that says so; a refused entry is dropped and named in one Warn line by
 // its position, counted from 1 with blank entries counted, never by its text,
 // while the server keeps serving the listed hosts; an all-refused list admits only
-// a request this machine sends to itself. Serial: capture.Default mutates the
+// a request over loopback. Serial: capture.Default mutates the
 // process-global default logger.
 func TestAllowedHosts(t *testing.T) {
 	mux := http.NewServeMux()
@@ -1006,7 +1073,7 @@ func TestAllowedHosts(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, "ALLOWED_HOSTS"); got != 1 {
 			t.Fatalf("log = %q, want exactly one Warn naming ALLOWED_HOSTS (got %d)", records.Messages(), got)
 		}
-		if !records.Contains("every host is refused, except a request this machine sends to itself, until it is listed") {
+		if !records.Contains("every host is refused until it is listed, except over loopback") {
 			t.Errorf("warning = %q, want it to say every host is refused until it is listed", records.Messages())
 		}
 	})
@@ -1066,15 +1133,10 @@ func TestAllowedHosts(t *testing.T) {
 	})
 }
 
-// TestSessionCommand_missingBinaryAborts pins the guard script's first
-// branch, which the fakeCLI-based tests never reach (their stub always
-// exists): when the configured kiro-cli path does not resolve (a failed
-// first-boot install on the persistent volume), the wrapper exits non-zero
-// with the operator-facing install hint -- naming /healthz -- and never
-// falls through to the device-flow login or chat. Without this branch the
-// user would instead see the misleading "not signed in" explainer followed
-// by a shell command-not-found error (verified by running the script with
-// the guard removed).
+// TestSessionCommand_missingBinaryAborts pins the guard script's first branch,
+// which the fakeCLI tests never reach: when the kiro-cli path does not resolve,
+// the wrapper exits non-zero with the install hint naming /healthz and never
+// falls through to the login or the chat.
 func TestSessionCommand_missingBinaryAborts(t *testing.T) {
 	cliPath := filepath.Join(t.TempDir(), "no-such-kiro-cli")
 
@@ -1113,14 +1175,10 @@ func TestEmbeddedRequiredToolsNonEmpty(t *testing.T) {
 }
 
 // TestAwaitBootConvergence_waitFailureLiftsGateDegraded pins the Wait-error
-// branch of awaitBootConvergence, which the startTools-driven tests cannot
-// reach (they always hand it a real job ID): when the engine cannot report
-// the boot reconcile job's outcome (Wait errors, e.g. an unknown job id),
-// the verdict must be recorded as "degraded" exactly once -- the gate-lift
-// invariant that keeps session creation from answering 503 "tools
-// installing" forever -- and the failure must be operator-visible as the
-// boot-reconcile-wait Warn. Serial: capture.Default mutates the
-// process-global default logger.
+// branch, reached here with an unknown job id (startTools always passes a real one,
+// and a context error takes its own branch): the verdict is recorded as "degraded"
+// exactly once, so the gate lifts, and the boot-reconcile-wait Warn is logged.
+// Serial: swaps the default logger.
 func TestAwaitBootConvergence_waitFailureLiftsGateDegraded(t *testing.T) {
 	records := capture.Default(t)
 	dir := t.TempDir()
@@ -1150,25 +1208,14 @@ func jobEvent(kind, state string) *toolbelt.Job {
 	return &toolbelt.Job{Kind: kind, State: state}
 }
 
-// TestToolsStatus_reducerTransitions pins the whole documented state machine of
-// the /healthz tools field, one row per transition the reducer must or must
-// NOT make. Two properties carry the finding this reducer exists for:
-//
-//   - degraded -> ok is REACHABLE. The field used to latch the boot verdict, so
-//     an operator who repaired the tools through the loopback API kept reading
-//     "degraded" until the container was recreated; a signal that only ever
-//     gets worse trains its reader to ignore it.
-//   - catalog-refresh (and update, uninstall, disable) are EXCLUDED from the
-//     policy in both directions. Refresh failure is routine — keep-last-good
-//     keeps serving the cached catalog and startTools fires one at boot before
-//     the publisher is necessarily reachable — so counting it would degrade a
-//     fully converged container on a network hiccup.
-//
-// The pre-verdict rows pin the phase order: the boot reconcile is itself a
-// counted kind and its terminal callback fires up to one Wait poll BEFORE
-// startTools' finish closure records the verdict, so without the booted flag a
-// converged boot would publish "ok" while the session gate was still closed —
-// contradicting what "syncing" promises a health consumer.
+// TestToolsStatus_reducerTransitions pins the /healthz tools field's state
+// machine, one row per transition the reducer must or must NOT make: degraded ->
+// ok is reachable, so a repair heals the field live; catalog-refresh, update,
+// uninstall and disable never move it, since a refresh fails routinely before the
+// publisher is reachable; and before the boot verdict no job moves it, since the
+// boot reconcile's own terminal callback can run before startTools records the
+// verdict, and moving the field out of syncing then would open the session gate
+// early.
 func TestToolsStatus_reducerTransitions(t *testing.T) {
 	t.Parallel()
 
@@ -1320,12 +1367,12 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 
 // TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates drives the reducer
 // through the real engine and the OnJobChanged wiring startTools installs: a
-// failed boot reconcile, a repair install, a failed catalog refresh, a failed
-// install, a removal and a converging install. /healthz's tools field follows
-// the job verdict only while nothing is missing, so the repair alone leaves it
-// degraded. After every stage the session-create gate stays lifted (through
-// composeGate with rt.syncing, the predicate registerRoutes installs) and
-// kiro-cli readiness keeps health at 200.
+// failed boot reconcile, a repair install, a failed install, a removal and a
+// converging install, then a failed catalog refresh that must leave the verdict.
+// /healthz's tools field follows the job verdict only while nothing is missing,
+// so the repair alone leaves it degraded. After each install stage the
+// session-create gate stays lifted (notReady over rt.syncing, as registerRoutes
+// asks it) and kiro-cli readiness keeps health at 200.
 func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skipf("bash unavailable; the manual install below is the offline success path: %v", err)
@@ -1347,24 +1394,13 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	}
 	t.Cleanup(rt.close)
 
-	// The create gate, driven by the production predicate. A real POST would
-	// spawn a PTY whose logging goroutines leak into later capture tests, so
-	// the inner handler is a stub.
-	inner := 0
-	gated := composeGate(
-		func(next http.Handler) http.Handler { return next },
-		func() (bool, string) { return rt.syncing(), "tools installing" },
-	)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		inner++
-		w.WriteHeader(http.StatusCreated)
-	}))
-
 	// kiro-cli readiness: a stub this test never flips, so any change in the
 	// health status field would have to come from the tools reducer.
 	var kiroReadyCalls atomic.Int64
 	deps := newTestDeps(true)
 	deps.toolsState = rt.state
 	deps.toolsMissing = rt.missing
+	deps.toolsSyncing = rt.syncing
 	deps.kiroReady = func() (bool, string) {
 		kiroReadyCalls.Add(1)
 		return true, ""
@@ -1373,8 +1409,8 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 
 	assertStage := func(stage, wantState, wantHealth string, wantMissing int) {
 		t.Helper()
-		// toolbelt releases Wait before it calls OnJobChanged with the terminal
-		// state, and the recount runs on its own goroutine after that.
+		// Wait's return does not mean OnJobChanged has seen the terminal state,
+		// and the recount runs on its own goroutine after that, so poll.
 		settled := func() bool {
 			n, ok := rt.missing()
 			return rt.state() == wantState && ok && n == wantMissing
@@ -1388,12 +1424,8 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 		if rt.syncing() {
 			t.Fatalf("%s: the session-create gate re-closed; the reducer must not be able to reach it", stage)
 		}
-		before := inner
-		rec := httptest.NewRecorder()
-		gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
-		if rec.Code != http.StatusCreated || inner != before+1 {
-			t.Fatalf("%s: session create = %d (body %s), want 201 pass-through; the tools field must never gate creation",
-				stage, rec.Code, rec.Body.String())
+		if why := notReady(deps); why != nil {
+			t.Errorf("%s: a new tab waits for %+v, want none waiting", stage, *why)
 		}
 		hrec := httptest.NewRecorder()
 		health(hrec, httptest.NewRequest(http.MethodGet, "/healthz", http.NoBody))
@@ -1439,11 +1471,6 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	runJob("repair install", func() (*toolbelt.Job, error) { return rt.engine.Install("faketool") }, toolbelt.JobDone)
 	assertStage("after a successful repair install", toolsStateOK, toolsStateDegraded, 1)
 
-	// A failed catalog refresh must NOT touch the verdict: keep-last-good makes
-	// it routine. The URL is empty here (no TOOL_CATALOG_URL), so the fetch fails.
-	runJob("catalog refresh", rt.engine.RefreshCatalog, toolbelt.JobFailed)
-	assertStage("after a failed catalog refresh", toolsStateOK, toolsStateDegraded, 1)
-
 	runJob("failing install", func() (*toolbelt.Job, error) { return rt.engine.Install("no-such-tool-xyz") }, toolbelt.JobFailed)
 	assertStage("after a failed install", toolsStateDegraded, toolsStateDegraded, 1)
 
@@ -1460,13 +1487,23 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	if kiroReadyCalls.Load() == 0 {
 		t.Error("kiroReady was never consulted; the health assertions above never proved readiness stayed separate")
 	}
+
+	// A failed catalog refresh must NOT touch the verdict. It runs last: only a
+	// Shutdown that returns nil proves its change reached OnJobChanged, and a
+	// later counted job would overwrite what it did. The URL is empty here (no
+	// TOOL_CATALOG_URL), so the fetch fails.
+	runJob("catalog refresh", rt.engine.RefreshCatalog, toolbelt.JobFailed)
+	stopEngine(t, rt.engine)()
+	if got := rt.state(); got != toolsStateOK {
+		t.Errorf("tools state after a failed catalog refresh = %q, want %q; a routine refresh failure must not degrade the field", got, toolsStateOK)
+	}
 }
 
 // TestToolsStatus_callbackAndHealthReadAreRaceClean pins the concurrency
-// contract the reducer was written for: OnJobChanged fires from toolbelt's job
-// worker (under its queue lock) while /healthz reads the field on request
-// goroutines. Meaningful under -race, which CI runs; without it the assertions
-// still catch a torn or unexpected value.
+// contract the reducer was written for: OnJobChanged runs one call at a time,
+// on whichever goroutine delivers the change, while /healthz reads the field on
+// request goroutines. Meaningful under -race, which CI runs; without it the
+// assertions still catch a torn or unexpected value.
 func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 	t.Parallel()
 
@@ -1480,19 +1517,19 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 
 	const rounds = 200
 	var wg sync.WaitGroup
-	// Writers: the callback path, alternating a failing and a succeeding
-	// counted job plus an excluded one.
-	for _, kind := range []string{toolbelt.JobKindInstall, toolbelt.JobKindReconcile, toolbelt.JobKindCatalogRefresh} {
-		wg.Go(func() {
-			for i := range rounds {
-				state := toolbelt.JobDone
-				if i%2 == 1 {
-					state = toolbelt.JobFailed
-				}
+	// The one writer: the callback path, alternating a failing and a
+	// succeeding counted job plus an excluded one.
+	wg.Go(func() {
+		for i := range rounds {
+			state := toolbelt.JobDone
+			if i%2 == 1 {
+				state = toolbelt.JobFailed
+			}
+			for _, kind := range []string{toolbelt.JobKindInstall, toolbelt.JobKindReconcile, toolbelt.JobKindCatalogRefresh} {
 				s.observeJob(jobEvent(kind, state))
 			}
-		})
-	}
+		}
+	})
 	// Readers: the health handler, plus the raw getter registerRoutes wires.
 	for range 3 {
 		wg.Go(func() {
@@ -1513,128 +1550,6 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 		})
 	}
 	wg.Wait()
-}
-
-// The TRUSTED_INSTALL_UIDS warning, duplicated verbatim from
-// parseTrustedInstallUIDs (main.go). Duplicating the prose is the point, as it is
-// for the TRUSTED_PROXIES hints: this record is the ONLY thing an operator sees
-// about a dropped entry, and an entry can be a compose-interpolated credential
-// (CWE-532), so both strings must stay FIXED and cannot grow an input-derived
-// tail. A deliberate rewording updates both sides; anything else is the
-// regression these pins exist to fail.
-const (
-	trustedUIDsBadMsg  = "dropping unusable TRUSTED_INSTALL_UIDS entries; the kiro-cli install and the tools engine keep enforcing custody against those identities"
-	trustedUIDsBadHint = "each entry is a single numeric uid greater than 0 (e.g. 1000,1001); root is trusted already, and every identity listed must be at least as privileged as this server"
-)
-
-// TestParseTrustedInstallUIDs pins the whole TRUSTED_INSTALL_UIDS contract:
-// the EMPTY default (no trust grant, so pin's custody check applies in
-// full), the drop-the-unusable-keep-the-rest posture, the two numeric shapes that
-// are rejected as well as non-numeric text (0 is root, which the library trusts
-// anyway; a negative is not an identity), deduplication, first-seen order, and
-// the by-name-and-count-only warning.
-//
-// Order is asserted exactly rather than as a set, because it is the property that
-// makes the value handed to the library reproducible for an operator reading the
-// list back.
-//
-// Two forms of the confidentiality assertion: a needle sweep proves a specific
-// value stayed out, and assertAttrSchema pins the record's EXACT attr set so a
-// value reaching the log under any name, in any shape, fails even where a needle
-// would be vacuous (the fixed hint necessarily contains "1000", "1001" and "0").
-//
-// Serial: capture.Default mutates the process-global default logger.
-func TestParseTrustedInstallUIDs(t *testing.T) {
-	const key = "TRUSTED_INSTALL_UIDS"
-	const token = "s3cr3t-token-abc123"
-	cases := map[string]struct {
-		raw   string
-		unset bool
-		want  []int
-		// wantInvalid is the dropped-entry count the warning must report; 0 means
-		// no warning at all is expected.
-		wantInvalid int
-		// rawMustStayOut asks for the needle form of the confidentiality
-		// assertion, and is set only where finding the value in the log would PROVE
-		// a leak. It is off for the numeric cases, whose digits appear in the fixed
-		// hint's own examples.
-		rawMustStayOut bool
-	}{
-		// The default, in all three spellings of "the operator declared nothing":
-		// no grant, and silence — the strict custody check is the expected
-		// behaviour here, not a degraded one worth reporting.
-		"unset grants nothing":            {unset: true},
-		"empty grants nothing":            {raw: ""},
-		"whitespace only grants nothing":  {raw: "   \t "},
-		"a lone separator grants nothing": {raw: ","},
-
-		// The usable shapes.
-		"one uid":                       {raw: "1000", want: []int{1000}},
-		"several uids":                  {raw: "1000,1001,1002", want: []int{1000, 1001, 1002}},
-		"surrounding whitespace trims":  {raw: " 1000 ,\t1001 ", want: []int{1000, 1001}},
-		"blank entries are skipped":     {raw: "1000,,1001,", want: []int{1000, 1001}},
-		"a duplicate collapses":         {raw: "1000,1000,1001,1000", want: []int{1000, 1001}},
-		"first-seen order is preserved": {raw: "1002,1000,1001", want: []int{1002, 1000, 1001}},
-
-		// The rejected shapes, each dropped with one by-name warning rather than
-		// failing the boot.
-		"a non-numeric entry is dropped": {raw: "notauid", wantInvalid: 1, rawMustStayOut: true},
-		"zero is dropped":                {raw: "0", wantInvalid: 1},
-		"a negative uid is dropped":      {raw: "-1000", wantInvalid: 1},
-		"a float is dropped":             {raw: "1000.5", wantInvalid: 1, rawMustStayOut: true},
-
-		// The shape that motivates naming the key only: a compose interpolation
-		// mistake (TRUSTED_INSTALL_UIDS: ${SOME_TOKEN}) puts a credential here.
-		"a token-shaped value is dropped": {raw: token, wantInvalid: 1, rawMustStayOut: true},
-
-		// Mixed: the usable entries survive, and every dropped one is counted.
-		"valid entries survive alongside invalid ones": {
-			raw: "1000,notauid,0,-5,1001", want: []int{1000, 1001}, wantInvalid: 3, rawMustStayOut: false,
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			records := capture.Default(t)
-			// t.Setenv first even for the unset case: it registers the restore of
-			// whatever the ambient environment held, and the Unsetenv then makes
-			// the key genuinely absent for this subtest rather than empty.
-			t.Setenv(key, tc.raw)
-			if tc.unset {
-				if err := os.Unsetenv(key); err != nil {
-					t.Fatalf("unset %s: %v", key, err)
-				}
-			}
-
-			got := parseTrustedInstallUIDs()
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("parseTrustedInstallUIDs() with %s=%q (unset=%v) = %v, want %v", key, tc.raw, tc.unset, got, tc.want)
-			}
-			wantWarns := 0
-			if tc.wantInvalid > 0 {
-				wantWarns = 1
-			}
-			if n := records.CountLevel(slog.LevelWarn, ""); n != wantWarns {
-				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), wantWarns, n)
-			}
-			if wantWarns == 0 {
-				return
-			}
-			// Exact message, not a substring: a regression that appends the
-			// rejected entries to the sentence keeps every substring match green.
-			if n := records.CountExact(trustedUIDsBadMsg); n != 1 {
-				t.Errorf("log = %q, want exactly one Warn whose message is exactly %q (got %d); the message must be a fixed string with no input-derived tail",
-					records.Messages(), trustedUIDsBadMsg, n)
-			}
-			assertAttrSchema(t, records, slog.LevelWarn, trustedUIDsBadMsg, map[string]attrCheck{
-				"invalid_count": wantInt(tc.wantInvalid),
-				"hint":          wantString(trustedUIDsBadHint),
-			})
-			if tc.rawMustStayOut && logContains(records, tc.raw) {
-				t.Errorf("log = %q carries the raw %s value; a compose interpolation mistake can put a credential on this key, so a dropped entry must be warned about by NAME and COUNT only",
-					records.Messages(), key)
-			}
-		})
-	}
 }
 
 // TestParseCatalogRefresh_warnsByNameOnly pins which TOOL_CATALOG_REFRESH values
@@ -1754,27 +1669,12 @@ func awaitAccessLines(t *testing.T, rec *capture.Recorder, path string, want int
 	}
 }
 
-// TestAccessLogSkipsOnlyCompletedUpgrades is the payoff test for the access
-// log's move from a local willUpgrade predicate (a request-shaped PREDICTION of
-// what the engine's websocket.Accept would admit) to httpserver.WithSkipUpgrades (a
-// response-shaped OUTCOME: a recorded 101 or a bare hijack). It drives a REAL
-// handshake against the engine over a real server, because that is the only way
-// the outcome exists at all: no fake mux can be skipped by this option, and a
-// predicate test could only ever restate the app's own guess.
-//
-// One completed upgrade, then every refusal shape, then the count check that
-// ties them together: the number of /ws access lines must equal the number of
-// REFUSALS, so the completed upgrade contributed none and no refusal was
-// swallowed. Two of the refusals are the cases the deleted predicate got WRONG
-// and could not have got right without copying more of coder/websocket into this
-// app — a malformed Sec-WebSocket-Key VALUE (Accept base64-decodes it and
-// requires 16 bytes; the predicate only counted the field) and the cross-origin
-// 403 (the predicate deliberately did not model the engine's origin policy).
-// Both were suppressed as if they had upgraded, losing status, duration, request
-// id and client ip for exactly the requests an operator greps for when a browser
-// cannot attach.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestAccessLogSkipsOnlyCompletedUpgrades drives a real handshake against the
+// engine, because httpserver.WithSkipUpgrades skips on the response (a recorded
+// 101 or a hijack). The /ws access lines must equal the refusals: a completed
+// upgrade logs none and no refusal is swallowed, including a malformed
+// Sec-WebSocket-Key value and the cross-origin 403. Serial: swaps the default
+// logger.
 func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 	rec := capture.Default(t)
 	mux, _, csp, id := mustStartSession(t, newTestDeps(true))
@@ -1834,15 +1734,13 @@ func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			// The predicate counted this header; Accept decodes it. This 400 was
-			// silently suppressed before.
+			// Accept decodes this header, so a malformed value is refused with 400.
 			name:       "a malformed Sec-WebSocket-Key VALUE is answered 400 and logged",
 			mangle:     func(r *http.Request) { r.Header.Set("Sec-WebSocket-Key", "not-base64-16-bytes") },
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			// The engine's own origin policy, which the predicate deliberately
-			// did not model — so this 403 was suppressed too.
+			// The engine's own origin policy refuses this upgrade with 403.
 			name:       "a cross-origin upgrade is answered 403 and logged",
 			mangle:     func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") },
 			wantStatus: http.StatusForbidden,
@@ -1879,21 +1777,12 @@ func TestAccessLogSkipsOnlyCompletedUpgrades(t *testing.T) {
 	}
 }
 
-// TestAccessLogKeepsStreamPathRefusals pins the half of the stream skip that the
-// SSE path skip could quietly break. The skip rules are evaluated BEFORE the
-// chain runs, so a BARE path skip (httpserver.WithSkipPaths) on the SSE route would
-// also swallow the 403 hostPolicy.Middleware writes — WriteError logs nothing
-// itself and the engine handler never runs — leaving a wrong-Host or DNS-rebound
-// attempt on this unauthenticated PTY with no record anywhere (CWE-778). That is
-// why the SSE skip is a predicate carrying a hostPolicy.Allows conjunct, and
-// this test is the only thing standing between that conjunct and a simplifying
-// edit.
-//
-// The /ws leg needs no conjunct and is asserted for the same reason from the
-// other side: WithSkipUpgrades cannot suppress a 403, because a rejected request
-// never switched protocols.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestAccessLogKeepsStreamPathRefusals pins that the SSE skip keeps the 403
+// hostPolicy.Middleware writes: skip rules run before the chain, so a bare path
+// skip would leave a wrong-Host or DNS-rebound attempt on this unauthenticated
+// PTY with no record (CWE-778); the skip predicate carries a hostPolicy.Allows
+// conjunct. WithSkipUpgrades cannot suppress a /ws 403, which never switched
+// protocols. Serial: swaps the default logger.
 func TestAccessLogKeepsStreamPathRefusals(t *testing.T) {
 	rec := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
@@ -2011,8 +1900,8 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 	records := capture.Default(t)
 	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
 
-	proxies := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")} // httptest.NewRequest's RemoteAddr
-	h := buildHandler(http.NewServeMux(), proxies, "default-src 'self'", allowedHosts())
+	proxy := trusting("192.0.2.1/32") // httptest.NewRequest's RemoteAddr
+	h := buildHandler(http.NewServeMux(), proxy, "default-src 'self'", allowedHosts())
 
 	req := httptest.NewRequest(http.MethodGet,
 		"http://attacker.evil:9848"+terminal.WSPath+"?session=0123456789abcdef0123456789abcdef", http.NoBody)
@@ -2040,26 +1929,15 @@ func TestWSAttachLogIsWiredIntoTheChain(t *testing.T) {
 }
 
 // TestAwaitBootConvergence_cancellationIsNotAToolFailure pins the JobCancelled
-// arm, the one boot-convergence outcome no other test reaches: toolbelt cancels
-// the running job from Engine.Close, which is the path this app takes on every
-// SIGTERM and on the Serve-error teardown. Three properties, each a distinct
-// regression:
-//
-//   - the verdict is still recorded exactly once, so the syncing gate lifts and
-//     session creation never answers 503 "tools installing" forever;
-//   - the record stays Info. Reporting a shutdown cancellation at Warn as a
-//     degraded reconcile is the false broken-install alert on every deploy, and
-//     a first-boot restart is routine (the image budgets 20 minutes for it);
-//   - the post-convergence tail is SKIPPED. On the shutdown path Update() can
-//     only fail with "engine shutting down" and the LSP nudge has no reader, so
-//     both would be noise attributed to a broken tools tree.
-//
+// arm for a stop (Engine.Shutdown cancels the queued and running jobs): the
+// verdict is recorded exactly once, so the session gate lifts, and the record is
+// Info, not the broken-install Warn every deploy would raise.
 // Serial: capture.Default mutates the process-global default logger.
 func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	records := capture.Default(t)
 	dir := t.TempDir()
-	// A manual-source install that blocks, so the job is guaranteed to be
-	// unfinished when Close cancels it: the branch is reached deterministically
+	// A manual-source install that blocks, so the enqueued job is still queued
+	// or running when Shutdown cancels it: the branch is reached deterministically
 	// instead of racing the reconcile to completion.
 	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
 		`"probe":"sleepytool","install":"sleep 300"}}}`
@@ -2094,36 +1972,77 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a tool failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled"} {
-		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
-			t.Errorf("log = %q; the post-convergence tail must be skipped on cancellation, but %q fired %d time(s)",
-				records.Messages(), tail, got)
-		}
-	}
 }
 
-// TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail covers the arm the
-// C20 context threading added, and it is the arm two review findings landed in:
-// a cancelled Wait must record Info (never the false broken-install Warn), lift
-// the gate as degraded, and RETURN so the post-convergence tail cannot run.
-//
-// The tail matters because the engine is still OPEN here: the server's pre-drain
-// hook cancels the shutdown context while tools.close() is still pending in the
-// deferred teardown, so an Update() enqueue on a draining process would SUCCEED.
-// This test cancels the ctx WITHOUT closing the engine, which is exactly that
-// window, and the earlier cancellation test cannot reach it (it closes the
-// engine first, so Update would fail on its own).
-//
-// It also pins the ordering the fix depends on: Wait checks for a terminal job
-// before it selects on ctx.Done(), so keying the arm on ctx.Err() rather than
-// the returned error would misreport a job that finished in the same instant.
-//
+// TestAwaitBootConvergence_anOperatorCancelSkipsTheTail covers a cancelled boot job
+// while the engine still accepts work, where a tail that ran would be seen.
 // Serial: capture.Default mutates the process-global default logger.
-func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
+func TestAwaitBootConvergence_anOperatorCancelSkipsTheTail(t *testing.T) {
 	records := capture.Default(t)
 	dir := t.TempDir()
 	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
 		`"probe":"sleepytool","install":"sleep 300"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	var seen struct {
+		sync.Mutex
+		kinds []string
+	}
+	eng, err := toolbelt.New(&toolbelt.Config{
+		ConfigDir:   dir,
+		ToolsDir:    filepath.Join(dir, "tools"),
+		CatalogPath: filepath.Join(dir, "absent-catalog.json"),
+		OnJobChanged: func(j *toolbelt.Job) {
+			seen.Lock()
+			defer seen.Unlock()
+			seen.kinds = append(seen.kinds, j.Kind)
+		},
+	})
+	if err != nil {
+		t.Fatalf("toolbelt.New: %v", err)
+	}
+	t.Cleanup(stopEngine(t, eng))
+	job, _, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
+	if rerr != nil || job == nil {
+		t.Fatalf("Reconcile = %v, %v; want an enqueued job to cancel", job, rerr)
+	}
+	if !eng.CancelJob(job.ID) {
+		t.Fatalf("CancelJob(%q) = false; want the queued or running boot job cancelled", job.ID)
+	}
+
+	var verdicts []string
+	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
+
+	if !slices.Equal(verdicts, []string{toolsStateDegraded}) {
+		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateDegraded)
+	}
+	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
+		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
+	}
+	// sleepytool is no language server, so a tail that ran would log the nudge.
+	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+		t.Errorf("log = %q; the language-server check ran after a cancelled boot pass (got %d)", records.Messages(), got)
+	}
+	// Shutdown returns once every job change queued so far reached the
+	// callback, so the kinds then name every job the tail enqueued.
+	stopEngine(t, eng)()
+	seen.Lock()
+	defer seen.Unlock()
+	if slices.Contains(seen.kinds, toolbelt.JobKindUpdate) {
+		t.Errorf("an update job followed the cancelled boot pass (job kinds %v)", seen.kinds)
+	}
+}
+
+// TestAwaitBootConvergence_aStopDuringTheTailIsQuiet: a stop that lands after the
+// boot pass converged is the process ending, not a fault of the tail's steps.
+// Serial: capture.Default mutates the process-global default logger.
+func TestAwaitBootConvergence_aStopDuringTheTailIsQuiet(t *testing.T) {
+	records := capture.Default(t)
+	dir := t.TempDir()
+	// A disabled template: the reconcile has nothing to install and converges.
+	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
+		`"probe":"sleepytool","install":"sleep 300","disabled":true}}}`
 	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
@@ -2136,13 +2055,67 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 		t.Fatalf("toolbelt.New: %v", err)
 	}
 	t.Cleanup(stopEngine(t, eng))
+	job, enqueued, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
+	if rerr != nil || !enqueued {
+		t.Fatalf("Reconcile = %v, %v, %v; want an enqueued job", job, enqueued, rerr)
+	}
+	if final, werr := eng.Wait(t.Context(), job.ID); werr != nil || final.State != toolbelt.JobDone {
+		t.Fatalf("Wait = %v, %v; want the boot job done before the stop", final, werr)
+	}
+	stopEngine(t, eng)()
+
+	var verdicts []string
+	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
+
+	if !slices.Equal(verdicts, []string{toolsStateOK}) {
+		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateOK)
+	}
+	for _, msg := range []string{"update pass not enqueued", "inventory read failed", "no language servers enabled"} {
+		if got := records.CountLevel(slog.LevelWarn, msg); got != 0 {
+			t.Errorf("log = %q; a stop during the tail is not a fault, but %q fired %d time(s)", records.Messages(), msg, got)
+		}
+	}
+}
+
+// TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail covers a cancelled
+// Wait while the engine still accepts work: the server's pre-drain hook cancels
+// the context before tools.close() runs, so a tail Update would be enqueued on a
+// draining process. The Wait must record Info (never the broken-install Warn),
+// lift the gate as degraded, and return before the tail.
+// Serial: capture.Default mutates the process-global default logger.
+func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
+	records := capture.Default(t)
+	dir := t.TempDir()
+	manifest := `{"version":2,"tools":{"sleepytool":{"source":"manual","version":"1.0.0",` +
+		`"probe":"sleepytool","install":"sleep 300"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "tools.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	var seen struct {
+		sync.Mutex
+		kinds []string
+	}
+	eng, err := toolbelt.New(&toolbelt.Config{
+		ConfigDir:   dir,
+		ToolsDir:    filepath.Join(dir, "tools"),
+		CatalogPath: filepath.Join(dir, "absent-catalog.json"),
+		OnJobChanged: func(j *toolbelt.Job) {
+			seen.Lock()
+			defer seen.Unlock()
+			seen.kinds = append(seen.kinds, j.Kind)
+		},
+	})
+	if err != nil {
+		t.Fatalf("toolbelt.New: %v", err)
+	}
+	t.Cleanup(stopEngine(t, eng))
 	job, _, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
 	if rerr != nil || job == nil {
 		t.Fatalf("Reconcile = %v, %v; want an enqueued job still running when the ctx is cancelled", job, rerr)
 	}
 
 	// Cancel the shutdown context with the engine still open: the pre-drain
-	// window, not the post-Close one.
+	// window, not the post-Shutdown one.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -2159,24 +2132,25 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a wait failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	for _, tail := range []string{"update pass not enqueued", "no language servers enabled"} {
-		if got := records.CountLevel(slog.LevelWarn, tail); got != 0 {
-			t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but %q fired %d time(s) -- the engine is still open here, so an Update enqueue would land on a draining process",
-				records.Messages(), tail, got)
-		}
+	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+		t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but the language-server check ran (got %d)",
+			records.Messages(), got)
+	}
+	// The engine is still open, so the tail's Update enqueue would succeed
+	// silently. Shutdown returns once every job change queued so far reached
+	// the callback, so the kinds then name every job the tail enqueued.
+	stopEngine(t, eng)()
+	seen.Lock()
+	defer seen.Unlock()
+	if slices.Contains(seen.kinds, toolbelt.JobKindUpdate) {
+		t.Errorf("the tail enqueued an update job at shutdown (job kinds %v); it would land on a draining process", seen.kinds)
 	}
 }
 
-// TestStartTools_logsTheGatedWindowOpening pins the one record that marks the
-// gated window OPENING. The terminal boot-convergence records (converged /
-// degraded / cancelled) are all asserted elsewhere, but they only say when the
-// gate lifted: without this Info line an operator staring at 503 "tools
-// installing" answers has nothing saying the gate is closed, since when, or
-// which toolbelt job to correlate with the engine's own job-timeout and
-// job-failed warnings. The job attribute is what makes that correlation
-// possible, so it is asserted as well as the message.
-//
-// Serial: capture.Default mutates the process-global default logger.
+// TestStartTools_logsTheGatedWindowOpening pins the Info record that marks the
+// gated window opening, with its job attribute: it tells an operator facing 503
+// "tools installing" that the gate is closed, since when, and which toolbelt job
+// to correlate. Serial: swaps the default logger.
 func TestStartTools_logsTheGatedWindowOpening(t *testing.T) {
 	const msg = "tools: boot convergence started"
 	records := capture.Default(t)
@@ -2213,8 +2187,8 @@ func TestStartTools_logsTheGatedWindowOpening(t *testing.T) {
 	}
 }
 
-// TestWarnIfToolsBinUnreachable pins the PATH-reachability nudge added for h-f1:
-// its CONDITION (both arms) and its level. Nothing else asserts it, so the check
+// TestWarnIfToolsBinUnreachable pins the PATH-reachability nudge: its CONDITION
+// (both arms) and its level. Nothing else asserts it, so the check
 // could invert, go silent, or move to Error with the suite green -- and it fires on
 // every bare `go run`, which is a supported shape, so its wording has to name an
 // action that shape's reader can take.
@@ -2365,8 +2339,8 @@ func TestToolsStatus_watchConvergenceReturnsToUnknownOnAFailedRecount(t *testing
 	s := newToolsStatus()
 	var fail atomic.Bool
 	// Unbuffered: each FAILING recount blocks inside the fake counter until the
-	// test acknowledges it, and that ordering is what replaces the sleep this
-	// test used to carry. A sleep cannot do this job: under load the watcher may
+	// test acknowledges it, and that ordering is what the test relies on. A
+	// sleep cannot do this job: under load the watcher may
 	// not process the poke in time, and the assertion then reads the
 	// pre-failure (7, true) state and fails spuriously.
 	entered := make(chan struct{})
@@ -2400,25 +2374,57 @@ func TestToolsStatus_watchConvergenceReturnsToUnknownOnAFailedRecount(t *testing
 	}
 }
 
-// requestRecount is called from OnJobChanged, which runs under toolbelt's job
-// queue lock. If it could ever block, the engine would deadlock — Inventory()
-// takes that same lock through InstallingSet(), which is why the counting lives
-// in a goroutine at all.
+// TestToolsStatus_watchConvergenceKeepsTheCountAtAStop: a recount refused because
+// the engine is stopping says nothing about the tree.
+func TestToolsStatus_watchConvergenceKeepsTheCountAtAStop(t *testing.T) {
+	t.Parallel()
+	s := newToolsStatus()
+	var stopping atomic.Bool
+	entered := make(chan struct{})
+	go s.watchConvergence(t.Context(), func() (int, error) {
+		if stopping.Load() {
+			entered <- struct{}{}
+			return 0, fmt.Errorf("inventory: %w", toolbelt.ErrShuttingDown)
+		}
+		return 7, nil
+	})
+	waitForMissing(t, s, 7)
+	stopping.Store(true)
+	// The watcher is one goroutine, so entering the second refused recount
+	// proves the first one returned.
+	for range 2 {
+		s.requestRecount()
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the convergence watcher never ran the refused recount")
+		}
+	}
+	if n, ok := s.missingCount(); !ok || n != 7 {
+		t.Errorf("missingCount() = (%d, %v) after a recount refused at a stop, want the last count (7, true)", n, ok)
+	}
+}
+
+// requestRecount is called from OnJobChanged, and the engine delivers no later
+// job change, nor returns from the call delivering this one, until the callback
+// returns. So it must never block, even with no watcher draining its channel.
 func TestToolsStatus_requestRecountNeverBlocks(t *testing.T) {
 	t.Parallel()
-	s := newToolsStatus() // no watcher: nothing is draining the channel
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 100 {
-			s.requestRecount()
+	synctest.Test(t, func(t *testing.T) {
+		s := newToolsStatus() // no watcher: nothing drains the one-slot channel
+		var returned atomic.Int32
+		go func() {
+			for range 2 {
+				s.requestRecount()
+				returned.Add(1)
+			}
+		}()
+		synctest.Wait()
+		if got := returned.Load(); got != 2 {
+			<-s.poke // let the blocked send finish so the bubble can end
+			t.Fatalf("requestRecount blocked with no watcher draining (%d of 2 calls returned); inside OnJobChanged that stalls every later job change", got)
 		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("requestRecount blocked with no watcher draining; under the queue lock this deadlocks the engine")
-	}
+	})
 }
 
 // The count is a fact about the tree, not a verdict about this boot, so it is
@@ -2517,11 +2523,8 @@ func drainPoke(s *toolsStatus) {
 	}
 }
 
-// The stage field is the discriminator that replaced five named ERROR messages.
-// Consolidating them into one exit-site line removed the only thing a log query
-// or alert rule could key on, and three of the five names do not even survive as
-// substrings of the wrapped error. These tests pin the replacement: a stable
-// VALUE per startup stage, always present.
+// The stage field is what a log query or alert rule keys a startup failure on:
+// these tests pin a stable VALUE per startup stage, always present.
 
 func TestStageOf(t *testing.T) {
 	t.Parallel()
@@ -2700,14 +2703,9 @@ func TestParseCatalogRefreshStillWarnsByName(t *testing.T) {
 }
 
 // setupLoggingStderr runs setupLogging with os.Stderr replaced by a pipe and
-// returns everything the handler it INSTALLED wrote while doing so. Nothing
-// cheaper works: setupLogging's own slogx.Setup replaces the default logger, so
-// capture.Default's handler is gone before the warning is emitted, and
-// slogx.NewHandler reads os.Stderr at construction — which is exactly why the
-// swap has to happen before the call and is enough to observe it.
-//
-// Every global is restored on cleanup, so a later test sees the process it
-// started with.
+// returns what the handler it installed wrote: slogx.Setup replaces the default
+// logger and slogx.NewHandler reads os.Stderr at construction, so the swap must
+// come before the call. Every global is restored on cleanup.
 func setupLoggingStderr(t *testing.T) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -2811,7 +2809,7 @@ func TestSetupLoggingInstallsTheParsedLevelAndWarnsByNameOnly(t *testing.T) {
 	}
 }
 
-// TestKiroSettingsRequiresOnlyTheAutoUpdateGate pins the integrity gate this app now
+// TestKiroSettingsRequiresOnlyTheAutoUpdateGate pins the integrity gate this app
 // writes itself: app.disableAutoupdates set to true, once, and the only Required
 // assertion, so a kiro-cli that could replace its verified binary withholds readiness
 // while a failing best-effort setting only warns.
@@ -2829,15 +2827,6 @@ func TestKiroSettingsRequiresOnlyTheAutoUpdateGate(t *testing.T) {
 	want := []string{"settings", "app.disableAutoupdates", "true"}
 	if gates != 1 || len(required) != 1 || required[0].Name != "app.disableAutoupdates" || !slices.Equal(required[0].Args, want) {
 		t.Errorf("Required assertions = %+v with %d auto-update entries, want exactly one Required %q", required, gates, want)
-	}
-}
-
-// TestToolsConfigCarriesTheTrustedInstallUIDs pins that TRUSTED_INSTALL_UIDS reaches the
-// tools engine's integrity check as well as the kiro-cli install.
-func TestToolsConfigCarriesTheTrustedInstallUIDs(t *testing.T) {
-	cfg := toolsConfig(&baseTools{trustedUIDs: []int{1000, 1001}}, t.TempDir(), nil)
-	if !slices.Equal(cfg.TrustedUIDs, []int{1000, 1001}) {
-		t.Errorf("toolsConfig().TrustedUIDs = %v, want [1000 1001]", cfg.TrustedUIDs)
 	}
 }
 
@@ -2862,36 +2851,6 @@ func TestKiroInstallConfigCarriesTheReleaseShape(t *testing.T) {
 		t.Errorf("Notice = %q, want the licence link", cfg.Notice)
 	case cfg.LinkDir != "kiro-cli-bin":
 		t.Errorf("LinkDir = %q, want kiro-cli-bin, a dir toolbelt never writes", cfg.LinkDir)
-	}
-}
-
-// TestKiroDefaultSettingsFile pins the image's kiro-cli preferences file: kiro-cli
-// ignores a KIRO_DEFAULT_SETTINGS file over 1 MiB or that is not a JSON object, and a
-// key also asserted by kiroSettings would be reset every boot, so its default is dead.
-func TestKiroDefaultSettingsFile(t *testing.T) {
-	raw, err := os.ReadFile("kiro-cli-defaults.json")
-	if err != nil {
-		t.Fatalf("read kiro-cli-defaults.json: %v", err)
-	}
-	if len(raw) > 1<<20 {
-		t.Errorf("kiro-cli-defaults.json is %d bytes; kiro-cli ignores a defaults file over 1 MiB", len(raw))
-	}
-	var got map[string]any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("kiro-cli-defaults.json is not a JSON object: %v", err)
-	}
-	// app.warnOnElevatedPrivileges stays kiro-cli's own: root is an operator choice, so
-	// kiro-cli's warning about it is accurate.
-	want := map[string]any{
-		"telemetry.enabled": false,
-	}
-	if !maps.Equal(got, want) {
-		t.Errorf("kiro-cli-defaults.json = %v, want %v", got, want)
-	}
-	for _, a := range kiroSettings() {
-		if _, ok := got[a.Name]; ok {
-			t.Errorf("%q is both a default and a boot-time assertion; the assertion would overwrite every user change", a.Name)
-		}
 	}
 }
 

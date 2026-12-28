@@ -84,20 +84,10 @@ func TestSessionCommand_pathReachesArgvOnlyAsDollarZero(t *testing.T) {
 	}
 }
 
-// TestKiroReasonTextIsTheClientContract pins the four 503 reason literals and
-// the mapping that produces them. The install manager reports a TYPED
-// reason (pin.Reason) because the wording a consumer shows its own
-// users is the consumer's; these strings are a published contract in three
-// directions: /healthz's reasons list, the 503 body of POST
-// /api/sessions, and the repair hook's verdict -- all read by an operator
-// and by a monitoring probe.
-//
-// The strings are spelled out here rather than compared against the
-// constants: a test that reads `reasonInstalling` on both sides passes
-// after a rename and tells nobody that every operator-facing string
-// changed. It also pins that ReasonReady renders EMPTY, and that an
-// unknown reason a future library version adds falls back to the terminal
-// wording rather than to "".
+// TestKiroReasonTextIsTheClientContract pins the four 503 reason strings that
+// /healthz, POST /api/sessions and the repair hook serve. They are spelled out,
+// not read from the constants, so a rename fails here; ReasonReady renders
+// empty, and an unknown reason falls back to the terminal wording.
 func TestKiroReasonTextIsTheClientContract(t *testing.T) {
 	cases := []struct {
 		why  pin.Reason
@@ -163,16 +153,10 @@ func TestSessionCreateGate_kiroReasonPerState(t *testing.T) {
 	}
 }
 
-// TestSessionCreateGate_kiroComposesWithTools pins that the two blocking
-// layers registerRoutes composes are BOTH there and checked kiro-first. It
-// drives the real mux, because the composition order is registerRoutes'
-// own: with the gate rebuilt locally, swapping the two `if` blocks left
-// this test green while every "both blocked" 503 started naming the tools
-// layer instead.
-//
-// Each layer must be able to refuse alone, a ready kiro-cli plus converged
-// tools must reach the inner chain, and when both are blocked the reported
-// reason must be kiro-cli's -- the more specific answer for an operator.
+// TestSessionCreateGate_kiroComposesWithTools pins, through the real mux, that
+// registerRoutes composes both blocking layers and checks kiro-cli first: each
+// layer refuses alone, both ready reach the inner chain, and when both are
+// blocked the reason is kiro-cli's, the more specific answer.
 func TestSessionCreateGate_kiroComposesWithTools(t *testing.T) {
 	var toolsSyncing, kiroUnready atomic.Bool
 	// Unready deps plus a trivial command: the one pass-through case creates
@@ -213,16 +197,12 @@ func TestSessionCreateGate_kiroComposesWithTools(t *testing.T) {
 	}
 }
 
-// TestKiroRescan_loopbackOnlyAndPostOnly pins the repair hook's admission,
-// the only thing standing between an unauthenticated port and a route that
-// spawns subprocesses. It is admitted exactly like the tools API: the
-// SOCKET PEER and the Host header must both be loopback, a proxy/browser
-// provenance header refuses even when both loopback legs pass, and the
-// POST method pattern keeps a GET from driving an install.
-//
-// A GET answers 405 (Allow: POST) rather than reaching the handler: the app
-// also registers the catch-all "/" static pattern, which matches any
-// method and would otherwise silence ServeMux's own 405 synthesis.
+// TestKiroRescan_loopbackOnlyAndPostOnly pins the repair hook's admission through
+// mountLoopback (httpserver.LoopbackOnly), the only guard on a route that spawns
+// subprocesses: a loopback socket peer and Host, no proxy or browser provenance
+// header, POST only. An admitted GET answers 405 with Allow: POST from the
+// method-agnostic mount beside the POST pattern (the catch-all "/" static
+// pattern would otherwise take it).
 func TestKiroRescan_loopbackOnlyAndPostOnly(t *testing.T) {
 	newMux := func(t *testing.T, rescan func(context.Context) (bool, error)) *http.ServeMux {
 		t.Helper()
@@ -263,9 +243,8 @@ func TestKiroRescan_loopbackOnlyAndPostOnly(t *testing.T) {
 	if rec := call(mux, http.MethodPost, "127.0.0.1:5555", "localhost:9848"); rec.Code != http.StatusOK {
 		t.Errorf("loopback POST: status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
-	// No provenance header: the 403 can only come from the SOCKET-PEER leg.
-	// Verified against a mutant with the peer conjunct dropped from
-	// loopbackOnly: without this row the whole package stays green.
+	// No provenance header and a loopback Host: the 403 can only come from the
+	// socket-peer leg.
 	if rec := call(mux, http.MethodPost, "192.168.1.9:5555", "localhost:9848"); rec.Code != http.StatusForbidden {
 		t.Errorf("remote peer POST: status = %d, want 403 -- the socket-peer leg alone must refuse a remote caller driving an install", rec.Code)
 	}
@@ -389,17 +368,10 @@ func TestStartKiroCLI_shapes(t *testing.T) {
 	})
 }
 
-// TestStartKiroCLI_managedWiringActivatesAnInstalledVersion drives the managed
-// path through startKiroCLI end to end, with a version directory already complete
-// on the volume so no download happens (the manager skips the install when the pin
-// is already activatable, which is also the ordinary restart path in production).
-//
-// Two properties only this test can see. First, bind-first: startKiroCLI RETURNS
-// while the install work is still in flight, so the caller reaches Listen instead
-// of blocking behind a download; the poll below is what proves the work continued
-// in the background. Second, every runtime function is wired to the manager rather
-// than to a boot snapshot: the argv points INTO the activated version directory,
-// and the PATH overlay leads with that same directory.
+// TestStartKiroCLI_managedWiringActivatesAnInstalledVersion drives startKiroCLI
+// with the pinned version already complete on the volume (the ordinary restart
+// path) and pins, through the readiness poll, that the argv and the PATH overlay
+// both point into the activated version directory.
 func TestStartKiroCLI_managedWiringActivatesAnInstalledVersion(t *testing.T) {
 	// The fixture is the namespace suite's plantOwnVersion: one definition of what a
 	// version a previous boot finished looks like (both required dispatchers, the
@@ -452,18 +424,11 @@ func TestStartKiroCLI_managedWiringActivatesAnInstalledVersion(t *testing.T) {
 	}
 }
 
-// TestStartKiroCLI_readinessReasonIsThisAppsWording pins the last unguarded
-// step of the reason contract: the MANAGED runtime renders the library's
-// typed reason through kiroReasonText rather than serving pin's own
-// wording. Replacing the managed closure's kiroReasonText(why) with
-// why.String() changes what /healthz, the 503 body of POST
-// /api/sessions, and the repair hook all serve, with the whole suite
-// green.
-//
-// It reaches a non-ready managed verdict with no download: the pinned
-// version is already complete on the volume, its dispatchers answer
-// --version with the pin (so selection accepts them) and fail every
-// settings call -- the required-assertion state.
+// TestStartKiroCLI_readinessReasonIsThisAppsWording pins that the managed
+// runtime renders the library's typed reason through kiroReasonText, not pin's
+// own wording. It reaches a non-ready verdict with no download: the pinned
+// version is complete, its dispatchers answer --version and fail every settings
+// call.
 func TestStartKiroCLI_readinessReasonIsThisAppsWording(t *testing.T) {
 	// One definition of the complete-version layout and this app's required
 	// set (kirocli_namespace_test.go's plantOwnVersion), then the ONE
@@ -482,26 +447,11 @@ func TestStartKiroCLI_readinessReasonIsThisAppsWording(t *testing.T) {
 		sha256ARM64: strings.Repeat("b", 64),
 		toolsDir:    fixture.tools,
 	})
-	// stop() CANCELS the bind-first install goroutine; it does not JOIN it,
-	// and the tail of an in-flight Ensure -- the state record and the
-	// convenience symlink -- is not context-guarded. A cancel alone
-	// therefore leaves that goroutine still writing into the tools tree
-	// while t.TempDir's RemoveAll walks it, which is what made this test
-	// flaky under load (measured: 4 failures in 240 runs, all four the
-	// cleanup, none the readiness poll below).
-	//
-	// Rescan takes the manager's own operation semaphore, so it cannot
-	// return until the in-flight Ensure has released it, and after a
-	// cancel no further attempt starts. Joining on it orders the cleanup
-	// instead of leaving it to the scheduler; cleanups run LIFO, so this
-	// one runs before the TempDir removal newNSEnv registered.
-	//
-	// The join needs a context of its OWN: t.Context() is cancelled just
-	// before the first cleanup runs, so handing it t.Context() returns
-	// context.Canceled without waiting at all -- a join that no-ops in
-	// precisely the case it exists for. The check below catches that
-	// regression instead of it resurfacing as an unexplained RemoveAll
-	// failure under load.
+	// stop() cancels further install attempts without joining the goroutine, so
+	// an in-flight Ensure's tail could still write into the tools tree while
+	// t.TempDir's RemoveAll walks it. Rescan waits for the manager's operation
+	// slot, which that Ensure holds, for up to 30 s; cleanups run LIFO, so this
+	// runs before the TempDir removal. t.Context() is already cancelled here.
 	t.Cleanup(func() {
 		rt.stop()
 		if rt.rescan == nil {

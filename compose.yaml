@@ -1,15 +1,13 @@
 # Example compose for web-terminal-kiro. See the README for all configuration options and hardening.
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
-    # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
-    init: true
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
-      # GitHub's limit on tool version checks. Every terminal tab can read it.
+      # GitHub's limit on the tools engine's API reads. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
       # Every name or IP you open in a browser, localhost included. The server
@@ -17,8 +15,8 @@ services:
       - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
-      # Anyone who can reach this port gets a root shell, and there is no login.
-      # Put a reverse proxy with a login in front. See README "Security".
+      # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
+      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
       - "9848:9848"
 
     volumes:

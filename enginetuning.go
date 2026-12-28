@@ -108,7 +108,7 @@ func sameFile(a, b os.FileInfo) bool {
 
 // parseHighThroughput reads KIRO_CLI_HIGH_THROUGHPUT; unset or malformed is off.
 func parseHighThroughput() bool {
-	on, _, err := envx.BoolStrict(highThroughputKey)
+	on, _, err := envx.BoolStrict(envx.K(highThroughputKey))
 	if err != nil {
 		slog.Warn("unparseable "+highThroughputKey+"; tabs start kiro-cli's agent engine without the high-throughput flags",
 			"hint", "use true, 1, yes or on to turn it on, or false, 0, no or off, in any letter case")

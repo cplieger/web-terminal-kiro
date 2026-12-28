@@ -17,7 +17,15 @@ kiro-cli can also run the agent's commands in a sandbox that makes the system re
 
 Neither step above stops DNS rebinding. A malicious web page open in your own browser can point its own hostname at `127.0.0.1`, or at your LAN address, and drive even a terminal that listens on loopback only. The request then comes from your own machine, and its `Origin` matches the address it was sent to.
 
-Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except a request the container sends to itself.
+Set [`ALLOWED_HOSTS`](configuration.md#allowed_hosts) to the exact names you open the terminal at. The host list is the check that refuses a rebound request, and the origin check admits a write by its matching `Origin` only on a name the list holds. With the list unset the server refuses every host except over the container's own loopback.
+
+## Folders other accounts can reach
+
+The `/config` folder on the host holds your sign-ins and keys, and the programs this container runs. An account on the host that can read `config/home` can use your sign-ins, and one that can write to `config` can replace kiro-cli or a tool, which then runs as the container's user, root by default. At start, the container closes `config/home` to everybody but its own user, where the disk allows it.
+
+A disk with permissions of its own, such as a network share, may not allow it. The terminal starts all the same, because who may use your disk is your decision. It says so in the log at start: `another account can reach the folder with your sign-ins and keys`, or `another account can write to this directory` for the folder with the programs. While the first holds, `/healthz` carries `"home": "shared"`, as it was at the last start. To end it, give the folder to the user the container runs as and to nobody else, mount an SMB share with `dir_mode=0700,file_mode=0700`, or keep `/config` on a disk of its own. The files need the right to run, because kiro-cli and the tools are started from there.
+
+Closing the folder does not undo what such an account has already put there. If you do not trust it, stop the container and rename `config/tools`. Then create `config/tools` again, copy your old `tools.json` into it after reading it, and read the shell start files in `config/home` too. At the next start the container downloads kiro-cli and the tools of that list again. Programs you had put there yourself, such as with `go install`, are still in the renamed folder.
 
 ## Behind a reverse proxy
 
@@ -31,13 +39,17 @@ webterm.example.com {
 		# Your user name, then the output of: caddy hash-password
 		alice <password hash>
 	}
-	reverse_proxy 192.0.2.5:9848
+	reverse_proxy web-terminal-kiro:9848
 }
 ```
 
-Replace `192.0.2.5` with the address of the Docker host, and put `webterm.example.com` in `ALLOWED_HOSTS`.
+Put `webterm.example.com` in `ALLOWED_HOSTS`. The terminal has no login of its own, so whoever reaches its port gets past the proxy's. Where the proxy runs decides how you close the port:
 
-Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
+- **In a container on the same Docker network:** delete the `ports:` lines. The example above fits this case.
+- **On the Docker host:** publish the port as `127.0.0.1:9848:9848`, and write `reverse_proxy 127.0.0.1:9848`.
+- **On another machine:** let a firewall admit only that machine to the port, and write the Docker host's address. Docker's published ports pass by some host firewalls, such as ufw, so check from a third machine that the port does not answer.
+
+Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
 
 ### The session id in the proxy log
 
@@ -79,12 +91,11 @@ The image runs as root by default, so the files the container writes to `/config
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
-    init: true
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     user: "1000:1000"
 ```
 
-Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. If the folders belonged to an account other than root that you do not trust as the new user, delete `config/tabs.json` before the `chown`. That account could have written the new user's ID into the file, and once the file belongs to the new user the server would resume the conversations it names. The same caution applies to everything else that account left in the folders, such as the shell startup files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID. The server also refuses a folder on the way to `/config/tools` that an account other than root and this user can write, as [`TRUSTED_INSTALL_UIDS`](configuration.md#trusted_install_uids) describes.
+Before the next start, give that user the three host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro/config /opt/appdata/web-terminal-kiro/workspace /opt/appdata/web-terminal-kiro/uploads`. If the folders belonged to an account other than root that you do not trust as the new user, delete `config/tabs.json` before the `chown`. That account could have written the new user's ID into the file, and once the file belongs to the new user the server would resume the conversations it names. The same caution applies to everything else that account left in the folders, such as the shell startup files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID.
 
 Under another user, these things change:
 
@@ -100,8 +111,7 @@ Web Terminal for Kiro runs with `read_only: true` as long as `tools.json` lists 
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
-    init: true
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     read_only: true
     tmpfs:
       - /tmp:exec,mode=1777,size=256m

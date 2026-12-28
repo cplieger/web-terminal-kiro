@@ -4,10 +4,11 @@ import {
   type TerminalHandle,
 } from "@cplieger/web-terminal-ui";
 import { clipboard } from "@cplieger/web-terminal-ui/features/clipboard";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import {
   TOAST_FAILED,
+  TOAST_PASTE_CANCELLED,
   TOAST_TAB_CHANGED,
   TOAST_TOO_LARGE,
   downscaleImage,
@@ -193,7 +194,7 @@ function sentText(send: ReturnType<typeof vi.fn>): string {
 
 describe("imagePaste: the paste event", () => {
   let fake: FakeTerminal;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: Mock<(url: string, init: RequestInit) => Promise<Response>>;
 
   beforeEach(() => {
     fetchMock = vi.fn(() => Promise.resolve(okResponse([PATH])));
@@ -451,7 +452,7 @@ function stubClipboard(clip: Partial<Clipboard> | undefined): void {
 
 describe("imagePaste: Ctrl+Shift+V", () => {
   let fake: FakeTerminal;
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: Mock<(url: string, init: RequestInit) => Promise<Response>>;
 
   beforeEach(() => {
     fetchMock = vi.fn(() => Promise.resolve(okResponse([PATH])));
@@ -496,6 +497,50 @@ describe("imagePaste: Ctrl+Shift+V", () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(fake.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "text",
+      item: () => new ClipboardItem({ "text/plain": new Blob(["secret"], { type: "text/plain" }) }),
+    },
+    { name: "an image", item: () => new ClipboardItem({ "image/png": png(8, 8) }) },
+  ])("drops $name when the tab changed during the permission prompt", async ({ item }) => {
+    stubClipboard({
+      read: () => {
+        fake.session.id = "s2";
+        return Promise.resolve([item()]);
+      },
+    });
+    fake.keydown(ctrlShiftV());
+    await vi.waitFor(() => {
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+        TOAST_PASTE_CANCELLED,
+        undefined,
+        "warning",
+      );
+    });
+    expect(fake.paste).not.toHaveBeenCalled();
+    expect(fake.send).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("drops text read through readText when the tab changed meanwhile", async () => {
+    stubClipboard({
+      readText: () => {
+        fake.session.id = "s2";
+        return Promise.resolve("secret");
+      },
+    });
+    fake.keydown(ctrlShiftV());
+    await vi.waitFor(() => {
+      expect(fake.toast).toHaveBeenCalledExactlyOnceWith(
+        TOAST_PASTE_CANCELLED,
+        undefined,
+        "warning",
+      );
+    });
+    expect(fake.paste).not.toHaveBeenCalled();
   });
 
   it("falls back to readText where read is absent", async () => {

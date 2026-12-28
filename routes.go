@@ -68,7 +68,7 @@ type routeDeps struct {
 	// when false; gates /healthz and session creation.
 	kiroReady func() (bool, string)
 	// restoring is true from boot until the tab restore finished; it holds session
-	// creation and the layout read (restorePendingGate).
+	// creation and the layout read (notReady).
 	restoring func() bool
 	// kiroRescan, when non-nil, re-derives the active kiro-cli version from disk
 	// without downloading anything. Backs kiroRescanPath.
@@ -91,11 +91,15 @@ type routeDeps struct {
 	// because 0 is a legal depth meaning "retain nothing" — an int sentinel would
 	// silently disable scrollback in every hand-built routeDeps.
 	scrollback *int
-	workDir    string
+	// maxSessions is how many tabs can be open at once; 0 is no limit.
+	maxSessions int
+	workDir     string
 	// uploadDir is where pasted images are written; empty leaves uploadsPath unmounted.
 	uploadDir string
 	// sandbox is the startup check's /healthz state; "" omits the field.
 	sandbox string
+	// home is homeState's answer for /healthz; "" omits the field.
+	home string
 	// managerOptions are added to the session manager's, tabStore.managerOptions among them.
 	managerOptions []terminal.ManagerOption
 }
@@ -121,18 +125,23 @@ func buildStaticSurface(staticFS fs.FS) (http.Handler, string, error) {
 	return staticSrv, cspPolicy, nil
 }
 
-// sessionCreateGate throttles session creation in aggregate, because each
-// admitted POST forks a PTY: a burst of six absorbs a user opening several tabs
-// at once, and one token a second bounds sustained churn. Other methods on the
-// sessions path pass through without spending a token.
-func sessionCreateGate() httpserver.Middleware {
-	return httpserver.RateLimiter(6, time.Second,
-		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
-			return r.Method == http.MethodPost && r.URL.Path == terminal.SessionsPath
-		}),
-		httpserver.WithRateLimitError(httpwire.CodeRateLimited, "session creation rate exceeded"),
-		httpserver.WithRateLimitResponder(errorResponder),
-	)
+// notReady says why no tab may start yet, nil when one may. kiro-cli's install comes
+// first, since a tab created during the first-boot download exits 1, then the tools' start
+// pass, since kiro-cli scans PATH for language servers once, at its start, then the restore
+// of the saved tabs. A pending restore also holds the layout read, which a page takes as
+// the sign that the set of tabs is complete.
+func notReady(deps *routeDeps) *terminal.NotReady {
+	pending := deps.restoring()
+	if ready, reason := deps.kiroReady(); !ready {
+		return &terminal.NotReady{Message: reason, Restoring: pending}
+	}
+	if deps.toolsSyncing() {
+		return &terminal.NotReady{Message: "tools installing", Restoring: pending}
+	}
+	if pending {
+		return &terminal.NotReady{Restoring: true}
+	}
+	return nil
 }
 
 // registerRoutes wires the full route table on mux and returns the session manager (for
@@ -144,6 +153,8 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	mgrOpts := []terminal.ManagerOption{
 		terminal.WithManagerLogger(slog.Default()),
 		terminal.WithErrors(terminal.ErrorResponder(errorResponder)),
+		terminal.WithReady(func() *terminal.NotReady { return notReady(deps) }),
+		terminal.WithMaxSessions(deps.maxSessions),
 	}
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))
@@ -154,28 +165,15 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// The engine owns its route topology: MountAPI wires exactly its documented set,
 	// so no engine-internal route can appear on this unauthenticated surface
 	// unannounced.
-	//
-	// The create gate composes four layers, outermost first: kiro-cli install (a
-	// session created during the first-boot download exits 1), the tools boot
-	// convergence (kiro-cli scans PATH for language servers once at session start),
-	// the tab restore (restorePendingGate), then the rate limit.
-	toolsBlocked := func() (bool, string) { return deps.toolsSyncing(), "tools installing" }
-	kiroBlocked := func() (bool, string) {
-		ready, reason := deps.kiroReady()
-		return !ready, reason
-	}
-	createGate := sessionCreateGate()
-	createGate = restorePendingGate(createGate, deps.restoring, kiroBlocked, toolsBlocked)
-	createGate = composeGate(createGate, toolsBlocked)
-	createGate = composeGate(createGate, kiroBlocked)
-	mgr.MountAPI(mux, terminal.WithCreateGate(createGate))
+	mgr.MountAPI(mux)
 
 	// Tools REST surface, loopback-only. The consumer is an agent inside the
 	// container via kiro-cli's `!` shell escape; the gate checks the socket peer and
 	// the Host header, never forwarded headers, so it cannot be spoofed through a
 	// proxy nor reached by a DNS-rebound page.
 	if deps.tools != nil {
-		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder))
+		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder),
+			httpapi.WithOwnOriginCheck()) // LoopbackOnly in front refuses every request a browser sends
 		mountLoopback(mux, toolsPath, toolsAPI)
 		mountLoopback(mux, toolsPath+"/", toolsAPI)
 	}
@@ -189,10 +187,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 		// ServeMux synthesizes 405 only when NO pattern matches, and the "/" static mount
 		// matches every path — so without this mount a GET here gets a bare 404. Less
 		// specific than the POST pattern above, so POST still reaches the handler.
-		mountLoopback(mux, kiroRescanPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "kiro-cli rescan is POST-only")
-		}))
+		mountLoopback(mux, kiroRescanPath, httpserver.MethodNotAllowed(errorResponder, http.MethodPost))
 	}
 
 	// Browser-facing, so it sits behind the same host allowlist and cross-origin check as
@@ -200,19 +195,13 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	if deps.uploadDir != "" {
 		mux.Handle("POST "+uploadsPath, handleUpload(deps.uploadDir, maxUploadSize))
 		// Same two-pattern shape as kiroRescanPath: the "/" mount would otherwise 404 a GET.
-		mux.HandleFunc(uploadsPath, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Allow", http.MethodPost)
-			errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "image upload is POST-only")
-		})
+		mux.Handle(uploadsPath, httpserver.MethodNotAllowed(errorResponder, http.MethodPost))
 	}
 
 	mux.Handle("GET "+healthPath, handleHealth(deps))
 	// Same two-pattern shape as kiroRescanPath: the "/" mount would otherwise serve
 	// every other method.
-	mux.HandleFunc(healthPath, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Allow", "GET, HEAD")
-		errorResponder(w, r, http.StatusMethodNotAllowed, httpwire.CodeMethodNotAllowed, "the health check answers GET and HEAD only")
-	})
+	mux.Handle(healthPath, httpserver.MethodNotAllowed(errorResponder, http.MethodGet, http.MethodHead))
 
 	return mgr
 }
@@ -433,12 +422,13 @@ func healthChecks(deps *routeDeps) []health.Check {
 // healthBody is the /healthz answer: the health library's status and reasons, then
 // the informational keys, which never change the status code. ToolsMissing is a
 // pointer so it is absent while uncounted, because zero means converged.
-type healthBody struct { //nolint:govet // fieldalignment: the field order is the JSON key order
+type healthBody struct {
 	Status       string   `json:"status"`
 	Reasons      []string `json:"reasons,omitempty"`
 	Tools        string   `json:"tools,omitempty"`
 	ToolsMissing *int     `json:"tools_missing,omitempty"`
 	Sandbox      string   `json:"sandbox,omitempty"`
+	Home         string   `json:"home,omitempty"`
 }
 
 // capturedResponse holds one handler's answer so handleHealth can extend it.
@@ -462,13 +452,13 @@ func (c *capturedResponse) Write(p []byte) (int, error) {
 }
 
 // handleHealth answers /healthz with health.CheckHandler's verdict, code and headers,
-// adding the tools, tools_missing and sandbox keys to its body.
+// adding the tools, tools_missing, sandbox and home keys to its body.
 func handleHealth(deps *routeDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		answer := capturedResponse{header: http.Header{}}
 		health.CheckHandler(healthChecks(deps)...).ServeHTTP(&answer, r)
 		maps.Copy(w.Header(), answer.header)
-		body := healthBody{Sandbox: deps.sandbox}
+		body := healthBody{Sandbox: deps.sandbox, Home: deps.home}
 		n, counted := deps.toolsMissing()
 		if counted {
 			body.ToolsMissing = &n
@@ -560,77 +550,6 @@ func buildCSPPolicy(sub fs.FS) (string, error) {
 		)
 	}
 	return fmt.Sprintf(cspTemplate, strings.Join(hashes, " "), styleHashes[0]), nil
-}
-
-// composeGate wraps a session-create gate with one more blocking check: while `blocked`
-// reports true, only SESSION CREATION answers 503, so kiro-cli never spawns before its
-// own install finishes or before the manifest's tools are on PATH. List/close/title
-// requests through the same doubly-mounted handler pass through, and the inner gate
-// applies once this layer clears — which is how the blocking checks and the rate
-// limit stack without knowing about each other.
-func composeGate(inner func(http.Handler) http.Handler, blocked func() (bool, string)) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		gated := inner(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost || r.URL.Path != terminal.SessionsPath {
-				gated.ServeHTTP(w, r)
-				return
-			}
-			if block, reason := blocked(); block {
-				// Retry-After matches the inner rate limit's 429 contract. A fixed short
-				// hint: neither a tools convergence nor a kiro-cli download has a
-				// predictable remaining time, so a cheap re-poll beats a computed date.
-				w.Header().Set("Retry-After", "5")
-				errorResponder(w, r, http.StatusServiceUnavailable, "not_ready", reason)
-				return
-			}
-			gated.ServeHTTP(w, r)
-		})
-	}
-}
-
-// restorePendingGate holds session creation and the layout read with 503 while pending
-// reports true, and passes every other request (the list included) to inner. The layout
-// read is held because a page reads it as the signal that the set is complete; a default
-// layout served mid-restore would be paired with a partial list. A held layout read
-// reports the first blocked outer check, since the page waits on it and never reaches
-// the create those checks gate; otherwise both answer the engine's own restore refusal.
-func restorePendingGate(inner func(http.Handler) http.Handler, pending func() bool,
-	outer ...func() (bool, string),
-) func(http.Handler) http.Handler {
-	layoutPath := terminal.SessionsSubtreePath + "layout"
-	return func(next http.Handler) http.Handler {
-		gated := inner(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			layoutRead := r.Method == http.MethodGet && r.URL.Path == layoutPath
-			held := layoutRead || (r.Method == http.MethodPost && r.URL.Path == terminal.SessionsPath)
-			if !held || !pending() {
-				gated.ServeHTTP(w, r)
-				return
-			}
-			if layoutRead {
-				if reason, block := firstBlocked(outer); block {
-					w.Header().Set("Retry-After", "5") // composeGate's hint for the same wait
-					errorResponder(w, r, http.StatusServiceUnavailable, "not_ready", reason)
-					return
-				}
-			}
-			// One second: the restore itself takes milliseconds once both outer gates
-			// open, and a longer hint would hold pages on the overlay after the tabs exist.
-			w.Header().Set("Retry-After", "1")
-			errorResponder(w, r, http.StatusServiceUnavailable, terminal.ErrorCodeRestoring, terminal.RestoringMessage)
-		})
-	}
-}
-
-// firstBlocked returns the reason of the first check that blocks, in order.
-func firstBlocked(checks []func() (bool, string)) (string, bool) {
-	for _, blocked := range checks {
-		if block, reason := blocked(); block {
-			return reason, true
-		}
-	}
-	return "", false
 }
 
 // loopbackRoutes are the routes httpserver.LoopbackOnly guards, each a path and, with

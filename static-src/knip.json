@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["app.ts"],
   "project": ["**/*.ts", "**/*.mjs", "!**/*.d.ts", "!node_modules/**"],
-  "ignoreDependencies": ["postcss-html", "stylelint-config-standard"],
   "treatConfigHintsAsErrors": true,
   "rules": { "cycles": "error" },
   "includeEntryExports": true,

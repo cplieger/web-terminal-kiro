@@ -18,14 +18,9 @@ new_workdir >/dev/null
 IMAGE_PATH="/config/tools/kiro-cli-bin:/config/tools/bin:/config/tools/go/bin:/config/home/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 # --- the shipped statements, located by ROLE and extracted rather than retyped --
-# Every anchor below is structural: the capture is the first top-level
-# SESSION_PATH= assignment, and the narrowing is the first top-level PATH=
-# assignment at or after it. Anchoring the narrowing on its CONTENT instead (its
-# leading /usr/local/sbin) is a trap this test fell into once: a mutant that
-# rewrote the list to start with /config/tools/bin then matched no anchor, the
-# extraction came back empty, and the assertion that the narrowing excludes
-# /config passed against a narrowing that did not. A structural anchor cannot go
-# blind that way -- if the statement is there, it is found, whatever it says.
+# Anchors are structural (the first top-level SESSION_PATH= assignment, then the
+# first top-level PATH= at or after it), never the content: a content anchor goes
+# blind when a mutant rewrites the list, and the exclusion check then passes.
 capture_line=$(grep -n '^SESSION_PATH=' "$ENTRYPOINT" | head -1 | cut -d: -f1)
 restore_line=$(grep -n '^PATH="\$SESSION_PATH"$' "$ENTRYPOINT" | head -1 | cut -d: -f1)
 narrow_line=$(awk -v start="${capture_line:-0}" 'start > 0 && NR >= start && /^PATH=/ { print NR; exit }' "$ENTRYPOINT")
@@ -62,14 +57,9 @@ if [ ! -s "$PROLOGUE" ] || [ ! -s "$RESTORE" ]; then
 fi
 
 # --- behaviour: what PATH would the server be exec'd with? --------------------
-# These need the prologue to be what it claims: a short, contiguous run of
-# statements. A reordering mutation (the narrowing moved below the containment
-# block) makes the extracted span swallow that entire block, and a stand-in built
-# from it produces garbage -- several failures whose messages name a PATH loss
-# rather than the reordering that caused it. The ordering assertions further down
-# diagnose that case precisely, so when the span is implausible these are SKIPPED
-# instead. lib.sh's skip exists for exactly this: a premise that does not hold, as
-# distinct from an assertion that failed.
+# These need the prologue to be a short contiguous run. When a reordering makes
+# the extracted span implausible they skip (a premise that does not hold), and the
+# ordering assertions below name the cause.
 PROLOGUE_MAX_SPAN=6
 
 check_behaviour() {
@@ -217,7 +207,7 @@ esac
 # through /config/tools/bin. ($containment_line is located once, in the extraction
 # block above, on an anchor that survives both a comment mention and a new flag;
 # do not recompute it here.)
-last_harden_line=$(grep -n '^secure_tools_dir\|^  secure_tools_dir' "$ENTRYPOINT" | tail -1 | cut -d: -f1)
+last_config_line=$(grep -nxF 'sweep_legacy_dispatchers "$HOME/.local/bin"' "$ENTRYPOINT" | cut -d: -f1)
 
 if [ -n "$containment_line" ] && [ "$narrow_line" -lt "$containment_line" ]; then
   ok "PATH is narrowed before the containment block resolves mount/setpriv/awk"
@@ -225,13 +215,12 @@ else
   no "narrow precedes containment" "narrow=$narrow_line containment=$containment_line -- the re-exec's own tools would resolve through /config/tools/bin"
 fi
 
-# The restore must be the LAST thing before the exec, after every hardening call,
-# or the checks that prove /config is private would themselves run with the bind
-# mount back on PATH.
-if [ -n "$last_harden_line" ] && [ "$restore_line" -gt "$last_harden_line" ]; then
-  ok "PATH is restored only after the /config hardening pass has finished"
+# The restore must be the LAST thing before the exec, after the last step on /config,
+# or this script's own commands would run with the bind mount back on PATH.
+if [ -n "$last_config_line" ] && [ "$restore_line" -gt "$last_config_line" ]; then
+  ok "PATH is restored only after the last step on /config"
 else
-  no "restore follows hardening" "restore=$restore_line last secure_tools_dir=$last_harden_line"
+  no "restore comes last" "restore=$restore_line last step on /config=$last_config_line"
 fi
 
 report

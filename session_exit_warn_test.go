@@ -92,16 +92,10 @@ func TestSessionFastDeathWarn(t *testing.T) {
 		}
 	})
 
-	// The kiro-cli half of the hook's guard, which the two rows above cannot
-	// see: both use the permissive no-install policy, so the readiness read
-	// returns true and the conjunct is never exercised. The install manager's
-	// verdict changes while the server runs in both directions (a first-boot
-	// download completing, a rescan, an exhausted retry budget), so a session can
-	// die fast at a moment kiro-cli is NOT usable -- and that state already has
-	// its own 503 and its own log line, so promoting it to a broken-install Warn
-	// is a false alert on exactly the boot where the log is busiest. Deleting the
-	// `&& kiroReady` conjunct from the factory's WithOnProcessExit hook, or
-	// inverting it, leaves every other test in the package green.
+	// The kiro-cli half of the hook's guard (the rows above use the permissive
+	// policy, so readiness is always true). A session that dies fast while
+	// kiro-cli is unready already has its own 503 and log line, so a broken-install
+	// Warn there would be a false alert; this row pins the `&& kiroReady` conjunct.
 	t.Run("fast death while kiro-cli is unready stays quiet", func(t *testing.T) {
 		records := runFastDeathSession(t, true, func() (bool, string) { return false, reasonInstalling }, nil)
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {

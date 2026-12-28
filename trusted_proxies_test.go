@@ -28,47 +28,50 @@ func trustedContains(prefixes []netip.Prefix, ip string) bool {
 	return false
 }
 
-// TestParseTrustedProxies pins the TRUSTED_PROXIES parsing that feeds
-// httpserver.WithClientIP via httpserver.ParseCIDRs. Contracts, from httpserver's
-// "Upgrading to v3.0.0-dev.27": unset/blank yields nil (ClientIP ignores
-// X-Forwarded-For and logs the spoof-proof socket peer), each entry names one
-// address, and an entry naming more than one address is refused by its index. A
-// refused entry fails closed: no proxy is trusted, the warning names the one-based
-// positions and never the text, and startup goes on. The warning cases mutate the
-// process-global default logger, so the subtests run serially (no t.Parallel).
-func TestParseTrustedProxies(t *testing.T) {
-	t.Run("unset/empty yields nil (socket-peer default)", func(t *testing.T) {
-		t.Setenv("TRUSTED_PROXIES", "")
-		if got := parseTrustedProxies(); got != nil {
-			t.Errorf("parseTrustedProxies = %v, want nil when TRUSTED_PROXIES is empty", got)
+// trusting is a fixed trusted-proxy set, for a handler test.
+func trusting(entries ...string) proxies {
+	return func() []netip.Prefix {
+		out := make([]netip.Prefix, len(entries))
+		for i, e := range entries {
+			out[i] = netip.MustParsePrefix(e)
 		}
-	})
+		return out
+	}
+}
 
-	t.Run("whitespace-only yields nil", func(t *testing.T) {
-		t.Setenv("TRUSTED_PROXIES", "  ,  , ")
-		if got := parseTrustedProxies(); got != nil {
-			t.Errorf("parseTrustedProxies = %v, want nil for a blank list", got)
-		}
-	})
+// TestWatchTrustedProxies pins TRUSTED_PROXIES as docs/configuration.md states it:
+// unset trusts nobody, so the socket peer is the client; an entry is an address or
+// a network; a refused entry counts for nothing while the others stay trusted, and
+// the warning names one-based positions, never the text. The warning cases mutate
+// the process-global default logger, so the subtests run serially.
+func TestWatchTrustedProxies(t *testing.T) {
+	for name, value := range map[string]string{"unset": "", "blank": "  ,  , "} {
+		t.Run(name+" trusts nobody", func(t *testing.T) {
+			t.Setenv("TRUSTED_PROXIES", value)
+			if got := watchTrustedProxies(t.Context()); got != nil {
+				t.Errorf("trusted proxies = %v, want none and no watch", got.live())
+			}
+		})
+	}
 
-	t.Run("one-address entries parsed", func(t *testing.T) {
-		t.Setenv("TRUSTED_PROXIES", "192.0.2.10/32, 192.168.1.5 , ::1")
-		nets := parseTrustedProxies()
-		if len(nets) != 3 {
-			t.Fatalf("parseTrustedProxies len = %d, want 3 (%v)", len(nets), nets)
-		}
+	t.Run("addresses and networks are trusted", func(t *testing.T) {
+		t.Setenv("TRUSTED_PROXIES", "192.0.2.10/32, 192.168.1.5 , ::1, 198.51.100.0/24")
+		live := watchTrustedProxies(t.Context()).live()
 		for _, c := range []struct {
 			ip   string
 			want bool
 		}{
-			{"192.0.2.10", true},   // the /32 entry
-			{"192.0.2.11", false},  // a /32 trusts its one address only
-			{"192.168.1.5", true},  // the bare host itself
-			{"192.168.1.6", false}, // a neighbor of the bare host is NOT trusted
-			{"::1", true},          // the bare IPv6 host itself
+			{"192.0.2.10", true},
+			{"192.0.2.11", false}, // a /32 trusts its one address only
+			{"192.168.1.5", true},
+			{"192.168.1.6", false}, // nor its neighbor
+			{"::1", true},
+			{"198.51.100.1", true},
+			{"198.51.100.254", true},
+			{"198.51.101.1", false}, // outside the network
 		} {
-			if got := trustedContains(nets, c.ip); got != c.want {
-				t.Errorf("trusted contains %s = %v, want %v", c.ip, got, c.want)
+			if got := trustedContains(live, c.ip); got != c.want {
+				t.Errorf("trusted proxies contain %s = %v, want %v", c.ip, got, c.want)
 			}
 		}
 	})
@@ -82,21 +85,18 @@ func TestParseTrustedProxies(t *testing.T) {
 		positions []int
 		hidden    []string
 	}{
-		"a range is refused by its position and no proxy is trusted": {
-			value: "192.0.2.10, 198.51.100.0/24", positions: []int{2}, hidden: []string{"198.51.100.0/24"},
-		},
-		"a default route is refused by its position and no proxy is trusted": {
+		"a network that names everybody": {
 			value: "::/0, 192.0.2.10", positions: []int{1}, hidden: []string{"::/0"},
 		},
-		"malformed entries are refused by position and no proxy is trusted": {
+		"malformed entries": {
 			value: "192.0.2.10, not-an-ip, " + secretEntry, positions: []int{2, 3}, hidden: []string{"not-an-ip", secretEntry},
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(name+" is refused by position and the others stay trusted", func(t *testing.T) {
 			records := capture.Default(t)
 			t.Setenv("TRUSTED_PROXIES", tc.value)
-			if nets := parseTrustedProxies(); nets != nil {
-				t.Errorf("parseTrustedProxies = %v, want nil: while an entry is refused no proxy is trusted", nets)
+			if live := watchTrustedProxies(t.Context()).live(); len(live) != 1 || !trustedContains(live, "192.0.2.10") {
+				t.Errorf("trusted proxies = %v, want 192.0.2.10 alone", live)
 			}
 			for _, raw := range tc.hidden {
 				if logContains(records, raw) {
@@ -151,11 +151,11 @@ func logContains(records *capture.Recorder, s string) bool {
 }
 
 // refusedProxyHint is the TRUSTED_PROXIES warning hint, duplicated verbatim from
-// parseTrustedProxies (main.go). Duplicating the prose is the point: the entries
+// watchTrustedProxies (main.go). Duplicating the prose is the point: the entries
 // can be compose-interpolated credentials (CWE-532), so the hint must stay a FIXED
 // string that cannot grow an input-derived tail. A deliberate rewording updates
 // both sides.
-const refusedProxyHint = "give each proxy as one address, a bare IP such as 192.0.2.10 or a /32 or /128 CIDR; a range such as 10.0.0.0/8 is refused"
+const refusedProxyHint = "write a proxy as its address, such as 192.0.2.10, or as its network, such as 172.18.0.0/16; a network that names everybody, such as 0.0.0.0/0, is refused"
 
 // attrCheck validates one attribute's value. A schema pairs every attr key that
 // may describe a record with the check its value must pass, so the assertion
@@ -169,13 +169,6 @@ func wantString(want string) attrCheck {
 	return func(v slog.Value) bool { return v.String() == want }
 }
 
-// wantInt requires an attr to be an integer equal to want. Kind is checked
-// too: a count replaced by a STRING of the same digits is a different
-// attribute -- the shape a "log a sample of what we rejected" edit produces.
-func wantInt(want int) attrCheck {
-	return func(v slog.Value) bool { return v.Kind() == slog.KindInt64 && v.Int64() == int64(want) }
-}
-
 // wantInts requires an attr to hold exactly the int slice want, in order.
 func wantInts(want []int) attrCheck {
 	return func(v slog.Value) bool {
@@ -184,16 +177,10 @@ func wantInts(want []int) attrCheck {
 	}
 }
 
-// assertAttrSchema pins the EXACT attribute set of the records at level
-// whose message contains msgSub: every attr must be in the schema (an
-// unexpected key fails), every attr's value must pass its check (a
-// truncated or transformed value under an ALLOWED key fails), and every
-// schema key must actually appear in EACH matching record (accounting is
-// per record, so two matching records cannot split the schema between
-// them and pass on their union). A needle sweep only catches content the
-// test already knows; this catches content under any name, of any length,
-// in any shape. Shared by the package's two credential boundaries (a
-// rejected TRUSTED_PROXIES entry and a rejected TRUSTED_INSTALL_UIDS entry).
+// assertAttrSchema pins the exact attribute set of each record at level whose
+// message contains msgSub: no key outside the schema, every value passing its
+// check, and every schema key present in each record (not across their union).
+// Unlike a needle sweep, it catches leaked content under any name or shape.
 func assertAttrSchema(t *testing.T, records *capture.Recorder, level slog.Level, msgSub string, schema map[string]attrCheck) {
 	t.Helper()
 	expected := slices.Sorted(maps.Keys(schema))
@@ -274,15 +261,32 @@ func captureTextLogAt(t *testing.T, level slog.Level) *bytes.Buffer {
 	return &buf
 }
 
-// TestBuildHandlerClientIPThreading proves the trusted-proxy set is
-// threaded into httpserver.WithClientIP and drives the access log's
-// client_ip field through the production middleware chain (buildHandler).
-// Two contracts: with NO trusted proxies the logged client_ip is the
-// unspoofable socket peer and a client-supplied X-Forwarded-For is ignored
-// (spoof-safe); with the socket peer inside the trusted set, client_ip
-// resolves to the real client from the trusted XFF. httptest.NewRequest
-// gives a fixed RemoteAddr of 192.0.2.1:1234. Mutates the process-global
-// default logger, so it runs serially (no t.Parallel).
+// TestBuildHandler_readsTheTrustedProxiesAnew pins that a proxy no longer trusted
+// speaks for nobody from the next request on. Serial: swaps the default logger.
+func TestBuildHandler_readsTheTrustedProxiesAnew(t *testing.T) {
+	trusted := trusting("192.0.2.1/32") // httptest.NewRequest's RemoteAddr
+	log := captureTextLog(t)
+	h := buildHandler(http.NewServeMux(), func() []netip.Prefix { return trusted.live() }, "default-src 'self'", nil)
+	get := func() string {
+		log.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		return log.String()
+	}
+	if got := get(); !strings.Contains(got, "client_ip=203.0.113.7") {
+		t.Errorf("while trusted the access log = %q, want the forwarded client", got)
+	}
+	trusted = nil
+	if got := get(); !strings.Contains(got, "client_ip=192.0.2.1") {
+		t.Errorf("no longer trusted the access log = %q, want the socket peer", got)
+	}
+}
+
+// TestBuildHandlerClientIPThreading pins the trusted-proxy set's threading into
+// the access log through buildHandler: with no trusted proxies the
+// logged client_ip is the socket peer and X-Forwarded-For is ignored; with the
+// peer trusted, it is the client from XFF. Serial: swaps the default logger.
 func TestBuildHandlerClientIPThreading(t *testing.T) {
 	const (
 		peerIP = "192.0.2.1"   // httptest.NewRequest default RemoteAddr host
@@ -290,7 +294,7 @@ func TestBuildHandlerClientIPThreading(t *testing.T) {
 	)
 	cases := []struct {
 		name       string
-		trusted    []netip.Prefix
+		trusted    proxies
 		wantIP     string
 		mustNotLog string // a value no record may carry, in any attr
 	}{
@@ -302,7 +306,7 @@ func TestBuildHandlerClientIPThreading(t *testing.T) {
 		},
 		{
 			name:    "trusted peer resolves the real client from X-Forwarded-For",
-			trusted: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
+			trusted: trusting("192.0.2.0/24"),
 			wantIP:  xffIP,
 		},
 	}
@@ -343,27 +347,13 @@ func TestBuildHandlerClientIPThreading(t *testing.T) {
 	}
 }
 
-// TestBuildHandlerSkipsAccessLogForStreams pins the access-log wiring in
-// buildHandler: /api/sessions/events SSE must emit NO access-log line (it
-// never switches protocols, so the response-based WithSkipUpgrades can't
-// cover it), while a request to /ws that never becomes a stream -- no
-// upgrade headers, or a non-GET carrying them -- MUST be logged; a healthy
-// /healthz probe is suppressed at the default Info level while a
-// failing probe still emits at Warn/Error (that admitted-upgrade half lives
-// in TestAccessLogSkipsOnlyCompletedUpgrades).
-//
-// The token-bearing /api/sessions/ subtree must emit lines whose recorded
-// path is the token-free route template (a raw session id must never
-// appear) for the route shapes the server actually serves, and the
-// "(unmatched)" marker for a path that routes nowhere, while normal
-// requests still log their real path. Serial: swaps the process-global
-// default logger.
-//
-// It mounts the ENGINE's real session routes rather than hand-written
-// stand-ins, so this asserts the app agrees with the ENGINE's route table
-// instead of its own copy of it -- a version bump adding or renaming a
-// route now shows up here instead of silently logging the fail-closed
-// placeholder.
+// TestBuildHandlerSkipsAccessLogForStreams pins buildHandler's access-log
+// wiring: the SSE stream logs no line, a /ws request that never becomes a
+// stream is logged, a healthy /healthz probe is quiet at Info, and the
+// /api/sessions/ subtree logs the route template, never a session id
+// ("(unmatched)" for a path that routes nowhere). It mounts the engine's real
+// session routes, so a listed route that an engine bump renames shows here.
+// Serial: swaps the process-global default logger.
 func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 	buf := captureTextLog(t)
 
@@ -382,15 +372,10 @@ func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 	mux.HandleFunc("/probe", ok)
 
 	h := buildHandler(mux, nil, "default-src 'self'", nil)
-	// Every session route the engine actually serves, with the METHOD each
-	// is registered under (the templates are method-scoped, so a GET at a
-	// PUT-only route would route nowhere and prove nothing). pinned-title
-	// carries both of its verbs. The last entry is a subtree path matching
-	// NO engine route: it must not be reported as the legitimate
-	// {id}/title route, and its token must not leak. stream marks a route
-	// that only returns when the CLIENT disconnects -- driven with an
-	// already-cancelled context, so the handler unwinds immediately while
-	// still exercising the real SSE route.
+	// Every session route the engine serves, with the method it is registered
+	// under (a GET at a PUT-only route proves nothing). The last entry matches no
+	// engine route and must log neither the {id}/title template nor its token.
+	// stream routes run with an already-cancelled context so the handler unwinds.
 	for _, req := range []struct {
 		method, path string
 		stream       bool
@@ -416,20 +401,12 @@ func TestBuildHandlerSkipsAccessLogForStreams(t *testing.T) {
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
-	// A COMPLETE upgrade attempt cannot be exercised here: the skip is
-	// httpserver.WithSkipUpgrades, decided from the RESPONSE, and this mux has
-	// no /ws route to upgrade with -- a 404 is not a stream, so it is
-	// correctly logged. The admitted-upgrade case is
-	// TestAccessLogSkipsOnlyCompletedUpgrades, which drives a real
-	// handshake against the engine; what stays here is the REFUSAL half.
-	//
-	// 16 zero bytes, base64: a structurally valid Sec-WebSocket-Key, so the
-	// refused request below is refused for its METHOD and nothing else.
+	// Only the refusal half: a completed upgrade is decided from the response, and
+	// TestAccessLogSkipsOnlyCompletedUpgrades drives a real handshake. Here a POST
+	// carrying valid upgrade headers (the key is 16 zero bytes, base64) reaches a
+	// mux with no /ws route, never becomes a stream, and must keep its access line.
 	const wsKey = "AAAAAAAAAAAAAAAAAAAAAA=="
 
-	// A request carrying the upgrade HEADERS that never becomes a stream
-	// keeps its access line. Here it is refused for its method; over a
-	// real engine it answers 405 either way -- same silence removed.
 	badUpgrade := httptest.NewRequest(http.MethodPost, "/ws", http.NoBody)
 	badUpgrade.Header.Set("Upgrade", "websocket")
 	badUpgrade.Header.Set("Connection", "Upgrade")

@@ -2,6 +2,8 @@
 
 [![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/size.json)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/cplieger/web-terminal-kiro/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/mutation.json)](https://github.com/cplieger/web-terminal-kiro/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/web-terminal-kiro/releases)
 
+> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/web-terminal-kiro/blob/main/README.md).
+
 <!-- hub-overview BEGIN -->
 Web Terminal for Kiro runs the Kiro CLI (`kiro-cli`) in your browser, from any laptop, tablet or phone, on a server you host. It shows kiro-cli's own terminal screen, with no chat layer on top.
 
@@ -35,15 +37,13 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/web-ter
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
-    # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
-    init: true
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
-      # GitHub's limit on tool version checks. Every terminal tab can read it.
+      # GitHub's limit on the tools engine's API reads. Every terminal tab can read it.
       - GH_TOKEN
       - GITHUB_TOKEN
       # Every name or IP you open in a browser, localhost included. The server
@@ -51,8 +51,8 @@ services:
       - ALLOWED_HOSTS=localhost,192.0.2.5
 
     ports:
-      # Anyone who can reach this port gets a root shell, and there is no login.
-      # Put a reverse proxy with a login in front. See README "Security".
+      # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
+      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
       - "9848:9848"
 
     volumes:
@@ -114,18 +114,19 @@ Settings are environment variables, read once at start, so recreate the containe
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests the container sends to itself, such as its healthcheck, and logs a warning. | _(unset)_ |
-| `TRUSTED_PROXIES` | Your reverse proxy's addresses, one IP each. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. A range such as `10.0.0.0/8` is refused, and while any entry is refused no proxy is trusted. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
+| `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
+| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. If you name one address here, such as `192.0.2.5:9848`, put it into `ALLOWED_HOSTS` too. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
 | `WORK_DIR` | The folder each new tab starts in. It must exist. | `/workspace` |
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
+| `MAX_SESSIONS` | How many tabs can be open at once, so that a script gone wrong does not use up the host's memory. `0` means no limit. | `50` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
-| `GH_TOKEN` | A GitHub token for tool version checks, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
-| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
-| `TRUSTED_INSTALL_UIDS` | Numeric user IDs trusted to write the folder holding kiro-cli and your tools. Leave it unset unless the startup check refuses a folder you trust. | _(unset)_ |
+| `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
+| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset. | _(unset)_ |
+| `GH_TOKEN_FILE`, `GITHUB_TOKEN_FILE` | The path of a file in the container that holds the token, in place of the variable without `_FILE`. The token stays out of every tab's environment when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set. | _(unset)_ |
 
 [Configuration](docs/configuration.md) lists four more settings and explains each.
 
@@ -141,25 +142,22 @@ Settings are environment variables, read once at start, so recreate the containe
 
 ## Security
 
-Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys. Everyone who opens it shares that one sign-in.
+Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys.
 
-- Put it behind a [reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) that asks for a login, at least HTTP Basic auth, and passes WebSockets through. Keep the port on loopback or a private network.
-- Set `ALLOWED_HOSTS` to the exact names you open it at. The server refuses every other name, which stops a malicious web page from using your browser to reach even a loopback-only terminal, a trick called DNS rebinding.
+- Put it behind a [reverse proxy with a login](https://github.com/cplieger/docs/blob/main/docs/proxy-login.md) that passes WebSockets through. That guide has ready files. Behind its password, the terminal does not connect in Safari and most iPhone and iPad browsers, which need [single sign-on](docs/hardening.md#behind-a-reverse-proxy). Keep the port on loopback or a private network.
+- Set `ALLOWED_HOSTS` to the exact names you open it at. The server refuses every other name, which stops a malicious web page from using your browser to reach even a loopback-only terminal.
 - A terminal connects at `/ws?session=<id>`, and anyone with that id can join the session. Keep the query string out of your proxy's access log.
 - Each tab's newest 200 lines stay in your browser's storage for up to seven days. Use a private window on a shared device.
-
-[Security](docs/hardening.md) has a reverse proxy example and lists what the image contains.
 
 ## Troubleshooting
 
 The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `unhealthy` while kiro-cli is still installing, or after its install or setup failed. Docker does not restart it, so you can repair it.
 
 - A new tab keeps saying `kiro-cli installing`, `kiro-cli install retrying` or `kiro-cli unavailable`. The first download needs internet access, so fix the network and restart the container.
-- The log warns `running as PID 1 with no init`. Add `init: true` to the service.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
 - A page answers `host not allowed`. Add that host name to `ALLOWED_HOSTS`.
 - The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Open the page at a name or address `ALLOWED_HOSTS` lists, `localhost` included. A script sends `Sec-Fetch-Site: same-origin`.
-- The log warns that GitHub's rate limit for requests without a token was reached. Set `GH_TOKEN` and recreate the container.
+- The log warns that a job failed because a GitHub read without a token was refused or held back by rate limiting. If the tool list reaches GitHub's 60 requests an hour, set `GH_TOKEN` and recreate the container.
 - The log warns `kiro-cli sandbox unavailable`. Apply both profiles from [Turning on the command sandbox](#turning-on-the-command-sandbox).
 
 [How it works](docs/how-it-works.md#startup-failures) explains startup failures.
@@ -197,3 +195,5 @@ This project was built with AI assistance. The human maintainer defines architec
 MPL-2.0. See [LICENSE](LICENSE). The image carries its own license text and that of every Go module built into it under `/usr/share/licenses/`. @cplieger/web-terminal-engine, @cplieger/web-terminal-ui and @cplieger/ui serve their LICENSE and NOTICE beside their code at `/vendor/cplieger-<package>/`.
 
 The image redistributes web fonts and icons under their own licences, each served beside the files it covers. Monaspace Neon NF is under the SIL Open Font License 1.1 (`/vendor/fonts/MonaspaceNeonNF-LICENSE`). Web Terminal Glyphs, the tiling overlay listed ahead of it, is under Apache-2.0 (`/vendor/fonts/WebTerminalGlyphs-LICENSE`, with its `/vendor/fonts/WebTerminalGlyphs-NOTICE`). The toast stylesheet from @cplieger/ui brings the Atkinson Hyperlegible fonts, under the SIL Open Font License 1.1 (`/vendor/cplieger-ui/fonts/`), and icons drawn from Lucide and Feather, under ISC and MIT (`/vendor/cplieger-ui/icons/LICENSE-lucide`).
+
+The two profiles in `sandbox/` are modified copies of Docker's default profiles, under Apache-2.0. Third-party attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

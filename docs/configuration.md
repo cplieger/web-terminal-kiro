@@ -6,9 +6,11 @@ This page lists every setting of Web Terminal for Kiro and what each one changes
 
 Settings are environment variables on the container, under `environment:` in `compose.yaml`. The server reads them once at start, so recreate the container after a change. The image ships working defaults, and every setting except `ALLOWED_HOSTS` is optional: without it the server refuses every browser. A malformed value logs a warning that names the variable, never the value, and the server falls back to the default. `ALLOWED_HOSTS` is the exception, described below.
 
-The image also ships one kiro-cli default in `/etc/kiro-cli/default-settings.json`, which turns off telemetry. When the container runs as root, kiro-cli warns in each tab that it runs as root. Run `kiro-cli settings app.warnOnElevatedPrivileges false` in a tab to turn the warning off, or run the container as another user, as [Running without root](hardening.md#running-without-root) describes. When kiro-cli copies text, it runs the image's `xclip`, which sends the text to the terminal as `OSC 52`. The browser tab then puts it on your clipboard, as far as your browser's clipboard permissions allow.
+Telemetry is kiro-cli's own setting, and kiro-cli has it on: it sends usage data to its makers. To turn it off, type `!kiro-cli settings telemetry.enabled false` in a tab. The `!` makes kiro-cli run the line as a command. Kiro's page on [data protection](https://kiro.dev/docs/privacy-and-security/data-protection/) says what is collected, and what differs for a company account.
 
-Run `kiro-cli settings <key> <value>` in a tab to change one of these defaults, and your value stays after a restart. Four other kiro-cli settings are reset at every start, because the app relies on them: `app.disableAutoupdates`, `chat.enableNotifications`, `chat.notificationMethod` and `chat.terminalTitle`.
+When the container runs as root, kiro-cli warns in each tab that it runs as root. Type `!kiro-cli settings app.warnOnElevatedPrivileges false` in a tab to turn the warning off, or run the container as another user, as [Running without root](hardening.md#running-without-root) describes. When kiro-cli copies text, it runs the image's `xclip`, which sends the text to the terminal as `OSC 52`. The browser tab then puts it on your clipboard, as far as your browser's clipboard permissions allow.
+
+A value you set with `!kiro-cli settings <key> <value>` in a tab stays after a restart. Four kiro-cli settings are reset at every start, because the app relies on them: `app.disableAutoupdates`, `chat.enableNotifications`, `chat.notificationMethod` and `chat.terminalTitle`.
 
 The image also sets `KIRO_NO_AUTO_UPDATE=1`, so kiro-cli never updates itself, whichever `HOME` it runs under. A kiro-cli started from a tab or a `docker exec` shell cannot replace the installed version with a newer release. Image updates move kiro-cli to a new version.
 
@@ -20,42 +22,47 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests the container sends to itself, such as its healthcheck, and logs a warning. | _(unset)_ |
-| `TRUSTED_PROXIES` | Your reverse proxy's addresses, one IP each. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. A range such as `10.0.0.0/8` is refused, and while any entry is refused no proxy is trusted. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
+| `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
+| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. If you name one address here, such as `192.0.2.5:9848`, put it into `ALLOWED_HOSTS` too. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
 | `WORK_DIR` | The folder each new tab starts in. It must exist. | `/workspace` |
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
+| `MAX_SESSIONS` | How many tabs can be open at once, so that a script gone wrong does not use up the host's memory. `0` means no limit. | `50` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
-| `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
-| `TOOL_CATALOG_PATH` | The catalog built into the image, used at first start and offline until a fetched catalog replaces it. | `/app/tool-catalog.json` |
+| `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. The download carries no GitHub token, so the address must be readable without one. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
+| `TOOL_CATALOG_PATH` | The catalog built into the image. [Tools](tools.md#the-catalog) says when it is used. | `/app/tool-catalog.json` |
 | `BUNDLED_TOOLS_PATH` | The file in the image naming the four language servers no registry carries, merged over every loaded catalog. | `/app/bundled-tools.json` |
-| `GH_TOKEN` | A GitHub token for tool version checks, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
-| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
-| `TRUSTED_INSTALL_UIDS` | Numeric user IDs trusted to write the folder holding kiro-cli and your tools. Leave it unset unless the startup check refuses a folder you trust. | _(unset)_ |
+| `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
+| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset. | _(unset)_ |
+| `GH_TOKEN_FILE`, `GITHUB_TOKEN_FILE` | The path of a file in the container that holds the token, in place of the variable without `_FILE`. The token stays out of every tab's environment when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set. | _(unset)_ |
 | `KIRO_CLI_SANDBOX` | Check at start that kiro-cli's command sandbox can run, and give it bubblewrap when it can. Needs the profiles in [Command sandbox](sandbox.md). | `false` |
 
 ## ALLOWED_HOSTS
 
 List the exact names and addresses you type in the browser, for example `localhost,192.0.2.5,webterm.example.com`. Use bare names and addresses only, with no scheme, path or CIDR range such as `192.0.2.0/24`. This list is the check that stops DNS rebinding, described in [Security](hardening.md).
 
-A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. When `LISTEN_ADDR` names one IP address, a request from that address to that address is admitted too, which is how the healthcheck reaches it. Any other name still needs to be in the list. An uptime prober from outside must use a name in the list.
+A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. Any other name or address needs to be in the list, also the one `LISTEN_ADDR` names, because the healthcheck asks that address. An uptime prober from outside must use a name in the list.
 
 A request to a host the list does not name is refused with `403` and the code `host_not_allowed`, reads and writes alike, over HTTPS too, except the loopback requests described above. A write to a listed host, such as opening, renaming or closing a tab or pasting an image, must also show it comes from the page itself, or it is refused with `403` and the code `cross_origin_refused`. A browser marks a write to an `https` or `localhost` address with `Sec-Fetch-Site: same-origin`, which passes. It sends no such header to a plain-HTTP LAN address such as `http://192.0.2.5:9848`, so there the write passes only when its `Origin` is the address it was sent to and that name or IP is in the list. A script that writes to the page's routes sends `Sec-Fetch-Site: same-origin`. The tools commands and the kiro-cli rescan inside the container need no header.
 
-A malformed entry, such as one with a scheme, a path, a CIDR range or a lone port such as `:9848`, is dropped, and startup goes on. One warning names each dropped entry's position in the list, counted from 1 with empty entries counted, never its text, and says how many distinct hosts were kept. When every entry is malformed, the server refuses every request this machine does not send to itself.
+A malformed entry, such as one with a scheme, a path, a CIDR range or a lone port such as `:9848`, is dropped, and startup goes on. One warning names each dropped entry's position in the list, counted from 1 with empty entries counted, never its text, and says how many distinct hosts were kept. When every entry is malformed, the server answers only requests over loopback.
 
-Unset or blank, the server refuses every host, reads included, except the loopback requests described above, such as the healthcheck. A browser on the Docker host reaches the container through a published port, not over its loopback, so list `localhost` too. The server warns at start that every host is refused, except a request this machine sends to itself, until it is listed.
+Unset or blank, the server refuses every host, reads included, except the loopback requests described above, such as the healthcheck. A browser on the Docker host reaches the container through a published port, not over its loopback, so list `localhost` too. The server warns at start that every host is refused until it is listed, except over loopback.
 
 ## TRUSTED_PROXIES
 
-With this unset, the access log records the address that opened the connection and ignores `X-Forwarded-For`, so nobody can fake the logged address. That is the right choice when the terminal is reached directly. Behind a proxy, set it to the proxy's addresses, each one IP or a `/32` or `/128` CIDR, for example `192.0.2.10,192.0.2.100`. An entry naming more than one address, such as `10.0.0.0/8` or the default route `0.0.0.0/0`, is refused, as is a malformed one. While any entry is refused the server trusts no proxy and warns with the entry's position, counted from 1, never its text, and startup continues.
+With this unset, the access log records the address that opened the connection and ignores `X-Forwarded-For`, so nobody can fake the logged address. That is the right choice when the terminal is reached directly. Behind a proxy, set it to the proxy's address or its network, for example `192.0.2.10` or `172.18.0.0/16`, with a comma between two entries. A proxy in a container has no fixed address, so give the Docker network it shares with the terminal. Every machine in that network can then claim to be any visitor.
+
+A network leaves out the default gateway and the container's own addresses, because Docker and Podman can hand on strangers under them. While the server cannot read those addresses, no network counts, and it warns. A proxy on the Docker host itself reaches the terminal under the gateway's address, so give that address as an entry of its own. The server warns about such an entry at start.
+
+A malformed entry is refused, and so is a network that names everybody, such as `0.0.0.0/0`. A refused entry counts for nothing and does not affect the others. The server warns with its position, counted from 1, never its text, and startup continues.
 
 ## LISTEN_ADDR
 
-The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. A host given as a name other than `localhost` must also be in `ALLOWED_HOSTS`, or the healthcheck is refused and reports the container `unhealthy`. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
+The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. If you name one address or host name that is not loopback, such as `192.0.2.5:9848`, add it to `ALLOWED_HOSTS` too, or the healthcheck is refused and reports the container `unhealthy`. The [tools commands](tools.md#from-inside-a-session) do not work then, because they need the server on loopback. Leave the host part empty to keep both. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
 
 ## KIRO_CLI_CHAT_ARGS
 
@@ -79,7 +86,11 @@ The value is read in any case, so `DEBUG` works too. `debug` adds the diagnostic
 
 ## SCROLLBACK
 
-History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. A value above one million is lowered to one million, with a warning too. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+
+## MAX_SESSIONS
+
+While that many tabs are open, a new one is refused, and nothing starts. A tab whose kiro-cli has ended counts until you close it. The limit holds back no tab that a restart of the container [brings back](how-it-works.md#tabs-after-a-restart). A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
 
 ## TOOL_CATALOG_REFRESH
 
@@ -87,17 +98,11 @@ With the schedule off, a refresh still runs when a command inside the container 
 
 ## GH_TOKEN
 
-The tools engine asks GitHub's API for the latest version of each tool and for the files of a GitHub release. Without a token, GitHub allows 60 of those requests an hour for each IP address, shared with everything else behind that address. A token raises the limit to the token's own quota, 5,000 an hour for a personal access token. A fine-grained token with read-only access to public repositories is enough.
+The tools engine asks GitHub's API for the latest release or the tags of each tool hosted on GitHub, and for the list of a release's files. Without a token, GitHub allows 60 of those requests an hour for each IP address, shared with everything else behind that address. A token raises the limit to the token's own quota, 5,000 an hour for a personal access token. A fine-grained token with read-only access to public repositories is enough.
 
-The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes every GitHub request fail. The startup log names the variable it used, never the value. The token is sent only to `api.github.com`. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
+The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset. Each can come from a file: set `GH_TOKEN_FILE` to its path in the container, for example a Docker secret under `/run/secrets`. `GH_TOKEN_FILE` wins over `GH_TOKEN`, and both go before the `GITHUB_TOKEN` pair. One line break at the end of a file is not part of the token. The server sends the value of a variable exactly as set, so a stray line break there makes each of those requests fail. The first of the four that is set decides. When it is empty, or its file is missing, empty or a symbolic link, the start stops with an error that names the variable. A file that everybody can read gives a warning. The startup log names the variable it used, never the value. The token goes to `api.github.com` with those requests and with the check of GitHub's API version that comes before them. A file download carries none, and neither does a catalog refresh, even from a `TOOL_CATALOG_URL` on that host. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
 
-Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-request-limit) describes what happens when the limit is reached.
-
-## TRUSTED_INSTALL_UIDS
-
-Before installing kiro-cli, and before the tools engine starts, the server checks who can write each folder on the way to `/config/tools`. It refuses when an account other than root and the container's own user can, because what lands there later runs as the container's user, root by default. The same list applies to both checks. Leave this unset, which makes no exception, for almost every setup. Set it only when the check refuses a volume you know is safe.
-
-Each user ID you list states that the account is already as privileged as this server. Listing an account that is not hands it a way to run code as the container's user. An entry that is not a whole number above `0` is skipped with a warning that names the variable and how many entries were dropped.
+Every tab inherits the server's environment, so `gh` and other programs in a terminal can read a token set as `GH_TOKEN` or `GITHUB_TOKEN` too. Choose its access with that in mind. To keep the token out of it, use the file and set neither of the two. `gh` in a tab then does not find a token. A program in a tab can still read the file when its user may. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
 
 ## KIRO_CLI_SANDBOX
 

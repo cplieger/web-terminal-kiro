@@ -33,6 +33,7 @@ export const TOAST_TAB_CHANGED = "Image uploaded but not inserted: the tab chang
 // The UI clipboard feature's own wording and warning severity, so Ctrl+Shift+V fails as its paste does.
 const TOAST_CLIPBOARD_UNAVAILABLE = "Clipboard unavailable";
 const TOAST_PASTE_BLOCKED = "Paste blocked";
+export const TOAST_PASTE_CANCELLED = "Paste cancelled";
 
 function extFor(mime: string): string {
   switch (mime) {
@@ -251,11 +252,25 @@ export function imagePaste(): TerminalFeature {
         { capture: true, signal: life.signal },
       );
 
-      async function pasteText(clip: Clipboard): Promise<void> {
+      /** Whether another tab is shown than when the paste began; if so, says it was dropped. */
+      function tabChanged(session: string | null): boolean {
+        if (session === null || ctx.session.id === session) {
+          return false;
+        }
+        ctx.toast(TOAST_PASTE_CANCELLED, undefined, "warning");
+        return true;
+      }
+
+      async function pasteText(clip: Clipboard, session: string | null): Promise<void> {
+        let text: string;
         try {
-          ctx.paste(await clip.readText());
+          text = await clip.readText();
         } catch {
           ctx.toast(TOAST_PASTE_BLOCKED, undefined, "warning");
+          return;
+        }
+        if (!tabChanged(session)) {
+          ctx.paste(text);
         }
       }
 
@@ -267,8 +282,11 @@ export function imagePaste(): TerminalFeature {
           ctx.toast(TOAST_CLIPBOARD_UNAVAILABLE, undefined, "warning");
           return;
         }
+        // A clipboard read can wait on the browser's permission prompt; what it returns
+        // belongs to the tab the user asked in.
+        const session = ctx.session.id;
         if (typeof clip.read !== "function") {
-          await pasteText(clip);
+          await pasteText(clip, session);
           return;
         }
         let text: string;
@@ -282,7 +300,9 @@ export function imagePaste(): TerminalFeature {
             }
           }
           if (images.length > 0) {
-            await insertImages(images);
+            if (!tabChanged(session)) {
+              await insertImages(images);
+            }
             return;
           }
           const textItem = items.find((item) => item.types.includes("text/plain"));
@@ -290,10 +310,12 @@ export function imagePaste(): TerminalFeature {
         } catch {
           // Every failure, a refused read() permission included, falls back to the UI's own
           // text-only read, so Ctrl+Shift+V without an image fails exactly as it always has.
-          await pasteText(clip);
+          await pasteText(clip, session);
           return;
         }
-        ctx.paste(text);
+        if (!tabChanged(session)) {
+          ctx.paste(text);
+        }
       }
 
       ctx.registerKeydown((ev) => {
