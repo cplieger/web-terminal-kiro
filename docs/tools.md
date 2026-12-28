@@ -152,7 +152,7 @@ That gives others the time to find a broken or a poisoned release. It also holds
 
 ## Go back to an earlier image
 
-The engine keeps what it installed in `/config/tools/tools-state.json`. An earlier image refuses that file when it holds a field the earlier engine does not know, and then `/healthz` reports `"tools": "degraded"`. Before you start one, remove every `seen`, `source`, `refused` and `replaced` from the file, or delete the file, and the engine installs your tools again.
+The engine keeps what it installed in `/config/tools/tools-state.json`. An earlier image refuses that file when it holds a field the earlier engine does not know, and then `/healthz` reports `"tools": "degraded"`. Before you start one, remove every `seen`, `source`, `refused`, `replaced`, `signed` and `signed_by` from the file, or delete the file, and the engine installs your tools again.
 
 ## From inside a session
 
