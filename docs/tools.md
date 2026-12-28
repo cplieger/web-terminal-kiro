@@ -127,11 +127,25 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 
 ## When tools.json is invalid
 
-The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. When the file is invalid at start, the engine does not start: until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file, the engine installs, updates and removes nothing. Installed tools stay on `PATH` and keep working, new tabs open, and `/healthz` reports `"tools": "degraded"`. Once the file is right again, the engine goes on by itself within a few seconds. You do not have to restart the container.
 
-The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
+The `ERROR` line `toolbelt: tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
 
-The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, an add, change or remove from the commands below answers `400` with the code `tool_manifest_invalid` and the same message. Until you fix the file, the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
+The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. While the file is invalid, a command from the section below answers `400` with the code `tool_manifest_invalid` and the same message.
+
+## Let new versions wait
+
+An update takes the newest version of each tool. To let a new version wait some days first, put the number of days beside `tools` in `tools.json`:
+
+```jsonc
+{
+  "version": 2,
+  "min_release_age_days": 7,
+  "tools": { "ripgrep": {} }
+}
+```
+
+An attack on a package is often found within hours, and a broken release is often replaced within a day. The wait also holds back security fixes. An update of one tool by its name, from the commands below, takes its newest version at once. Without the number, nothing waits.
 
 ## From inside a session
 
@@ -141,6 +155,7 @@ The same engine answers on loopback only, so the commands work from a tab or fro
 curl -s localhost:9848/api/tools | jq '.tools[] | {name, installed}'
 curl -s -X PATCH localhost:9848/api/tools/gopls -d '{"disabled": false}'   # enable + install
 curl -s -X POST  localhost:9848/api/tools -d '{"name": "ripgrep"}'         # add from the catalog
+curl -s -X POST  localhost:9848/api/tools/update -d '{"names": ["ripgrep"]}'   # update now, to the newest version
 ```
 
 `GET localhost:9848/api/tools/catalog` reports which catalog is loaded and where it came from. `POST localhost:9848/api/tools/catalog/refresh` refreshes it now. Both are loopback only.
