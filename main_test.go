@@ -428,31 +428,30 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			if !tc.repaired {
 				return
 			}
+			await := func(want, when string) {
+				t.Helper()
+				for deadline := time.Now().Add(time.Minute); health() != want; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("tools on /healthz a minute after %s = %q, want %q with no restart", when, health(), want)
+					}
+				}
+			}
 			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
-			for deadline := time.Now().Add(time.Minute); health() != toolsStateOK; time.Sleep(20 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatalf("tools on /healthz a minute after the repair = %q, want %q with no restart", health(), toolsStateOK)
-				}
-			}
+			await(toolsStateOK, "the repair")
 
-			// Broken again while the engine works on from the last good list.
+			// Broken again while the engine works on with the list it has.
 			writeToolsManifest(t, dir, tc.manifest)
-			for range 2 {
-				if got := health(); got != toolsStateDegraded {
-					t.Errorf("tools on /healthz over a list broken while the app runs = %q, want %q", got, toolsStateDegraded)
-				}
-			}
-			const laterMsg = "tools: tools.json cannot be used, so the last good list stays in use until it is repaired"
+			await(toolsStateDegraded, "the list broke while the app runs")
+			time.Sleep(4 * recountRetry) // several more looks at the same broken file
+			const laterMsg = "tools: tools.json cannot be used, so the list the engine started with or last wrote stays in use until it is repaired"
 			if got := records.CountLevel(slog.LevelError, laterMsg); got != 1 {
-				t.Errorf("Errors for the list broken later = %d, want 1 however often /healthz is asked", got)
+				t.Errorf("Errors for the list broken later = %d, want 1 for one break", got)
 			}
 			if got, _ := records.AttrValueExact(laterMsg, "error"); !strings.Contains(got, tc.want) || strings.Contains(got, dir) {
 				t.Errorf("error = %q, want it to contain %q and not the path %q", got, tc.want, dir)
 			}
 			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
-			if got := health(); got != toolsStateOK {
-				t.Errorf("tools on /healthz after the second repair = %q, want %q", got, toolsStateOK)
-			}
+			await(toolsStateOK, "the second repair")
 		})
 	}
 }

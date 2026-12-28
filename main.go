@@ -954,6 +954,8 @@ type toolsStatus struct {
 	// booted reports whether the boot verdict has been recorded. Set last by
 	// recordBoot so a job transition can never overtake the verdict.
 	booted atomic.Bool
+	// broken says that tools.json cannot be used, as watchManifest last read it.
+	broken atomic.Bool
 }
 
 // newToolsStatus returns a reducer parked in the pre-verdict boot state.
@@ -1039,6 +1041,38 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 			recount()
 		}
 	}
+}
+
+// watchManifest asks problem every recountRetry whether tools.json can be used, for shown.
+// A list that breaks while the server runs ends no job and no count: the engine goes on
+// with the one it has and says nothing. The first answer is not logged here, since the
+// engine logs what it finds at its start.
+func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error, manifestPath string) {
+	tick := time.NewTicker(recountRetry)
+	defer tick.Stop()
+	broken := problem() != nil
+	for {
+		s.broken.Store(broken)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		err := problem()
+		if err != nil && !broken {
+			slog.Error("tools: tools.json cannot be used, so the list the engine started with or last wrote stays in use until it is repaired",
+				"error", err, "manifest", manifestPath)
+		}
+		broken = err != nil
+	}
+}
+
+// shown is the state for /healthz: get's, or degraded while tools.json cannot be used.
+func (s *toolsStatus) shown() string {
+	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
+		return state
+	}
+	return toolsStateDegraded
 }
 
 // recountRetry is a variable so that a test can shorten it.
@@ -1356,38 +1390,15 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
+	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem, manifestPath) })
 
 	return toolsRuntime{
 		engine:      eng,
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state:       toolsState(status, eng.ManifestProblem, manifestPath),
+		state:       status.shown,
 		missing:     status.missingCount,
-	}
-}
-
-// toolsState is the state /healthz shows: status's word, degraded while tools.json cannot
-// be used. problem says that at each call, since a list that breaks while the server runs
-// ends no job and no count: the engine goes on with the last good one and says nothing.
-func toolsState(status *toolsStatus, problem func() error, manifestPath string) func() string {
-	var said atomic.Bool
-	said.Store(problem() != nil) // the engine logged it at its start
-	return func() string {
-		state := status.get()
-		err := problem()
-		if err == nil {
-			said.Store(false)
-			return state
-		}
-		if !said.Swap(true) {
-			slog.Error("tools: tools.json cannot be used, so the last good list stays in use until it is repaired",
-				"error", err, "manifest", manifestPath)
-		}
-		if state == toolsStateOK {
-			return toolsStateDegraded
-		}
-		return state
 	}
 }
 

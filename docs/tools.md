@@ -130,7 +130,7 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file, `/healthz` reports `"tools": "degraded"`. Installed tools stay on `PATH` and keep working, and new tabs open. You do not have to restart the container.
 
 - **Invalid when the container starts:** the engine installs, updates and removes nothing. Once the file is right, it goes on by itself within a few seconds.
-- **Made invalid while the container runs:** the engine goes on with the last valid list, updates included, and your edit does not count. Once the file is right, your edit counts at the next command or at the next start.
+- **Made invalid while the container runs:** the engine goes on, updates included, with the list it started with or last wrote itself. What you changed by hand since then does not count, a new pin included, so repair the file before you update all tools. Once the file is right, your edits count at the next command or at the next start.
 
 An `ERROR` line with `tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
 
