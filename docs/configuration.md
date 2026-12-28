@@ -30,6 +30,7 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
 | `WORK_DIR` | The folder each new tab starts in. It must exist. | `/workspace` |
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
+| `MAX_SESSIONS` | How many tabs can be open at once, so that a script gone wrong does not use up the host's memory. `0` means no limit. | `50` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
 | `TOOL_CATALOG_URL` | Where catalog refreshes come from. Point it at a fork or a mirror of the catalog. The download carries no GitHub token, so the address must be readable without one. | the [tool-catalog](https://github.com/cplieger/tool-catalog) latest release |
 | `TOOL_CATALOG_PATH` | The catalog built into the image. [Tools](tools.md#the-catalog) says when it is used. | `/app/tool-catalog.json` |
@@ -85,7 +86,11 @@ The value is read in any case, so `DEBUG` works too. `debug` adds the diagnostic
 
 ## SCROLLBACK
 
-History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. A value above one million is lowered to one million, with a warning too. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+
+## MAX_SESSIONS
+
+While that many tabs are open, a new one is refused, and nothing starts. A tab whose kiro-cli has ended counts until you close it. The limit holds back no tab that a restart of the container [brings back](how-it-works.md#tabs-after-a-restart). A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
 
 ## TOOL_CATALOG_REFRESH
 

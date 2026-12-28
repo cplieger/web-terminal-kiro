@@ -91,7 +91,9 @@ type routeDeps struct {
 	// because 0 is a legal depth meaning "retain nothing" — an int sentinel would
 	// silently disable scrollback in every hand-built routeDeps.
 	scrollback *int
-	workDir    string
+	// maxSessions is how many tabs can be open at once; 0 is no limit.
+	maxSessions int
+	workDir     string
 	// uploadDir is where pasted images are written; empty leaves uploadsPath unmounted.
 	uploadDir string
 	// sandbox is the startup check's /healthz state; "" omits the field.
@@ -146,6 +148,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	mgrOpts := []terminal.ManagerOption{
 		terminal.WithManagerLogger(slog.Default()),
 		terminal.WithErrors(terminal.ErrorResponder(errorResponder)),
+		terminal.WithMaxSessions(deps.maxSessions),
 	}
 	if deps.sessionActivity != nil {
 		mgrOpts = append(mgrOpts, terminal.WithSessionActivity(deps.sessionActivity))

@@ -3,6 +3,7 @@ package main
 import (
 	"maps"
 	"net/http"
+	"time"
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
@@ -34,12 +35,22 @@ var catalog = func() *httpwire.Catalog {
 	app[httpwire.CodeCrossOriginRefused] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Send the request from the web page itself, opened at a host name or IP that ALLOWED_HOSTS lists, localhost included. A script sends the header Sec-Fetch-Site: same-origin.", NoEffect: true, PreLookup: true}
 	app[httpwire.CodeRateLimited] = httpwire.Spec{Status: http.StatusTooManyRequests, Remediation: "Wait for the Retry-After delay, then open the tab again.", NoEffect: true, PreLookup: true}
 	app[httpwire.CodeLoopbackOnly] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address.", NoEffect: true, PreLookup: true}
-	c, err := httpwire.NewCatalog(toolsSpecs(), httpwire.PlainSpecs(terminal.CodeSpecs()), app)
+	c, err := httpwire.NewCatalog(toolsSpecs(), sessionSpecs(), app)
 	if err != nil {
 		panic(err)
 	}
 	return c
 }()
+
+// sessionSpecs is the session routes' code set. The engine states the wait of its 429
+// with each answer and cannot name one in the set, where a catalog asks for it.
+func sessionSpecs() map[errcode.Code]httpwire.Spec {
+	out := httpwire.PlainSpecs(terminal.CodeSpecs())
+	limited := out["session_rate_limited"]
+	limited.RetryAfter = time.Second
+	out["session_rate_limited"] = limited
+	return out
+}
 
 // toolsSpecs is the tools API's code set: each code's words and NoEffect from
 // httpapi.CodeSpecs, its status and Retry-After delay from the httpapi.Routes table,
