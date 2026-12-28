@@ -26,6 +26,8 @@ The GitHub CLI is not a template. Add it by name as `"gh": {}`.
 
 Enabled language servers land on `PATH`, where kiro-cli's [code intelligence](https://kiro.dev/docs/cli/code-intelligence/) finds them. Run `/code init` once per workspace inside a session. `/code status` shows which servers it found.
 
+After an install or an update the server starts each of the four once and asks it to begin work, as an editor does. If one cannot, the log says `an installed language server cannot serve`, and `GET localhost:9848/api/tools` inside the container gives the reason as `server_error`.
+
 ## Add more tools by name
 
 Any name in the catalog works as an empty entry, and the engine fills in the rest:
