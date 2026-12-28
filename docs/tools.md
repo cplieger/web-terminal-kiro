@@ -135,7 +135,7 @@ The engine reads `tools.json` again on every command, so an edit made while the 
 
 ## Let new versions wait
 
-An update takes the newest version of each tool. To let a new version wait some days first, put the number of days beside `tools` in `tools.json`:
+An update of all tools takes the newest version of each one that is not pinned. To let a new version wait some days first, put the number of days beside `tools` in `tools.json`:
 
 ```jsonc
 {
@@ -145,7 +145,7 @@ An update takes the newest version of each tool. To let a new version wait some 
 }
 ```
 
-An attack on a package is often found within hours, and a broken release is often replaced within a day. The wait also holds back security fixes. An update of one tool by its name, from the commands below, takes its newest version at once. Without the number, nothing waits.
+That gives others the time to find a broken or a poisoned release. It also holds back security fixes, so an update of one tool by its name, from the commands below, does not wait. Without the number, nothing waits.
 
 ## From inside a session
 

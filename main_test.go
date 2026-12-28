@@ -364,10 +364,11 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 		manifest string
 		want     string // in the error attribute
 		absent   string // never in it; empty when no value needs keeping out
+		repaired bool   // the file is put right while the app runs
 	}{
-		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", ""},
-		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget"},
-		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", ""},
+		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", "", false},
+		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget", false},
+		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -416,6 +417,15 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			}
 			if _, err := os.Stat(installed); err != nil {
 				t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
+			}
+			if !tc.repaired {
+				return
+			}
+			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
+			for deadline := time.Now().Add(time.Minute); rt.state() != toolsStateOK; time.Sleep(100 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("state a minute after the repair = %q, want %q with no restart", rt.state(), toolsStateOK)
+				}
 			}
 		})
 	}
