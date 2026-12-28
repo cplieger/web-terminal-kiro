@@ -33,7 +33,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
       arm64) GO_SHA256="$GO_SHA256_ARM64" ;; \
       *) echo "unsupported arch: $ARCH" >&2; exit 1 ;; \
     esac && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" && \
     printf '%s  /tmp/go.tar.gz\n' "$GO_SHA256" | sha256sum -c - && \
     tar -C /usr/local -xzf /tmp/go.tar.gz && \
     rm /tmp/go.tar.gz
@@ -59,7 +59,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
       arm64) TS_ARCH="arm64"; TS_SHA256="$TS_SHA256_ARM64" ;; \
       *) echo "unsupported arch: $ARCH" >&2; exit 1 ;; \
     esac && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/tsc.tgz \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/tsc.tgz \
       "https://registry.npmjs.org/@typescript/typescript-linux-${TS_ARCH}/-/typescript-linux-${TS_ARCH}-${TS_VERSION}.tgz" && \
     printf '%s  /tmp/tsc.tgz\n' "$TS_SHA256" | sha256sum -c - && \
     tar -xz -C /tmp -f /tmp/tsc.tgz && \
@@ -122,9 +122,9 @@ COPY required-tools.txt bundled-tools.json ./
 # required-tools.txt name resolves for linux amd64 and arm64. Renovate moves
 # TOOL_CATALOG_VERSION and the digest in one PR (the `# repin:` marker below).
 # renovate: datasource=github-releases depName=cplieger/tool-catalog
-ARG TOOL_CATALOG_VERSION=v2026.12.24
+ARG TOOL_CATALOG_VERSION=v2026.12.28
 # repin: dep=cplieger/tool-catalog url=https://github.com/cplieger/tool-catalog/releases/download/{version}/tool-catalog.json
-ARG TOOL_CATALOG_SHA256=bf738da4daa411a775a8f20f3eb8f4f8f694357d09a8f441d82329c05bcef36d # tool-catalog v2026.07.24.1907
+ARG TOOL_CATALOG_SHA256=5274c8a05e14fdea1ab4881bce0e2b50f9edc389f41d63ca1c043b6040fe45dc # tool-catalog v2026.07.24.1907
 ARG TOOL_CATALOG_URL=https://github.com/cplieger/tool-catalog/releases/download/${TOOL_CATALOG_VERSION}/tool-catalog.json
 # The verifier is the toolbelt module go.mod requires (a `tool` directive), so
 # `go tool toolcatalog` is always the version the engine links, and resolving it
@@ -132,7 +132,7 @@ ARG TOOL_CATALOG_URL=https://github.com/cplieger/tool-catalog/releases/download/
 # `go mod download` writes into a cache mount, which a layer-cache hit does not
 # restore, so a cold module cache must stay able to fetch.
 RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/tool-catalog.json "${TOOL_CATALOG_URL}" && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/tool-catalog.json "${TOOL_CATALOG_URL}" && \
     printf '%s  /tmp/tool-catalog.json\n' "$TOOL_CATALOG_SHA256" | sha256sum -c - && \
     go tool toolcatalog verify -catalog /tmp/tool-catalog.json -require required-tools.txt \
       -overlay bundled-tools.json
@@ -152,12 +152,12 @@ RUN set -e; mkdir -p static/vendor/fonts; \
         BoldItalic) face_sha="$MONASPACE_BOLDITALIC_SHA256" ;; \
         *) echo "ERROR font-sha-missing: no sha256 ARG for Monaspace face $face" >&2; exit 1 ;; \
       esac; \
-      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL \
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL \
         -o "static/vendor/fonts/MonaspaceNeonNF-${face}.woff2" \
         "https://raw.githubusercontent.com/githubnext/monaspace/${MONASPACE_VERSION}/fonts/Web%20Fonts/NerdFonts%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeonNF-${face}.woff2"; \
       printf '%s  static/vendor/fonts/MonaspaceNeonNF-%s.woff2\n' "$face_sha" "$face" | sha256sum -c -; \
     done; \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL \
       -o static/vendor/fonts/MonaspaceNeonNF-LICENSE \
       "https://raw.githubusercontent.com/githubnext/monaspace/${MONASPACE_VERSION}/LICENSE"; \
     printf '%s  static/vendor/fonts/MonaspaceNeonNF-LICENSE\n' "$MONASPACE_LICENSE_SHA256" | sha256sum -c -; \
@@ -169,7 +169,7 @@ RUN set -e; mkdir -p static/vendor/fonts; \
         NOTICE) asset_sha="$WEB_TERMINAL_GLYPHS_NOTICE_SHA256"; dest=WebTerminalGlyphs-NOTICE ;; \
         *) echo "ERROR font-sha-missing: no sha256 ARG for glyph asset $asset" >&2; exit 1 ;; \
       esac; \
-      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL \
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL \
         -o "static/vendor/fonts/${dest}" \
         "https://github.com/cplieger/web-terminal-glyphs/releases/download/${WEB_TERMINAL_GLYPHS_VERSION}/${asset}"; \
       printf '%s  static/vendor/fonts/%s\n' "$asset_sha" "$dest" | sha256sum -c -; \
@@ -219,15 +219,15 @@ RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p
       echo "ERROR tsc-pin-mismatch: static-src/package.json pins @typescript/native npm:typescript@${TSC_NPM} but Dockerfile ARG TS_VERSION=${TS_VERSION}" >&2; exit 1; \
     fi && \
     mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/engine.tgz "https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}.tgz" && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/engine.tgz "https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}.tgz" && \
     printf '%s  /tmp/engine.tgz\n' "$CPLIEGER_WEB_TERMINAL_ENGINE_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-engine --strip-components=1 -f /tmp/engine.tgz && \
     rm /tmp/engine.tgz && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/ui.tgz "https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-${CPLIEGER_WEB_TERMINAL_UI_VERSION}.tgz" && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/ui.tgz "https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-${CPLIEGER_WEB_TERMINAL_UI_VERSION}.tgz" && \
     printf '%s  /tmp/ui.tgz\n' "$CPLIEGER_WEB_TERMINAL_UI_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-ui --strip-components=1 -f /tmp/ui.tgz && \
     rm /tmp/ui.tgz && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 3 --retry-delay 5 --retry-all-errors -fsSL -o /tmp/cplieger-ui.tgz "https://registry.npmjs.org/@cplieger/ui/-/ui-${CPLIEGER_UI_VERSION}.tgz" && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/cplieger-ui.tgz "https://registry.npmjs.org/@cplieger/ui/-/ui-${CPLIEGER_UI_VERSION}.tgz" && \
     printf '%s  /tmp/cplieger-ui.tgz\n' "$CPLIEGER_UI_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/ui --strip-components=1 -f /tmp/cplieger-ui.tgz && \
     rm /tmp/cplieger-ui.tgz
@@ -319,7 +319,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   bash: the entrypoint (Debian's /bin/sh is dash); ca-certificates + curl: HTTPS
 #   fetches; xz-utils: .tar.xz tool archives; unzip, git, openssh-client, jq, less:
 #   terminal and kiro-cli diagnostic tools; libnss-wrapper: the passwd entry ssh
-#   needs for a compose `user:` uid; libasound2: kiro-cli dlopens it, and its
+#   needs for a compose `user:` uid; tini: see ENTRYPOINT; libasound2: kiro-cli dlopens it, and its
 #   headless zip declares no dependencies; bubblewrap + socat: kiro-cli's sandbox
 #   and proxy (dpkg-divert moves bwrap off PATH, and a later upgrade lands there).
 
@@ -351,6 +351,7 @@ RUN echo "OS package refresh: ${PKG_REFRESH}" \
     libnss-wrapper \
     openssh-client \
     socat \
+    tini \
     unzip \
     xz-utils \
     && rm -rf /var/lib/apt/lists/* \
@@ -437,4 +438,8 @@ EXPOSE 9848
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=20m \
     CMD ["/app/web-terminal-kiro", "health"]
 
-ENTRYPOINT ["/opt/web-terminal-kiro/entrypoint.sh"]
+# tini collects what a session leaves behind: a process whose parent ended goes to the
+# container's first process, and the server waits only for those it started itself. -s
+# lets it do so also behind another init, which `init: true` in compose puts first. The
+# entrypoint ends in `exec`, so the server is tini's child and gets the signals.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/opt/web-terminal-kiro/entrypoint.sh"]
