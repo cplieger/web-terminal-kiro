@@ -36,7 +36,8 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | `TOOL_CATALOG_PATH` | The catalog built into the image. [Tools](tools.md#the-catalog) says when it is used. | `/app/tool-catalog.json` |
 | `BUNDLED_TOOLS_PATH` | The file in the image naming the four language servers no registry carries, merged over every loaded catalog. | `/app/bundled-tools.json` |
 | `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
-| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
+| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset. | _(unset)_ |
+| `GH_TOKEN_FILE`, `GITHUB_TOKEN_FILE` | The path of a file in the container that holds the token, in place of the variable without `_FILE`. The token stays out of every tab's environment when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set. | _(unset)_ |
 | `KIRO_CLI_SANDBOX` | Check at start that kiro-cli's command sandbox can run, and give it bubblewrap when it can. Needs the profiles in [Command sandbox](sandbox.md). | `false` |
 
 ## ALLOWED_HOSTS
@@ -99,9 +100,9 @@ With the schedule off, a refresh still runs when a command inside the container 
 
 The tools engine asks GitHub's API for the latest release or the tags of each tool hosted on GitHub, and for the list of a release's files. Without a token, GitHub allows 60 of those requests an hour for each IP address, shared with everything else behind that address. A token raises the limit to the token's own quota, 5,000 an hour for a personal access token. A fine-grained token with read-only access to public repositories is enough.
 
-The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset or empty. It sends the value exactly as set, so a stray line break makes each of those requests fail. The startup log names the variable it used, never the value. The token goes to `api.github.com` with those requests and with the check of GitHub's API version that comes before them. A file download carries none, and neither does a catalog refresh, even from a `TOOL_CATALOG_URL` on that host. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
+The server reads `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset. Each can come from a file: set `GH_TOKEN_FILE` to its path in the container, for example a Docker secret under `/run/secrets`. `GH_TOKEN_FILE` wins over `GH_TOKEN`, and both go before the `GITHUB_TOKEN` pair. One line break at the end of a file is not part of the token. The server sends the value of a variable exactly as set, so a stray line break there makes each of those requests fail. The first of the four that is set decides. When it is empty, or its file is missing, empty or a symbolic link, the start stops with an error that names the variable. A file that everybody can read gives a warning. The startup log names the variable it used, never the value. The token goes to `api.github.com` with those requests and with the check of GitHub's API version that comes before them. A file download carries none, and neither does a catalog refresh, even from a `TOOL_CATALOG_URL` on that host. Signing in with `gh auth login` inside a tab does not give the server a token, because the server reads only its own environment.
 
-Every tab inherits the server's environment, so `gh` and other programs in a terminal can read the token too. Choose its access with that in mind. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
+Every tab inherits the server's environment, so `gh` and other programs in a terminal can read a token set as `GH_TOKEN` or `GITHUB_TOKEN` too. Choose its access with that in mind. To keep the token out of it, use the file and set neither of the two. `gh` in a tab then does not find a token. A program in a tab can still read the file when its user may. [Tools](tools.md#githubs-and-gitlabs-request-limits) describes what happens when the limit is reached.
 
 ## KIRO_CLI_SANDBOX
 
