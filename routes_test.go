@@ -330,14 +330,14 @@ func TestRefusalEnvelopes(t *testing.T) {
 		t.Errorf("create past the burst = %d %+v, want 429 rate_limited, message %q, remediation %q", rec.Code, env, "session creation rate exceeded", throttled)
 	}
 
-	for _, tc := range []struct{ method, path, message string }{
-		{http.MethodGet, kiroRescanPath, "kiro-cli rescan is POST-only"},
-		{http.MethodGet, uploadsPath, "image upload is POST-only"},
-		{http.MethodPost, healthPath, "the health check answers GET and HEAD only"},
+	for _, tc := range []struct{ method, path, allow string }{
+		{http.MethodGet, kiroRescanPath, "POST"},
+		{http.MethodGet, uploadsPath, "POST"},
+		{http.MethodPost, healthPath, "GET, HEAD"},
 	} {
 		rec, env := serve(loopbackRequest(tc.method, tc.path, ""))
-		if rec.Code != http.StatusMethodNotAllowed || env.Code != "method_not_allowed" || env.Message != tc.message {
-			t.Errorf("%s %s = %d %+v, want 405 method_not_allowed, message %q", tc.method, tc.path, rec.Code, env, tc.message)
+		if rec.Code != http.StatusMethodNotAllowed || env.Code != "method_not_allowed" || env.Remediation == "" || rec.Header().Get("Allow") != tc.allow {
+			t.Errorf("%s %s = %d %+v, Allow %q, want 405 method_not_allowed with a remediation, Allow %q", tc.method, tc.path, rec.Code, env, rec.Header().Get("Allow"), tc.allow)
 		}
 	}
 
