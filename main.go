@@ -494,13 +494,6 @@ func run() error {
 			" rebuild the image — go generate ./... plus the Dockerfile static build. The container will crash-loop under its restart policy until it is rebuilt.)", err))
 	}
 
-	// Orphan reaping is the container init's job (`init: true`): os/exec waits only
-	// for the children this process started, so at PID 1 every orphan stays a zombie.
-	if os.Getpid() == 1 {
-		slog.Warn("running as PID 1 with no init: orphaned session processes will accumulate as zombies for the container's lifetime",
-			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
-	}
-
 	var pendingSet *terminal.SessionSet
 	if restorePending.Load() {
 		pendingSet = &set
@@ -645,7 +638,8 @@ type kiroRuntime struct {
 	// rescan re-derives the active version from disk without downloading, or nil
 	// when there is no manager. It backs the loopback repair endpoint.
 	rescan func(context.Context) (bool, error)
-	// stop cancels the background install.
+	// stop cancels the background install and waits for its end, so nothing writes
+	// to the tools folder after it.
 	stop func()
 }
 
@@ -748,13 +742,14 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cleanup := newKiroDataCleanup()
-	go cleanup.watch(ctx, mgr.Version)
-	go func() {
+	var running sync.WaitGroup
+	running.Go(func() { cleanup.watch(ctx, mgr.Version) })
+	running.Go(func() {
 		// EnsureWithRetry already logs the error with the attempt count and the
 		// in-container repair hint, and nothing here could act on it: the server
 		// must stay up either way.
 		_ = mgr.EnsureWithRetry(ctx)
-	}()
+	})
 	// Copied out of cfg so the long-lived closure below owns its own value rather
 	// than a pointer into the composition root's config.
 	chatArgs := cfg.chatArgs
@@ -765,7 +760,10 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 		engineVersion: mgr.Version,
 		ready:         managedReady(mgr.Ready, cleanup),
 		rescan:        mgr.Rescan,
-		stop:          cancel,
+		stop: func() {
+			cancel()
+			running.Wait()
+		},
 	}
 }
 
@@ -972,6 +970,8 @@ type toolsStatus struct {
 	// booted reports whether the boot verdict has been recorded. Set last by
 	// recordBoot so a job transition can never overtake the verdict.
 	booted atomic.Bool
+	// broken says that tools.json cannot be used, as watchManifest last read it.
+	broken atomic.Bool
 }
 
 // newToolsStatus returns a reducer parked in the pre-verdict boot state.
@@ -1016,17 +1016,25 @@ func (s *toolsStatus) requestRecount() {
 // makes them serialized: one goroutine, so two counts can never interleave and
 // store each other's answer out of order.
 //
-// count returns the number of enabled manifest entries that are not installed.
+// count returns the number of enabled manifest entries that are not installed. A count
+// that failed is taken again every recountRetry, since a repair by hand of the file it
+// needs can end with no job that would ask for one.
 func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, error)) {
+	failed := false
 	recount := func() {
 		n, err := count()
 		if errors.Is(err, toolbelt.ErrShuttingDown) {
 			return
 		}
+		again := failed
+		failed = err != nil
 		if err != nil {
 			// Back to unknown: tools_missing is absent when the count is not known. Warn,
 			// since an operator fixes the file the error names.
 			s.missing.Store(-1)
+			if again {
+				return // said once
+			}
 			slog.Warn("tools: convergence recount failed; /healthz omits tools_missing until a recount succeeds and reports tools=degraded once the start pass ends",
 				"error", err,
 				"hint", inventoryFailureHint)
@@ -1036,14 +1044,47 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 	}
 	recount() // answer the question before the first job transition arrives
 	for {
+		var retry <-chan time.Time
+		if failed {
+			retry = time.After(recountRetry)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.poke:
 			recount()
+		case <-retry:
+			recount()
 		}
 	}
 }
+
+// watchManifest asks problem every recountRetry whether tools.json can be used, for shown:
+// a list that breaks while the server runs ends no job and no count, and /healthz reads no
+// file. The engine logs what a look finds.
+func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error) {
+	tick := time.NewTicker(recountRetry)
+	defer tick.Stop()
+	for {
+		s.broken.Store(problem() != nil)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// shown is the state for /healthz: get's, or degraded while tools.json cannot be used.
+func (s *toolsStatus) shown() string {
+	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
+		return state
+	}
+	return toolsStateDegraded
+}
+
+// recountRetry is a variable so that a test can shorten it.
+var recountRetry = 10 * time.Second
 
 // inventoryFailureHint is the repair hint of every failed inventory read. The
 // error names the file toolbelt refused: the manifest or its install record.
@@ -1121,7 +1162,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 // later counts only once someone decides it should. It governs the state VERDICT only,
 // never the convergence recount. Counted: install (also the REPAIR path, which is what
 // makes recovery observable) and reconcile. Excluded: catalog-refresh and update, whose
-// common failures change nothing on disk; uninstall and disable, which are removal —
+// common failures change nothing on disk; check-servers, which installs nothing; uninstall and disable, which are removal —
 // disable also on SUCCESS, since a clean removal storing "ok" whitewashes an unrelated
 // install failure.
 func toolsStatusCounts(kind string) bool {
@@ -1329,7 +1370,13 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	switch {
 	case rerr != nil:
 		slog.Warn("tools: boot reconcile not enqueued", "error", rerr)
-		status.recordBoot(toolsStateDegraded)
+		verdict := toolsStateDegraded
+		if eng.ManifestProblem() != nil {
+			// No job failed. The count does until the list is right again, and
+			// toolsHealth reports degraded for as long.
+			verdict = toolsStateOK
+		}
+		status.recordBoot(verdict)
 		warnIfNoLSPEnabled(eng, manifestPath)
 	case !enqueued: // empty manifest: nothing to converge (v3 reports this directly)
 		status.recordBoot(toolsStateOK)
@@ -1351,13 +1398,14 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
+	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem) })
 
 	return toolsRuntime{
 		engine:      eng,
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state:       status.get,
+		state:       status.shown,
 		missing:     status.missingCount,
 	}
 }
@@ -1494,8 +1542,8 @@ func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPoli
 	)
 }
 
-// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
-// does not prove it came from the page's own origin: EveryWrite, since the credential
+// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write and every
+// WebSocket that does not prove it came from the page's own origin: EveryWrite, since the credential
 // here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
 // except to localhost, so a browser write there passes only by its own Origin on a Host
 // hosts lists.

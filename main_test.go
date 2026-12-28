@@ -299,7 +299,7 @@ func TestStartTools_configDirUnusable(t *testing.T) {
 }
 
 // TestStartTools_engineStartFailure pins degraded-not-dead for a non-integrity
-// engine failure (a v1-format manifest fails toolbelt.New): startTools logs the
+// engine failure (a folder where tools.json belongs): startTools logs the
 // Error and continues with no engine, state "degraded" ("tools":"degraded" on
 // /healthz) and sessions ungated. The error is not a
 // *toolbelt.RootIntegrityError, so exactly one failed-to-start Error and no
@@ -308,9 +308,9 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 	records := capture.Default(t)
 
 	dir := t.TempDir()
-	// The manifest lives in the tools root (ConfigDir == ToolsDir), so that is
-	// where a retired-format one has to be planted to be read at all.
-	writeToolsManifest(t, dir, `{"runtimes":{"node":{"enabled":false}}}`)
+	if err := os.MkdirAll(filepath.Join(dir, "tools", "tools.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 
@@ -353,22 +353,25 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 
 // TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools pins what
 // docs/tools.md "When tools.json is invalid" promises: toolbelt refuses the whole
-// file, so the engine does not start and installs, updates and removes nothing,
-// while a tool installed before the edit stays linked on PATH. The start log is
-// the one place that names the problem, since /healthz reports only
-// tools=degraded: the field once its key is valid, the broken rule for an
-// invalid key, the parse error for a file that is not JSON. None names the
+// file and changes nothing until it is right again, while a tool installed before the
+// edit stays linked on PATH and new tabs open. The log names the problem, since
+// /healthz reports only tools=degraded: the field once its key is valid, the broken
+// rule for an invalid key, the parse error for a file that is not JSON. None names the
 // config dir's absolute path.
 func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 50 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
 	cases := []struct {
 		name     string
 		manifest string
 		want     string // in the error attribute
 		absent   string // never in it; empty when no value needs keeping out
+		repaired bool   // the file is put right while the app runs
 	}{
-		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", ""},
-		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget"},
-		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", ""},
+		{"bad source names the field", `{"version":2,"tools":{"ripgrep":{},"jq":{"source":"bogus:jq"}}}`, "tools.jq.source", "", false},
+		{"invalid key names the rule, not the key", `{"version":2,"tools":{"ripgrep":{},"@acme/widget":{}}}`, "invalid tool name", "@acme/widget", false},
+		{"syntax error is a parse error", `{"version":2,"tools":{`, "parse:", "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -389,15 +392,25 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 			t.Cleanup(rt.close)
 
-			if rt.engine != nil {
-				t.Fatal("engine is non-nil over an invalid tools.json; want no engine, so nothing is installed, updated or removed from that file")
+			if rt.engine == nil {
+				t.Fatal("no engine over an invalid tools.json; want one that waits for the repair")
 			}
-			if got := rt.state(); got != toolsStateDegraded {
-				t.Errorf("state = %q, want %q", got, toolsStateDegraded)
+			if rt.engine.ManifestProblem() == nil {
+				t.Error("the engine sees no problem in the file")
 			}
-			const failedMsg = "tools engine failed to start; continuing without it"
+			if rt.syncing() {
+				t.Error("syncing over an invalid tools.json; want new tabs to open")
+			}
+			health := func() string {
+				missing, counted := rt.missing()
+				return toolsHealth(rt.state(), missing, counted)
+			}
+			if got := health(); got != toolsStateDegraded {
+				t.Errorf("tools on /healthz = %q, want %q", got, toolsStateDegraded)
+			}
+			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
-				t.Fatalf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
+				t.Fatalf("log = %q, want exactly one Error that names the problem (got %d)", records.Messages(), got)
 			}
 			got, _ := records.AttrValueExact(failedMsg, "error")
 			if !strings.Contains(got, tc.want) {
@@ -412,7 +425,64 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			if _, err := os.Stat(installed); err != nil {
 				t.Errorf("installed tool link after the refused start: %v; want it kept, since an invalid file removes nothing", err)
 			}
+			if !tc.repaired {
+				return
+			}
+			await := func(want, when string) {
+				t.Helper()
+				for deadline := time.Now().Add(time.Minute); health() != want; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("tools on /healthz a minute after %s = %q, want %q with no restart", when, health(), want)
+					}
+				}
+			}
+			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
+			await(toolsStateOK, "the repair")
 		})
+	}
+}
+
+// A list that breaks while the server runs ends no job: /healthz says so all the same, the
+// log names the problem once for each break and once that it is over, with no restart.
+func TestStartTools_manifestBrokenWhileRunning(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 20 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
+	records := capture.Default(t)
+	dir := t.TempDir()
+	const good = `{"version":2,"tools":{}}`
+	writeToolsManifest(t, dir, good)
+	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
+	t.Cleanup(rt.close)
+	await := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("not within a minute: %s; tools on /healthz = %q, log = %q", what, rt.state(), records.Messages())
+			}
+		}
+	}
+	await("ok after the start", func() bool { return rt.state() == toolsStateOK })
+
+	const (
+		broken = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
+		over   = "toolbelt: tools.json can be used again"
+	)
+	for n := 1; n <= 2; n++ {
+		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
+		await("degraded over the broken list", func() bool { return rt.state() == toolsStateDegraded })
+		time.Sleep(4 * recountRetry) // several more looks at the same broken file
+		if got := records.CountLevel(slog.LevelError, broken); got != n {
+			t.Errorf("Errors after break %d = %d, want one for each", n, got)
+		}
+		writeToolsManifest(t, dir, good)
+		await("ok over the repaired list", func() bool { return rt.state() == toolsStateOK })
+		if got := records.CountLevel(slog.LevelInfo, over); got != n {
+			t.Errorf("Infos after repair %d = %d, want one for each", n, got)
+		}
+	}
+	if got, _ := records.AttrValueExact(broken, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
+		t.Errorf("error = %q, want it to contain %q and not the path %q", got, "parse:", dir)
 	}
 }
 
