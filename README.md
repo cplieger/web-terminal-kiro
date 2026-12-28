@@ -124,7 +124,8 @@ Settings are environment variables, read once at start, so recreate the containe
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
 | `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
-| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
+| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset. | _(unset)_ |
+| `GH_TOKEN_FILE`, `GITHUB_TOKEN_FILE` | The path of a file in the container that holds the token, in place of the variable without `_FILE`. The token then stays out of every tab's environment. | _(unset)_ |
 
 [Configuration](docs/configuration.md) lists four more settings and explains each.
 
