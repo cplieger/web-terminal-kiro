@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,31 +18,94 @@ import (
 	"github.com/cplieger/toolbelt/v3"
 )
 
+// setGitHubEnv sets exactly the GitHub token variables in vars; the others are unset.
+func setGitHubEnv(t *testing.T, vars map[string]string) {
+	t.Helper()
+	for _, name := range []string{"GH_TOKEN", "GH_TOKEN_FILE", "GITHUB_TOKEN", "GITHUB_TOKEN_FILE"} {
+		t.Setenv(name, vars[name])
+		if _, set := vars[name]; !set {
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // Serial: t.Setenv forbids t.Parallel.
 func TestGitHubToken_readsGHTokenThenGITHUBToken(t *testing.T) {
+	file := func(content string) string {
+		path := filepath.Join(t.TempDir(), "token")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
 	for name, tc := range map[string]struct {
-		ghToken     string
-		githubToken string
-		wantToken   string
-		wantEnv     string
+		vars      map[string]string
+		wantToken string
+		wantEnv   string
 	}{
-		"neither set means no token": {},
-		"GH_TOKEN alone":             {ghToken: "gh-tok", wantToken: "gh-tok", wantEnv: "GH_TOKEN"},
-		"GITHUB_TOKEN alone":         {githubToken: "github-tok", wantToken: "github-tok", wantEnv: "GITHUB_TOKEN"},
+		"none set means no token": {},
+		"GH_TOKEN alone":          {vars: map[string]string{"GH_TOKEN": "gh-tok"}, wantToken: "gh-tok", wantEnv: "GH_TOKEN"},
+		"GITHUB_TOKEN alone":      {vars: map[string]string{"GITHUB_TOKEN": "github-tok"}, wantToken: "github-tok", wantEnv: "GITHUB_TOKEN"},
 		"GH_TOKEN wins over GITHUB_TOKEN": {
-			ghToken: "gh-tok", githubToken: "github-tok", wantToken: "gh-tok", wantEnv: "GH_TOKEN",
+			vars:      map[string]string{"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"},
+			wantToken: "gh-tok", wantEnv: "GH_TOKEN",
 		},
-		"a whitespace-only GH_TOKEN still wins over GITHUB_TOKEN": {
-			ghToken: " \n", githubToken: "github-tok", wantToken: " \n", wantEnv: "GH_TOKEN",
+		"a trailing newline in the variable is kept": {
+			vars: map[string]string{"GH_TOKEN": "gh-tok\n"}, wantToken: "gh-tok\n", wantEnv: "GH_TOKEN",
 		},
-		"a trailing newline is kept": {ghToken: "gh-tok\n", wantToken: "gh-tok\n", wantEnv: "GH_TOKEN"},
+		"the file's trailing newline is not part of the token": {
+			vars: map[string]string{"GH_TOKEN_FILE": file("file-tok\n")}, wantToken: "file-tok", wantEnv: "GH_TOKEN_FILE",
+		},
+		"the file wins over the variable beside it": {
+			vars:      map[string]string{"GH_TOKEN": "gh-tok", "GH_TOKEN_FILE": file("file-tok")},
+			wantToken: "file-tok", wantEnv: "GH_TOKEN_FILE",
+		},
+		"GITHUB_TOKEN_FILE alone": {
+			vars: map[string]string{"GITHUB_TOKEN_FILE": file("file-tok")}, wantToken: "file-tok", wantEnv: "GITHUB_TOKEN_FILE",
+		},
+		"GH_TOKEN wins over GITHUB_TOKEN_FILE": {
+			vars:      map[string]string{"GH_TOKEN": "gh-tok", "GITHUB_TOKEN_FILE": file("file-tok")},
+			wantToken: "gh-tok", wantEnv: "GH_TOKEN",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("GH_TOKEN", tc.ghToken)
-			t.Setenv("GITHUB_TOKEN", tc.githubToken)
-			token, env := githubToken()
+			setGitHubEnv(t, tc.vars)
+			token, env, err := githubToken()
+			if err != nil {
+				t.Fatalf("githubToken() = %v, want no error", err)
+			}
 			if token.Reveal() != tc.wantToken || env != tc.wantEnv {
 				t.Errorf("githubToken() = (%q, %q), want (%q, %q)", token.Reveal(), env, tc.wantToken, tc.wantEnv)
+			}
+		})
+	}
+}
+
+// A variable that is set and gives no token is a mistake somebody made, so it ends
+// the start instead of running without the token. The error names the variable alone.
+func TestGitHubToken_refusesAVariableThatGivesNoToken(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no-such-file")
+	for name, tc := range map[string]struct {
+		vars map[string]string
+		want string
+	}{
+		"an empty GH_TOKEN": {vars: map[string]string{"GH_TOKEN": "", "GITHUB_TOKEN": "github-tok"}, want: "GH_TOKEN"},
+		"a blank GH_TOKEN":  {vars: map[string]string{"GH_TOKEN": " \n"}, want: "GH_TOKEN"},
+		"a file that is not there": {
+			vars: map[string]string{"GH_TOKEN": "gh-tok", "GH_TOKEN_FILE": missing}, want: "GH_TOKEN_FILE",
+		},
+		"an empty GITHUB_TOKEN_FILE": {vars: map[string]string{"GITHUB_TOKEN_FILE": ""}, want: "GITHUB_TOKEN_FILE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setGitHubEnv(t, tc.vars)
+			token, env, err := githubToken()
+			if err == nil || !token.IsZero() || env != "" {
+				t.Fatalf("githubToken() = (set %v, %q, %v), want an error alone", !token.IsZero(), env, err)
+			}
+			if !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), missing) {
+				t.Errorf("githubToken() = %q, want %s named and no path", err, tc.want)
 			}
 		})
 	}
