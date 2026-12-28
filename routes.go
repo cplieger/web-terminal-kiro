@@ -68,7 +68,7 @@ type routeDeps struct {
 	// when false; gates /healthz and session creation.
 	kiroReady func() (bool, string)
 	// restoring is true from boot until the tab restore finished; it holds session
-	// creation and the layout read (restorePendingGate).
+	// creation and the layout read (notReady).
 	restoring func() bool
 	// kiroRescan, when non-nil, re-derives the active kiro-cli version from disk
 	// without downloading anything. Backs kiroRescanPath.
@@ -125,18 +125,23 @@ func buildStaticSurface(staticFS fs.FS) (http.Handler, string, error) {
 	return staticSrv, cspPolicy, nil
 }
 
-// sessionCreateGate throttles session creation in aggregate, because each
-// admitted POST forks a PTY: a burst of six absorbs a user opening several tabs
-// at once, and one token a second bounds sustained churn. Other methods on the
-// sessions path pass through without spending a token.
-func sessionCreateGate() httpserver.Middleware {
-	return httpserver.RateLimiter(6, time.Second,
-		httpserver.WithRateLimitWhen(func(r *http.Request) bool {
-			return r.Method == http.MethodPost && r.URL.Path == terminal.SessionsPath
-		}),
-		httpserver.WithRateLimitError(httpwire.CodeRateLimited, "session creation rate exceeded"),
-		httpserver.WithRateLimitResponder(errorResponder),
-	)
+// notReady says why no tab may start yet, nil when one may. kiro-cli's install comes
+// first, since a tab created during the first-boot download exits 1, then the tools' start
+// pass, since kiro-cli scans PATH for language servers once, at its start, then the restore
+// of the saved tabs. A pending restore also holds the layout read, which a page takes as
+// the sign that the set of tabs is complete.
+func notReady(deps *routeDeps) *terminal.NotReady {
+	pending := deps.restoring()
+	if ready, reason := deps.kiroReady(); !ready {
+		return &terminal.NotReady{Message: reason, Restoring: pending}
+	}
+	if deps.toolsSyncing() {
+		return &terminal.NotReady{Message: "tools installing", Restoring: pending}
+	}
+	if pending {
+		return &terminal.NotReady{Restoring: true}
+	}
+	return nil
 }
 
 // registerRoutes wires the full route table on mux and returns the session manager (for
@@ -148,6 +153,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	mgrOpts := []terminal.ManagerOption{
 		terminal.WithManagerLogger(slog.Default()),
 		terminal.WithErrors(terminal.ErrorResponder(errorResponder)),
+		terminal.WithReady(func() *terminal.NotReady { return notReady(deps) }),
 		terminal.WithMaxSessions(deps.maxSessions),
 	}
 	if deps.sessionActivity != nil {
@@ -159,21 +165,7 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// The engine owns its route topology: MountAPI wires exactly its documented set,
 	// so no engine-internal route can appear on this unauthenticated surface
 	// unannounced.
-	//
-	// The create gate composes four layers, outermost first: kiro-cli install (a
-	// session created during the first-boot download exits 1), the tools boot
-	// convergence (kiro-cli scans PATH for language servers once at session start),
-	// the tab restore (restorePendingGate), then the rate limit.
-	toolsBlocked := func() (bool, string) { return deps.toolsSyncing(), "tools installing" }
-	kiroBlocked := func() (bool, string) {
-		ready, reason := deps.kiroReady()
-		return !ready, reason
-	}
-	createGate := sessionCreateGate()
-	createGate = restorePendingGate(createGate, deps.restoring, kiroBlocked, toolsBlocked)
-	createGate = composeGate(createGate, toolsBlocked)
-	createGate = composeGate(createGate, kiroBlocked)
-	mgr.MountAPI(mux, terminal.WithCreateGate(createGate))
+	mgr.MountAPI(mux)
 
 	// Tools REST surface, loopback-only. The consumer is an agent inside the
 	// container via kiro-cli's `!` shell escape; the gate checks the socket peer and
@@ -558,77 +550,6 @@ func buildCSPPolicy(sub fs.FS) (string, error) {
 		)
 	}
 	return fmt.Sprintf(cspTemplate, strings.Join(hashes, " "), styleHashes[0]), nil
-}
-
-// composeGate wraps a session-create gate with one more blocking check: while `blocked`
-// reports true, only SESSION CREATION answers 503, so kiro-cli never spawns before its
-// own install finishes or before the manifest's tools are on PATH. List/close/title
-// requests through the same doubly-mounted handler pass through, and the inner gate
-// applies once this layer clears — which is how the blocking checks and the rate
-// limit stack without knowing about each other.
-func composeGate(inner func(http.Handler) http.Handler, blocked func() (bool, string)) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		gated := inner(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost || r.URL.Path != terminal.SessionsPath {
-				gated.ServeHTTP(w, r)
-				return
-			}
-			if block, reason := blocked(); block {
-				// Retry-After matches the inner rate limit's 429 contract. A fixed short
-				// hint: neither a tools convergence nor a kiro-cli download has a
-				// predictable remaining time, so a cheap re-poll beats a computed date.
-				w.Header().Set("Retry-After", "5")
-				errorResponder(w, r, http.StatusServiceUnavailable, "not_ready", reason)
-				return
-			}
-			gated.ServeHTTP(w, r)
-		})
-	}
-}
-
-// restorePendingGate holds session creation and the layout read with 503 while pending
-// reports true, and passes every other request (the list included) to inner. The layout
-// read is held because a page reads it as the signal that the set is complete; a default
-// layout served mid-restore would be paired with a partial list. A held layout read
-// reports the first blocked outer check, since the page waits on it and never reaches
-// the create those checks gate; otherwise both answer the engine's own restore refusal.
-func restorePendingGate(inner func(http.Handler) http.Handler, pending func() bool,
-	outer ...func() (bool, string),
-) func(http.Handler) http.Handler {
-	layoutPath := terminal.SessionsSubtreePath + "layout"
-	return func(next http.Handler) http.Handler {
-		gated := inner(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			layoutRead := r.Method == http.MethodGet && r.URL.Path == layoutPath
-			held := layoutRead || (r.Method == http.MethodPost && r.URL.Path == terminal.SessionsPath)
-			if !held || !pending() {
-				gated.ServeHTTP(w, r)
-				return
-			}
-			if layoutRead {
-				if reason, block := firstBlocked(outer); block {
-					w.Header().Set("Retry-After", "5") // composeGate's hint for the same wait
-					errorResponder(w, r, http.StatusServiceUnavailable, "not_ready", reason)
-					return
-				}
-			}
-			// One second: the restore itself takes milliseconds once both outer gates
-			// open, and a longer hint would hold pages on the overlay after the tabs exist.
-			w.Header().Set("Retry-After", "1")
-			errorResponder(w, r, http.StatusServiceUnavailable, terminal.ErrorCodeRestoring, terminal.RestoringMessage)
-		})
-	}
-}
-
-// firstBlocked returns the reason of the first check that blocks, in order.
-func firstBlocked(checks []func() (bool, string)) (string, bool) {
-	for _, blocked := range checks {
-		if block, reason := blocked(); block {
-			return reason, true
-		}
-	}
-	return "", false
 }
 
 // loopbackRoutes are the routes httpserver.LoopbackOnly guards, each a path and, with

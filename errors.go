@@ -15,7 +15,6 @@ import (
 // codeSpecs are the codes this app answers that no library lists;
 // httpservertest.CheckCodeSpecs holds them to the source.
 var codeSpecs = map[errcode.Code]errcode.Spec{
-	"not_ready":        {Status: http.StatusServiceUnavailable, Remediation: "Wait for the Retry-After delay while the container finishes starting, then try again.", NoEffect: true},
 	"upload_too_large": {Status: http.StatusRequestEntityTooLarge, Remediation: "Paste a smaller image.", NoEffect: true},
 	"upload_timeout":   {Status: http.StatusRequestTimeout, Remediation: "Paste the image again on a faster connection.", NoEffect: true},
 	"invalid_filename": {Status: http.StatusBadRequest, Remediation: "Name each file pasted-<UTC timestamp>.png, .jpg or .webp, as the page does when you paste.", NoEffect: true},
@@ -25,7 +24,7 @@ var codeSpecs = map[errcode.Code]errcode.Spec{
 
 // catalog is every code the listener answers, the tools API's and the engine's
 // session routes' included, with its status and remediation. host_not_allowed
-// takes the sentence the ALLOWED_HOSTS policy words, and the entries for three
+// takes the sentence the ALLOWED_HOSTS policy words, and the entries for two
 // more of httpserver's codes restate the built-in status and flags NewCatalog
 // holds them to, with this app's words. Its codes are program data, so a
 // refusal is a bug in this file and stops the process at start.
@@ -33,7 +32,6 @@ var catalog = func() *httpwire.Catalog {
 	app := httpwire.PlainSpecs(codeSpecs)
 	maps.Copy(app, httpwire.PlainSpecs(httpserver.HostRefusalSpecs("ALLOWED_HOSTS")))
 	app[httpwire.CodeCrossOriginRefused] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Send the request from the web page itself, opened at a host name or IP that ALLOWED_HOSTS lists, localhost included. A script sends the header Sec-Fetch-Site: same-origin.", NoEffect: true, PreLookup: true}
-	app[httpwire.CodeRateLimited] = httpwire.Spec{Status: http.StatusTooManyRequests, Remediation: "Wait for the Retry-After delay, then open the tab again.", NoEffect: true, PreLookup: true}
 	app[httpwire.CodeLoopbackOnly] = httpwire.Spec{Status: http.StatusForbidden, Remediation: "Call this API from inside the container, on its loopback address.", NoEffect: true, PreLookup: true}
 	c, err := httpwire.NewCatalog(toolsSpecs(), sessionSpecs(), app)
 	if err != nil {
