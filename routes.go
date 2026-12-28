@@ -167,10 +167,9 @@ func registerRoutes(mux *http.ServeMux, deps *routeDeps, factory func(terminal.S
 	// unannounced.
 	mgr.MountAPI(mux)
 
-	// Tools REST surface, loopback-only. The consumer is an agent inside the
-	// container via kiro-cli's `!` shell escape; the gate checks the socket peer and
-	// the Host header, never forwarded headers, so it cannot be spoofed through a
-	// proxy nor reached by a DNS-rebound page.
+	// Tools REST surface, for an agent inside the container (kiro-cli's `!` shell
+	// escape), mounted behind httpserver.LoopbackOnly. It has no login:
+	// docs/tools.md "From inside a session" says who can reach it.
 	if deps.tools != nil {
 		toolsAPI := httpapi.Handler(deps.tools, toolsPath, httpapi.WithErrors(errorResponder),
 			httpapi.WithOwnOriginCheck()) // LoopbackOnly in front refuses every request a browser sends

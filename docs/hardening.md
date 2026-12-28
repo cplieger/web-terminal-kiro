@@ -46,8 +46,10 @@ webterm.example.com {
 Put `webterm.example.com` in `ALLOWED_HOSTS`. The terminal has no login of its own, so whoever reaches its port gets past the proxy's. Where the proxy runs decides how you close the port:
 
 - **In a container on the same Docker network:** delete the `ports:` lines. The example above fits this case.
-- **On the Docker host:** publish the port as `127.0.0.1:9848:9848`, and write `reverse_proxy 127.0.0.1:9848`.
+- **On the Docker host:** publish the port as `127.0.0.1:9848:9848`, and write `reverse_proxy 127.0.0.1:9848`. This needs Docker 28 or later. Before, [other machines on the same network could reach such a port](https://docs.docker.com/engine/network/port-publishing/).
 - **On another machine:** let a firewall admit only that machine to the port, and write the Docker host's address. Docker's published ports pass by some host firewalls, such as ufw, so check from a third machine that the port does not answer.
+
+Never run the proxy in this container's network namespace. The tools API admits every process in that namespace, as [From inside a session](tools.md#from-inside-a-session) explains.
 
 Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
 
