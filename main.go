@@ -1504,8 +1504,8 @@ func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPoli
 	)
 }
 
-// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
-// does not prove it came from the page's own origin: EveryWrite, since the credential
+// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write and every
+// WebSocket that does not prove it came from the page's own origin: EveryWrite, since the credential
 // here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
 // except to localhost, so a browser write there passes only by its own Origin on a Host
 // hosts lists.
