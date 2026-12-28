@@ -13,8 +13,9 @@
     "installable from a package registry toolbelt already speaks.",
     "",
     "Everything else required-tools.txt names comes from the reference:",
-    "rust-analyzer and gh (through the github-cli entry's alias) are aqua",
-    "packages, node and go are mise core: backends the compiler translates,",
+    "rust-analyzer (only the command that starts it is added here) and gh",
+    "(through the github-cli entry's alias) are aqua packages, node and go",
+    "are mise core: backends the compiler translates,",
     "uv is its own aqua entry, and the linters of a migrated install's manifest",
     "are all registry-backed.",
     "",
@@ -26,11 +27,13 @@
   "entries": {
     "typescript": {
       "source": "npm:typescript",
-      "description": "TypeScript compiler. Required by typescript-language-server."
+      "version": "6.0.3",
+      "description": "TypeScript compiler. Required by typescript-language-server, which needs a file that TypeScript 7 no longer ships, so this stays at 6.0.3."
     },
     "typescript-language-server": {
       "source": "npm:typescript-language-server",
       "lsp": true,
+      "lsp_command": ["typescript-language-server", "--stdio"],
       "requires": [
         "typescript"
       ],
@@ -39,12 +42,17 @@
     "pyright": {
       "source": "npm:pyright",
       "lsp": true,
+      "lsp_command": ["pyright-langserver", "--stdio"],
       "description": "Python LSP (Pyright)."
     },
     "gopls": {
       "source": "go:golang.org/x/tools/gopls",
       "lsp": true,
+      "lsp_command": ["gopls"],
       "description": "Go LSP."
+    },
+    "rust-analyzer": {
+      "lsp_command": ["rust-analyzer"]
     }
   }
 }

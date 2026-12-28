@@ -52,23 +52,36 @@ import (
 //go:embed static
 var staticFS embed.FS
 
-// parseTrustedProxies reads TRUSTED_PROXIES, a comma-separated list of proxy
-// addresses, each one address, into the trusted-proxy set the access log's
-// client-IP resolver consults. Unset yields nil, "trust nothing", which logs the
-// unspoofable socket peer. Fails closed: while any entry is refused, a range
-// included, no proxy is trusted, the rule httpserver's own trusted-proxy set
-// applies. The warning names the refused positions only: a compose expansion
-// mistake could put a credential in an entry.
-func parseTrustedProxies() []netip.Prefix {
-	const key = "TRUSTED_PROXIES"
-	prefixes, invalid := httpserver.ParseCIDRs(strings.Split(envx.String(envx.K(key)), ","))
-	if len(invalid) > 0 {
-		slog.Warn(key+" has refused entries; trusting no proxy until they are fixed",
-			"positions", entryPositions(invalid),
-			"hint", "give each proxy as one address, a bare IP such as 192.0.2.10 or a /32 or /128 CIDR; a range such as 10.0.0.0/8 is refused")
+// proxies answers the proxies trusted now, and nil trusts none. Read it anew for
+// each request: a trusted network leaves the host's own addresses out, and those
+// can change.
+type proxies func() []netip.Prefix
+
+func (p proxies) live() []netip.Prefix {
+	if p == nil {
 		return nil
 	}
-	return prefixes
+	return p()
+}
+
+// watchTrustedProxies reads TRUSTED_PROXIES, a comma-separated list of proxy
+// addresses and networks, and keeps the set current until ctx ends. Unset yields
+// nil: X-Forwarded-For is ignored and the socket peer is the client. A refused
+// entry counts for nothing and leaves the others alone; the warning gives
+// positions only, since a compose mistake could put a credential here.
+func watchTrustedProxies(ctx context.Context) proxies {
+	const key = "TRUSTED_PROXIES"
+	entries := strings.Split(envx.String(envx.K(key)), ",")
+	if !slices.ContainsFunc(entries, func(e string) bool { return strings.TrimSpace(e) != "" }) {
+		return nil
+	}
+	set, refused := httpserver.NewTrustedProxies(ctx, entries, slog.Default())
+	if len(refused) > 0 {
+		slog.Warn(key+" has refused entries; they count for nothing, the others are judged on their own",
+			"positions", entryPositions(refused),
+			"hint", "write a proxy as its address, such as 192.0.2.10, or as its network, such as 172.18.0.0/16; a network that names everybody, such as 0.0.0.0/0, is refused")
+	}
+	return set.Live
 }
 
 func entryPositions(indexes []int) []int {
@@ -82,21 +95,20 @@ func entryPositions(indexes []int) []int {
 // allowedHosts reads ALLOWED_HOSTS into the policy the host check and
 // crossOrigin share. Rebinding makes Origin and Host agree, so only a Host
 // allowlist closes it (CWE-346). The policy is always active: unset, blank or
-// all-refused admits only a request this machine sends to itself
+// all-refused admits only a request over loopback
 // (WithLoopbackExempt), such as the healthcheck. A refused entry is warned by
 // position only, since a compose mistake could put a credential here.
 func allowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
 	policy, refused := httpserver.ParseHostSetting(key, httpserver.SplitHostSetting(envx.String(envx.K(key))),
-		httpserver.WithLoopbackExempt(true),
-		httpserver.WithHostResponder(errorResponder))
+		httpserver.WithLoopbackExempt(true))
 	switch {
 	case len(refused.Setting) > 0:
 		slog.Warn(key+" has entries no browser-sent Host can match; dropped them, the host check stays active",
 			"positions", entryPositions(refused.Setting), "kept", policy.Size(),
-			"hint", "use bare host names or IPs only (no scheme, path or CIDR), e.g. localhost,192.0.2.5,webterm.example.com; a lone port like :9848 belongs in LISTEN_ADDR; with none kept, only a request this machine sends to itself is answered")
+			"hint", "use bare host names or IPs only (no scheme, path or CIDR), e.g. localhost,192.0.2.5,webterm.example.com; a lone port like :9848 belongs in LISTEN_ADDR; with none kept, only a request over loopback is answered")
 	case policy.Size() == 0:
-		slog.Warn(key+" is unset or blank; every host is refused, except a request this machine sends to itself, until it is listed",
+		slog.Warn(key+" is unset or blank; every host is refused until it is listed, except over loopback",
 			"hint", "set "+key+" to every host name or IP you browse to, e.g. localhost,192.0.2.5,webterm.example.com; a browser reaching a container through a published port is not on its loopback, so list localhost too")
 	}
 	return policy
@@ -127,6 +139,23 @@ func resolveScrollback() *int {
 	return &capacity
 }
 
+// resolveMaxSessions reads how many tabs can be open at once from the env var the
+// engine owns. A value it cannot use is warned about by name and the engine's default
+// stays: the limit guards the host's memory, so a typing mistake must not lift it.
+func resolveMaxSessions() int {
+	n, ok, err := envx.IntStrict(envx.K(terminal.MaxSessionsEnvVar))
+	if err != nil || n < 0 {
+		slog.Warn("ignoring an unusable limit for open tabs; using the default",
+			"env", terminal.MaxSessionsEnvVar, "default", terminal.DefaultMaxSessions,
+			"hint", "set a whole number, or 0 for no limit")
+		return terminal.DefaultMaxSessions
+	}
+	if !ok {
+		return terminal.DefaultMaxSessions
+	}
+	return n
+}
+
 // catalogRefreshKey is the env var parseCatalogRefresh interprets and names in its
 // by-name-only warning. main() reads the value under the same name from here, so
 // the key has one home.
@@ -144,24 +173,6 @@ func parseCatalogRefresh(raw string) time.Duration {
 		return 0
 	}
 	return s.Interval
-}
-
-// parseTrustedInstallUIDs decodes TRUSTED_INSTALL_UIDS, a comma-separated list of
-// numeric uids, into the identities the kiro-cli install and the tools engine may find
-// with write access to the tools tree without treating custody as broken. EMPTY BY DEFAULT, and the
-// default is the point: setting it asserts what the library's field doc requires — every
-// uid listed is already at least as privileged as this server — because one that is NOT
-// can escalate through a binary this app installs and then executes. A malformed entry
-// is DROPPED, which is fail-closed: a uid that never lands keeps the check enforcing.
-func parseTrustedInstallUIDs() []int {
-	const key = "TRUSTED_INSTALL_UIDS"
-	uids, rejected := pin.ParseIdentities(envx.String(envx.K(key)))
-	if rejected > 0 {
-		slog.Warn("dropping unusable "+key+" entries; the kiro-cli install and the tools engine keep enforcing custody against those identities",
-			"invalid_count", rejected,
-			"hint", "each entry is a single numeric uid greater than 0 (e.g. 1000,1001); root is trusted already, and every identity listed must be at least as privileged as this server")
-	}
-	return uids
 }
 
 // sessionCommand builds the per-session PTY command: `kiro-cli chat` behind a sign-in
@@ -279,10 +290,11 @@ const shutdownGrace = 5 * time.Second
 // are the strings an operator's log search matches, so changing one is a breaking
 // change to the log surface.
 const (
-	stageWorkDir = "work_dir" // the /workspace mount is absent, cannot be entered or is not a directory
-	stageStatic  = "static"   // the embedded static tree is unusable
-	stageListen  = "listen"   // the listener could not bind
-	stageServe   = "serve"    // the HTTP server exited with an error
+	stageWorkDir     = "work_dir"     // the /workspace mount is absent, cannot be entered or is not a directory
+	stageGitHubToken = "github_token" // a GitHub token variable is set and gives no token
+	stageStatic      = "static"       // the embedded static tree is unusable
+	stageListen      = "listen"       // the listener could not bind
+	stageServe       = "serve"        // the HTTP server exited with an error
 	// stageUnknown is emitted for a failure nobody attributed, so the field is
 	// ALWAYS present: an absent field would make a query distinguish "no stage"
 	// from "no match", and a new failure path that forgets to attribute itself
@@ -368,17 +380,11 @@ func workDirNotEnterable(errno error) error {
 // warnIfExposed warns when LISTEN_ADDR is not loopback: a client that can
 // reach the port gets an UNAUTHENTICATED kiro-cli PTY.
 //
-// A portless LISTEN_ADDR is classified as a bare host rather than left
-// unrecognized, so a portless loopback stays silent. Fail-public otherwise: an
-// unparseable address warns, then fails at Listen with its own error. The
+// An unparseable address warns, then fails at Listen with its own error. The
 // warning omits the address, which a miswired variable could fill with a
 // credential.
 func warnIfExposed(addr string) {
-	class := httpserver.ClassifyBind(addr)
-	if class == httpserver.BindInvalid {
-		class = httpserver.ClassifyBindHost(addr)
-	}
-	if class == httpserver.BindLoopback {
+	if !httpserver.ExposedBind(addr) {
 		return
 	}
 	slog.Warn("LISTEN_ADDR is a non-loopback address serving an UNAUTHENTICATED kiro-cli shell; front it with an authenticating reverse proxy",
@@ -411,11 +417,11 @@ func run() error {
 	// One read of the tools root, for toolbelt (ConfigDir and ToolsDir) and the
 	// kiro-cli install manager (Root). Empty outside the container.
 	kiroToolsDir := envx.String(envx.K("KIRO_CLI_TOOLS_DIR"))
-	ghToken, ghTokenEnv := githubToken()
+	ghToken, ghTokenEnv, err := githubToken()
+	if err != nil {
+		return atStage(stageGitHubToken, err)
+	}
 
-	// ONE parse for both custody checks, the tools engine's (baseTools below) and the
-	// kiro-cli install's (baseKiro): each must receive this same slice.
-	trustedInstallUIDs := parseTrustedInstallUIDs()
 	tools := startTools(baseCtx, &baseTools{
 		configDir:   configMountDir,
 		toolsDir:    kiroToolsDir,
@@ -429,10 +435,9 @@ func run() error {
 		refreshInterval: parseCatalogRefresh(envx.String(envx.K(catalogRefreshKey))),
 		githubToken:     ghToken,
 		githubTokenEnv:  ghTokenEnv,
-		trustedUIDs:     trustedInstallUIDs,
 	})
 
-	trustedProxies := parseTrustedProxies()
+	trustedProxies := watchTrustedProxies(baseCtx)
 
 	hostPolicy := allowedHosts()
 
@@ -446,17 +451,14 @@ func run() error {
 		slog.Info("appending extra kiro-cli chat flags", "chat_args_count", len(chatArgs))
 	}
 
-	// No session cap and no idle reaping: a session outliving its browser is the
-	// resume feature. The create-rate limiter in routes.go is the bound instead.
-	tainted := os.Getenv("KIRO_CLI_TOOLS_TAINTED") == "1"
+	// No idle reaping: a session outliving its browser is the resume feature. The
+	// engine's limit on open sessions and the create-rate limiter are the bounds.
 	kiro := startKiroCLI(&baseKiro{
-		version:            envx.String(envx.K("KIRO_CLI_VERSION")),
-		sha256:             envx.String(envx.K("KIRO_CLI_SHA256")),
-		sha256ARM64:        envx.String(envx.K("KIRO_CLI_SHA256_ARM64")),
-		toolsDir:           kiroToolsDir,
-		tainted:            tainted,
-		chatArgs:           chatArgs,
-		trustedInstallUIDs: trustedInstallUIDs,
+		version:     envx.String(envx.K("KIRO_CLI_VERSION")),
+		sha256:      envx.String(envx.K("KIRO_CLI_SHA256")),
+		sha256ARM64: envx.String(envx.K("KIRO_CLI_SHA256_ARM64")),
+		toolsDir:    kiroToolsDir,
+		chatArgs:    chatArgs,
 	})
 	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String(envx.K("HOME")))
 	tuning := newEngineTuning(parseHighThroughput(), envx.String(envx.K(nodeValidatedKey)), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
@@ -496,13 +498,6 @@ func run() error {
 			" rebuild the image — go generate ./... plus the Dockerfile static build. The container will crash-loop under its restart policy until it is rebuilt.)", err))
 	}
 
-	// Orphan reaping is the container init's job (`init: true`): os/exec waits only
-	// for the children this process started, so at PID 1 every orphan stays a zombie.
-	if os.Getpid() == 1 {
-		slog.Warn("running as PID 1 with no init: orphaned session processes will accumulate as zombies for the container's lifetime",
-			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
-	}
-
 	var pendingSet *terminal.SessionSet
 	if restorePending.Load() {
 		pendingSet = &set
@@ -517,6 +512,7 @@ func run() error {
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
+		maxSessions:     resolveMaxSessions(),
 		ready:           &ready,
 		kiroReady:       kiro.ready,
 		restoring:       restorePending.Load,
@@ -527,6 +523,7 @@ func run() error {
 		toolsMissing:    tools.missing,
 		containment:     startContainment(),
 		sandbox:         sandbox.state,
+		home:            homeState(envx.String(envx.K("HOME")), configMountDir),
 	}
 	build := newSessionBuilder(deps)
 	mgr := registerRoutes(mux, deps, build(nil))
@@ -611,19 +608,14 @@ const (
 )
 
 // baseKiro carries startKiroCLI's inputs: the three Renovate-pinned literals the
-// entrypoint exports, the tools tree they install into, the taint observation only
-// the entrypoint can make, this deployment's extra chat flags, and the operator's
-// install-custody trust list.
+// entrypoint exports, the tools tree they install into and this deployment's extra
+// chat flags.
 type baseKiro struct {
 	version     string
 	sha256      string
 	sha256ARM64 string
 	toolsDir    string
 	chatArgs    []string
-	// trustedInstallUIDs are the operator-declared identities whose write access
-	// to the installation tree does not break custody. Empty by default.
-	trustedInstallUIDs []int
-	tainted            bool
 }
 
 // kiroRuntime is the running kiro-cli subsystem handed to the routes. Every field
@@ -650,7 +642,8 @@ type kiroRuntime struct {
 	// rescan re-derives the active version from disk without downloading, or nil
 	// when there is no manager. It backs the loopback repair endpoint.
 	rescan func(context.Context) (bool, error)
-	// stop cancels the background install.
+	// stop cancels the background install and waits for its end, so nothing writes
+	// to the tools folder after it.
 	stop func()
 }
 
@@ -753,13 +746,14 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cleanup := newKiroDataCleanup()
-	go cleanup.watch(ctx, mgr.Version)
-	go func() {
+	var running sync.WaitGroup
+	running.Go(func() { cleanup.watch(ctx, mgr.Version) })
+	running.Go(func() {
 		// EnsureWithRetry already logs the error with the attempt count and the
 		// in-container repair hint, and nothing here could act on it: the server
 		// must stay up either way.
 		_ = mgr.EnsureWithRetry(ctx)
-	}()
+	})
 	// Copied out of cfg so the long-lived closure below owns its own value rather
 	// than a pointer into the composition root's config.
 	chatArgs := cfg.chatArgs
@@ -770,7 +764,10 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 		engineVersion: mgr.Version,
 		ready:         managedReady(mgr.Ready, cleanup),
 		rescan:        mgr.Rescan,
-		stop:          cancel,
+		stop: func() {
+			cancel()
+			running.Wait()
+		},
 	}
 }
 
@@ -806,7 +803,7 @@ func kiroSpawnEnv(env []string) []string {
 }
 
 // kiroInstallConfig is this app's install of the kiro-cli release: the profile, the
-// pins, the tools tree, the taint observation and the local policy.
+// pins, the tools tree and the local policy.
 //
 // A function rather than an inline literal so the namespace test can build a manager
 // from the EXACT configuration production runs: the collision it guards is a property
@@ -835,14 +832,6 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 		Assertions:     kiroSettings(),
 		// The probe and the assertions run before app.disableAutoupdates is set, and under any HOME.
 		Env: kiroSpawnEnv(nil),
-		// With the taint set, no pre-existing version directory may be activated at
-		// all: a forgeable sentinel is worthless evidence on a tree another host
-		// user could write. marotte deliberately leaves this UNSET — it has no
-		// hardening pass that could make the observation.
-		Untrusted: cfg.tainted,
-		// Empty by default so the library's custody check applies in full; setting
-		// it asserts what the library's own field doc requires.
-		TrustedUIDs: cfg.trustedInstallUIDs,
 	}
 }
 
@@ -852,8 +841,7 @@ func kiroInstallConfig(cfg *baseKiro) *pin.Config {
 // replace the binary whose digest was verified, so a failure withholds readiness.
 // The notification pair sends kiro-cli's alerts as OSC 9, which the page shows, and
 // the server owns tab titles.
-// Mere preferences live in kiro-cli-defaults.json instead (KIRO_DEFAULT_SETTINGS), so
-// a user's own value persists; no key may sit in both.
+// Nothing else is set: a preference is the user's, and kiro-cli's own default stands.
 func kiroSettings() []pin.Assertion {
 	gate := kiroSetting("app.disableAutoupdates", "true")
 	gate.Required = true
@@ -893,9 +881,6 @@ type baseTools struct {
 	// the zero value sends them anonymously. githubTokenEnv names the variable it came from.
 	githubToken    masked.Secret
 	githubTokenEnv string
-	// trustedUIDs are TRUSTED_INSTALL_UIDS, the users whose write access to the
-	// tools tree does not fail the engine's integrity check.
-	trustedUIDs []int
 	// bundledToolsPaths are this app's own bundled-tools files, applied by the
 	// engine over every catalog it loads. A missing file is a hard engine
 	// failure by design: the four language servers the seed names live only
@@ -989,6 +974,8 @@ type toolsStatus struct {
 	// booted reports whether the boot verdict has been recorded. Set last by
 	// recordBoot so a job transition can never overtake the verdict.
 	booted atomic.Bool
+	// broken says that tools.json cannot be used, as watchManifest last read it.
+	broken atomic.Bool
 }
 
 // newToolsStatus returns a reducer parked in the pre-verdict boot state.
@@ -1033,17 +1020,25 @@ func (s *toolsStatus) requestRecount() {
 // makes them serialized: one goroutine, so two counts can never interleave and
 // store each other's answer out of order.
 //
-// count returns the number of enabled manifest entries that are not installed.
+// count returns the number of enabled manifest entries that are not installed. A count
+// that failed is taken again every recountRetry, since a repair by hand of the file it
+// needs can end with no job that would ask for one.
 func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, error)) {
+	failed := false
 	recount := func() {
 		n, err := count()
 		if errors.Is(err, toolbelt.ErrShuttingDown) {
 			return
 		}
+		again := failed
+		failed = err != nil
 		if err != nil {
 			// Back to unknown: tools_missing is absent when the count is not known. Warn,
 			// since an operator fixes the file the error names.
 			s.missing.Store(-1)
+			if again {
+				return // said once
+			}
 			slog.Warn("tools: convergence recount failed; /healthz omits tools_missing until a recount succeeds and reports tools=degraded once the start pass ends",
 				"error", err,
 				"hint", inventoryFailureHint)
@@ -1053,14 +1048,47 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 	}
 	recount() // answer the question before the first job transition arrives
 	for {
+		var retry <-chan time.Time
+		if failed {
+			retry = time.After(recountRetry)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.poke:
 			recount()
+		case <-retry:
+			recount()
 		}
 	}
 }
+
+// watchManifest asks problem every recountRetry whether tools.json can be used, for shown:
+// a list that breaks while the server runs ends no job and no count, and /healthz reads no
+// file. The engine logs what a look finds.
+func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error) {
+	tick := time.NewTicker(recountRetry)
+	defer tick.Stop()
+	for {
+		s.broken.Store(problem() != nil)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// shown is the state for /healthz: get's, or degraded while tools.json cannot be used.
+func (s *toolsStatus) shown() string {
+	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
+		return state
+	}
+	return toolsStateDegraded
+}
+
+// recountRetry is a variable so that a test can shorten it.
+var recountRetry = 10 * time.Second
 
 // inventoryFailureHint is the repair hint of every failed inventory read. The
 // error names the file toolbelt refused: the manifest or its install record.
@@ -1138,7 +1166,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 // later counts only once someone decides it should. It governs the state VERDICT only,
 // never the convergence recount. Counted: install (also the REPAIR path, which is what
 // makes recovery observable) and reconcile. Excluded: catalog-refresh and update, whose
-// common failures change nothing on disk; uninstall and disable, which are removal —
+// common failures change nothing on disk; check-servers, which installs nothing; uninstall and disable, which are removal —
 // disable also on SUCCESS, since a clean removal storing "ok" whitewashes an unrelated
 // install failure.
 func toolsStatusCounts(kind string) bool {
@@ -1212,7 +1240,7 @@ func warnIfToolsBinUnreachable(toolsDir string) {
 	}
 	slog.Warn("the tools tree is not on PATH: every tool the manifest installs will be invisible to kiro-cli and to terminal sessions, even though /healthz will report tools=ok",
 		"tools_bin", binDir,
-		"hint", "add "+binDir+" to this process's PATH. In the container that means the image's ENV PATH (or a compose override of it) no longer leads with the tools tree entrypoint.sh hardened and exported; outside it, a bare `go run` inherits the developer's PATH, so the derived tree is expected to be absent from it.")
+		"hint", "add "+binDir+" to this process's PATH. In the container that means the image's ENV PATH (or a compose override of it) no longer leads with the tools tree entrypoint.sh exported; outside it, a bare `go run` inherits the developer's PATH, so the derived tree is expected to be absent from it.")
 }
 
 // logRootIntegrityFindings turns a toolbelt root-integrity refusal into one
@@ -1225,8 +1253,9 @@ func logRootIntegrityFindings(err error, toolsRoot string) {
 		return
 	}
 	for _, f := range unfit.Findings {
-		slog.Error("tools engine refused a managed root as unfit to execute from; it stays unmanaged until the volume is repaired",
-			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason)
+		slog.Error("the tools engine cannot use a directory of its folder and stays off",
+			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason,
+			"hint", "put a real directory there, or a link to a place inside the tools folder, then restart the container")
 	}
 }
 
@@ -1261,12 +1290,7 @@ func toolsConfig(cfg *baseTools, toolsRoot string, github toolbelt.ForgeReader, 
 		System:       []string{"git", "jq", "curl", "unzip", "xz", "ssh", "tar", "bash", "socat"},
 		Logger:       slog.Default(),
 		OnJobChanged: onJob,
-		TrustedUIDs:  cfg.trustedUIDs,
 		GitHub:       github,
-		// Refuses a managed root writable by anyone but root, this process or TrustedUIDs:
-		// toolbelt's install probe executes what it finds in <ToolsDir>/bin, as root.
-		// Additive to entrypoint.sh, which cannot see a root reshaped after it ran.
-		VerifyRootIntegrity: true,
 	}
 }
 
@@ -1350,7 +1374,13 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	switch {
 	case rerr != nil:
 		slog.Warn("tools: boot reconcile not enqueued", "error", rerr)
-		status.recordBoot(toolsStateDegraded)
+		verdict := toolsStateDegraded
+		if eng.ManifestProblem() != nil {
+			// No job failed. The count does until the list is right again, and
+			// toolsHealth reports degraded for as long.
+			verdict = toolsStateOK
+		}
+		status.recordBoot(verdict)
 		warnIfNoLSPEnabled(eng, manifestPath)
 	case !enqueued: // empty manifest: nothing to converge (v3 reports this directly)
 		status.recordBoot(toolsStateOK)
@@ -1372,13 +1402,14 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
+	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem) })
 
 	return toolsRuntime{
 		engine:      eng,
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state:       status.get,
+		state:       status.shown,
 		missing:     status.missingCount,
 	}
 }
@@ -1469,7 +1500,10 @@ func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 // the origin gate decorates a refusal; the host allowlist before the origin gate, since
 // rebinding makes Origin and Host agree; CanonicalPaths directly below it and above
 // crossOrigin, so no dot segment carries a request past the loopback exemption.
-func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
+func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPolicy *httpserver.HostPolicy) http.Handler {
+	clientIP := func(r *http.Request) string {
+		return httpserver.ClientIP(r, trustedProxies.live()...)
+	}
 	return httpserver.Chain(mux,
 		httpserver.Logging(
 			httpserver.WithLogger(slog.Default()),
@@ -1489,16 +1523,14 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 			// The session subtree logs its matched route template, never the raw path, so a
 			// session id never reaches the access log. The engine declares the prefix.
 			httpserver.WithTemplatePathsUnder(terminal.SessionsSubtreePath),
-			httpserver.WithClientIP(trustedProxies...),
+			httpserver.WithClientIPFunc(clientIP),
 		),
 		httpserver.Recoverer(httpserver.WithRecoverLogger(slog.Default()), httpserver.WithRecoverResponder(errorResponder)),
 		// The default JSON-only type list keeps the SSE stream (text/event-stream)
 		// unbuffered and identity; a /ws 101 is never a compression candidate and its
 		// hijack passes through; StaticHandler's assets arrive already gzipped.
 		httpserver.Gzip(),
-		terminal.AttachLog(slog.Default(), func(r *http.Request) string {
-			return httpserver.ClientIP(r, trustedProxies...)
-		}),
+		terminal.AttachLog(slog.Default(), clientIP),
 		httpserver.SecurityHeaders(
 			httpserver.WithCSP(csp),
 			// Untrusted child output renders clickable OSC 8 links, so COOP severs
@@ -1508,14 +1540,14 @@ func buildHandler(mux http.Handler, trustedProxies []netip.Prefix, csp string, h
 			httpserver.WithReferrerPolicy("same-origin"),
 			httpserver.WithPermissionsPolicy("camera=(), microphone=(), geolocation=()"),
 		),
-		hostPolicy.Middleware(),
+		hostPolicy.Middleware(errorResponder),
 		httpserver.CanonicalPaths(errorResponder),
 		crossOrigin(hostPolicy),
 	)
 }
 
-// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
-// does not prove it came from the page's own origin: EveryWrite, since the credential
+// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write and every
+// WebSocket that does not prove it came from the page's own origin: EveryWrite, since the credential
 // here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
 // except to localhost, so a browser write there passes only by its own Origin on a Host
 // hosts lists.

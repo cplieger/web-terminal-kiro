@@ -2,6 +2,8 @@
 
 [![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/size.json)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/cplieger/web-terminal-kiro/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/mutation.json)](https://github.com/cplieger/web-terminal-kiro/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/web-terminal-kiro/releases)
 
+> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/web-terminal-kiro/blob/main/README.md).
+
 <!-- hub-overview BEGIN -->
 Web Terminal for Kiro runs the Kiro CLI (`kiro-cli`) in your browser, from any laptop, tablet or phone, on a server you host. It shows kiro-cli's own terminal screen, with no chat layer on top.
 
@@ -35,11 +37,9 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/web-ter
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
-    # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
-    init: true
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
@@ -114,18 +114,19 @@ Settings are environment variables, read once at start, so recreate the containe
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests the container sends to itself, such as its healthcheck, and logs a warning. | _(unset)_ |
-| `TRUSTED_PROXIES` | Your reverse proxy's addresses, one IP each. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. A range such as `10.0.0.0/8` is refused, and while any entry is refused no proxy is trusted. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. | `:9848` |
+| `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
+| `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
+| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. If you name one address here, such as `192.0.2.5:9848`, put it into `ALLOWED_HOSTS` too. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
 | `WORK_DIR` | The folder each new tab starts in. It must exist. | `/workspace` |
 | `SCROLLBACK` | Lines of history kept per tab. kiro-cli clears history on each full-screen redraw, so a tab keeps at most about 3000 lines. | `100000` |
+| `MAX_SESSIONS` | How many tabs can be open at once, so that a script gone wrong does not use up the host's memory. `0` means no limit. | `50` |
 | `TOOL_CATALOG_REFRESH` | How often the tool catalog is refreshed, as a duration such as `24h`. `off` or `0` stops the schedule. | `24h` |
 | `GH_TOKEN` | A GitHub token for the tools engine's GitHub API reads, such as a tool's latest release, which raises GitHub's limit of 60 requests an hour. Every tab sees it. Takes precedence over `GITHUB_TOKEN`. | _(unset)_ |
-| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset or empty. | _(unset)_ |
-| `TRUSTED_INSTALL_UIDS` | Numeric user IDs trusted to write the folder holding kiro-cli and your tools. Leave it unset unless the startup check refuses a folder you trust. | _(unset)_ |
+| `GITHUB_TOKEN` | Read in place of `GH_TOKEN` when that one is unset. | _(unset)_ |
+| `GH_TOKEN_FILE`, `GITHUB_TOKEN_FILE` | The path of a file in the container that holds the token, in place of the variable without `_FILE`. The token stays out of every tab's environment when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set. | _(unset)_ |
 
 [Configuration](docs/configuration.md) lists four more settings and explains each.
 
@@ -153,7 +154,6 @@ Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell wit
 The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `unhealthy` while kiro-cli is still installing, or after its install or setup failed. Docker does not restart it, so you can repair it.
 
 - A new tab keeps saying `kiro-cli installing`, `kiro-cli install retrying` or `kiro-cli unavailable`. The first download needs internet access, so fix the network and restart the container.
-- The log warns `running as PID 1 with no init`. Add `init: true` to the service.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
 - A page answers `host not allowed`. Add that host name to `ALLOWED_HOSTS`.
 - The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Open the page at a name or address `ALLOWED_HOSTS` lists, `localhost` included. A script sends `Sec-Fetch-Site: same-origin`.

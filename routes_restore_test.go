@@ -152,7 +152,7 @@ func TestCreateGate_restoringLayer(t *testing.T) {
 	layout := terminal.SessionsSubtreePath + "layout"
 	expect503 := func(t *testing.T, rec *httptest.ResponseRecorder, what, reason, retry string) {
 		t.Helper()
-		code := `"code":"not_ready"`
+		code := `"code":"session_not_ready"`
 		if reason == terminal.RestoringMessage {
 			code = `"code":"` + string(terminal.ErrorCodeRestoring) + `"`
 		}

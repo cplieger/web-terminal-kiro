@@ -11,23 +11,31 @@ import (
 	"github.com/cplieger/toolbelt/v3"
 )
 
-// githubTokenKeys are the variables githubToken reads, in gh's own order for
-// github.com.
+// githubTokenKeys are the secrets githubToken reads, in gh's own order for
+// github.com, each also from the file its _FILE variable names.
 var githubTokenKeys = [...]envx.Key{envx.K("GH_TOKEN"), envx.K("GITHUB_TOKEN")}
 
 // githubToken returns the token the tools engine's GitHub API reads carry (a
 // tool's releases, release file lists and tags, and the API-version check; never
-// a download) and the name of the variable it came from, "" when neither is set.
-// Only an empty value counts as unset. The bytes are sent as set, because
-// GitHub compares them: a value net/http cannot put in a header fails each
+// a download) and the name of the variable it came from, "" when none is set. A
+// variable that is set and gives no token is an error. The bytes are sent as set,
+// because GitHub compares them: a value net/http cannot put in a header fails each
 // request rather than authenticating as something not configured.
-func githubToken() (token masked.Secret, env string) {
+func githubToken() (token masked.Secret, env string, err error) {
 	for _, k := range githubTokenKeys {
-		if v := envx.String(k); v != "" {
-			return masked.NewSecret(v), k.String()
+		token, ok, err := envx.OptionalSecret(k)
+		if err != nil {
+			return masked.Secret{}, "", err
 		}
+		if !ok {
+			continue
+		}
+		if _, fromFile, _ := envx.SecretFilePath(k); fromFile {
+			return token, k.String() + "_FILE", nil
+		}
+		return token, k.String(), nil
 	}
-	return masked.Secret{}, ""
+	return masked.Secret{}, "", nil
 }
 
 // openGitHubReader opens the read-only GitHub client that carries token, for
@@ -62,7 +70,7 @@ func announceGitHubToken(env string) {
 		return
 	}
 	slog.Info("tools: GitHub release and tag reads carry no token; GitHub allows 60 requests an hour per IP address",
-		"hint", "set GH_TOKEN to a GitHub token in the container environment to raise the limit")
+		"hint", "set GH_TOKEN, or GH_TOKEN_FILE to a file that holds it, to raise the limit")
 }
 
 // forgeLimitReporter turns the engine's forge rate-limit job failures into

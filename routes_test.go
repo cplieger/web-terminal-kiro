@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +20,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
-	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
@@ -228,17 +228,15 @@ func TestSSEStreamsThroughLoggingMiddleware(t *testing.T) {
 	t.Fatalf("SSE stream delivered no data through the logging middleware (scan err: %v)", sc.Err())
 }
 
-// sessionCreateBurst pins sessionCreateGate's burst as this app's documented
-// contract (six creates, then 429), so a tuning change has to update the docs.
+// sessionCreateBurst pins the engine's burst as this app's documented contract
+// (six creates, then 429), so a change of it has to update the docs.
 const sessionCreateBurst = 6
 
 // TestCreateRateLimit pins the create throttle as registerRoutes actually
 // wires it: a burst of POST /api/sessions through the production routes is
 // allowed, then further creates are 429'd. Driving the real mux (cmd
 // /bin/true, so sessions exit immediately) means the test fails if
-// registerRoutes stops wiring terminal.WithCreateGate(createGate) or moves
-// the mounted path — composition drift the previous direct-preset version
-// could not detect.
+// registerRoutes lifts the engine's limit or moves the mounted path.
 func TestCreateRateLimit(t *testing.T) {
 	deps := newTestDeps(false)
 	deps.cmd = staticCmd("/bin/true")
@@ -267,44 +265,9 @@ func TestCreateRateLimit(t *testing.T) {
 	}
 }
 
-// TestSessionCreateGate_refusalNamesTheRefillWait pins the throttled create's
-// wait on the wire: the gate refills one token a second, so the refusal right
-// after the burst says Retry-After 1 and retry_after_ms 1000, and one second
-// later a create passes again. synctest's clock cannot move between requests.
-func TestSessionCreateGate_refusalNamesTheRefillWait(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := sessionCreateGate()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusCreated)
-		}))
-		post := func() *httptest.ResponseRecorder {
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
-			return rec
-		}
-		for attempt := 1; attempt <= sessionCreateBurst; attempt++ {
-			if rec := post(); rec.Code != http.StatusCreated {
-				t.Fatalf("create %d = %d, want %d", attempt, rec.Code, http.StatusCreated)
-			}
-		}
-		rec := post()
-		var wait struct {
-			RetryAfterMs *int64 `json:"retry_after_ms"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &wait); rec.Code != http.StatusTooManyRequests || err != nil ||
-			rec.Header().Get("Retry-After") != "1" || wait.RetryAfterMs == nil || *wait.RetryAfterMs != 1000 {
-			t.Errorf("create past the burst = %d, Retry-After %q, body %s (decode error %v); want 429, Retry-After 1 and retry_after_ms 1000",
-				rec.Code, rec.Header().Get("Retry-After"), rec.Body.String(), err)
-		}
-		time.Sleep(time.Second)
-		if rec := post(); rec.Code != http.StatusCreated {
-			t.Errorf("create one refill later = %d, want %d", rec.Code, http.StatusCreated)
-		}
-	})
-}
-
 // TestRefusalEnvelopes pins the built-in codes the app's own routes answer on
-// the wire, with this app's words: the throttled create's rate_limited, each
-// method-agnostic mount's method_not_allowed, and a loopback route's
+// the wire, with this app's words: the throttled create's session_rate_limited
+// with its wait in the header and the body, each method-agnostic mount's method_not_allowed, and a loopback route's
 // loopback_only to a remote peer.
 func TestRefusalEnvelopes(t *testing.T) {
 	deps := newTestDeps(true)
@@ -324,19 +287,20 @@ func TestRefusalEnvelopes(t *testing.T) {
 		serve(httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
 	}
 	rec, env := serve(httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
-	const throttled = "Wait for the Retry-After delay, then open the tab again."
-	if rec.Code != http.StatusTooManyRequests || env.Code != "rate_limited" || env.Message != "session creation rate exceeded" || env.Remediation != throttled {
-		t.Errorf("create past the burst = %d %+v, want 429 rate_limited, message %q, remediation %q", rec.Code, env, "session creation rate exceeded", throttled)
+	if rec.Code != http.StatusTooManyRequests || env.Code != "session_rate_limited" || env.Remediation == "" ||
+		rec.Header().Get("Retry-After") != "1" || !strings.Contains(rec.Body.String(), `"retry_after_ms":1000`) {
+		t.Errorf("create past the burst = %d %s, Retry-After %q, want 429 session_rate_limited with a remediation and a wait of one second",
+			rec.Code, rec.Body, rec.Header().Get("Retry-After"))
 	}
 
-	for _, tc := range []struct{ method, path, message string }{
-		{http.MethodGet, kiroRescanPath, "kiro-cli rescan is POST-only"},
-		{http.MethodGet, uploadsPath, "image upload is POST-only"},
-		{http.MethodPost, healthPath, "the health check answers GET and HEAD only"},
+	for _, tc := range []struct{ method, path, allow string }{
+		{http.MethodGet, kiroRescanPath, "POST"},
+		{http.MethodGet, uploadsPath, "POST"},
+		{http.MethodPost, healthPath, "GET, HEAD"},
 	} {
 		rec, env := serve(loopbackRequest(tc.method, tc.path, ""))
-		if rec.Code != http.StatusMethodNotAllowed || env.Code != "method_not_allowed" || env.Message != tc.message {
-			t.Errorf("%s %s = %d %+v, want 405 method_not_allowed, message %q", tc.method, tc.path, rec.Code, env, tc.message)
+		if rec.Code != http.StatusMethodNotAllowed || env.Code != "method_not_allowed" || env.Remediation == "" || rec.Header().Get("Allow") != tc.allow {
+			t.Errorf("%s %s = %d %+v, Allow %q, want 405 method_not_allowed with a remediation, Allow %q", tc.method, tc.path, rec.Code, env, rec.Header().Get("Allow"), tc.allow)
 		}
 	}
 
@@ -1285,6 +1249,18 @@ func TestToolsAPI_LoopbackOnly(t *testing.T) {
 		t.Fatalf("ipv6 loopback peer: status = %d, want 200", rec.Code)
 	}
 
+	// The machine's own address on both ends is no proof: rootless Podman hands on a
+	// published port's visitors in this form.
+	req = httptest.NewRequest(http.MethodGet, "/api/tools", http.NoBody)
+	req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.0.2.5"), Port: 9848}))
+	req.RemoteAddr = "192.0.2.5:55555"
+	req.Host = "192.0.2.5:9848"
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("own address on both ends: status = %d, want 403", rec.Code)
+	}
+
 	// The documented client: kiro-cli's ! escape running `curl
 	// localhost:9848/api/tools` sends the NAME localhost, so these rows pin
 	// loopbackHost's canonical-name arm (every other case uses an IP literal),
@@ -1474,8 +1450,11 @@ func TestSessionCreateGate_ToolsSyncing(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("create during sync: body %q is not the standard envelope: %v", rec.Body.String(), err)
 	}
-	if env.Message != "tools installing" || env.Code != "not_ready" {
-		t.Fatalf("create during sync: envelope = {message:%q code:%q}, want {message:%q code:%q}", env.Message, env.Code, "tools installing", "not_ready")
+	if env.Message != "tools installing" || env.Code != "session_not_ready" {
+		t.Fatalf("create during sync: envelope = {message:%q code:%q}, want {message:%q code:%q}", env.Message, env.Code, "tools installing", "session_not_ready")
+	}
+	if got := rec.Header().Get("Retry-After"); got != "5" {
+		t.Errorf("create during sync: Retry-After = %q, want 5: the page asks again after it", got)
 	}
 
 	// Health stays reachable and reports the informational tools state.
@@ -1486,30 +1465,24 @@ func TestSessionCreateGate_ToolsSyncing(t *testing.T) {
 		t.Fatalf("health during sync = %d %s, want 200 with tools:syncing", hrec.Code, hrec.Body.String())
 	}
 
-	// Gate lifts: the composed gate passes requests through to the inner
-	// chain again. Asserted against a stub inner handler rather than the
-	// real create endpoint — spawning an actual PTY session here would
-	// leak its logging goroutines into later tests that capture
-	// slog.Default (the client-ip threading test), which the race
-	// detector rightly flags.
-	syncing.Store(false)
-	inner := 0
-	gate := composeGate(func(next http.Handler) http.Handler { return next },
-		func() (bool, string) { return syncing.Load(), "tools installing" })
-	gated := gate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		inner++
-		w.WriteHeader(http.StatusCreated)
-	}))
-	rec = httptest.NewRecorder()
-	gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
-	if rec.Code != http.StatusCreated || inner != 1 {
-		t.Fatalf("create after sync: status %d inner %d, want pass-through", rec.Code, inner)
+	// A page that asks again and again while the tools are installed spends nothing of the
+	// burst, or it would meet a second refusal once they are there.
+	for range 2 * sessionCreateBurst {
+		if rec := create(); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("create during sync = %d %s, want 503 each time", rec.Code, rec.Body)
+		}
 	}
-	syncing.Store(true)
-	rec = httptest.NewRecorder()
-	gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/sessions", http.NoBody))
-	if rec.Code != http.StatusServiceUnavailable || inner != 1 {
-		t.Fatalf("re-gated create: status %d inner %d, want 503 and no inner call", rec.Code, inner)
+	lrec := httptest.NewRecorder()
+	mux.ServeHTTP(lrec, httptest.NewRequest(http.MethodGet, terminal.SessionsPath, http.NoBody))
+	if lrec.Code != http.StatusOK {
+		t.Errorf("list during sync = %d, want 200: the tabs there are stay in reach", lrec.Code)
+	}
+
+	syncing.Store(false)
+	for i := range sessionCreateBurst {
+		if rec := create(); rec.Code != http.StatusCreated {
+			t.Fatalf("create %d after sync = %d %s, want 201", i+1, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -1521,45 +1494,6 @@ func TestBuildStaticSurface_failsLoudOnMalformedStatic(t *testing.T) {
 	fsys := fstest.MapFS{"static/index.html": &fstest.MapFile{Data: []byte(`<script src="/app.js"></script>`)}}
 	if _, _, err := buildStaticSurface(fsys); err == nil {
 		t.Fatal("buildStaticSurface returned nil error for an index.html with no inline script; the hash-pinned CSP must abort startup, not degrade silently")
-	}
-}
-
-// TestComposeGate_narrowsToCreateOnly pins the narrowing contract the gate's
-// doc comment states but no test asserts: while a dependency is unready, ONLY
-// session creation (POST terminal.SessionsPath) is 503'd — list (GET on the
-// same path) and requests to other paths pass through to the inner chain,
-// matching the engine's WithCreateGate contract (list/close/title flow
-// through the same doubly-mounted handler).
-func TestComposeGate_narrowsToCreateOnly(t *testing.T) {
-	syncing := func() (bool, string) { return true, "tools installing" }
-	identity := func(next http.Handler) http.Handler { return next }
-
-	cases := []struct {
-		name     string
-		method   string
-		path     string
-		wantCode int
-		wantNext bool
-	}{
-		{name: "POST create is gated", method: http.MethodPost, path: terminal.SessionsPath, wantCode: http.StatusServiceUnavailable, wantNext: false},
-		{name: "GET list passes through", method: http.MethodGet, path: terminal.SessionsPath, wantCode: http.StatusCreated, wantNext: true},
-		{name: "DELETE close passes through", method: http.MethodDelete, path: terminal.SessionsPath + "/abc", wantCode: http.StatusCreated, wantNext: true},
-		{name: "POST to another path passes through", method: http.MethodPost, path: healthPath, wantCode: http.StatusCreated, wantNext: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			nextHit := false
-			gated := composeGate(identity, syncing)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				nextHit = true
-				w.WriteHeader(http.StatusCreated)
-			}))
-			rec := httptest.NewRecorder()
-			gated.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, http.NoBody))
-			if rec.Code != tc.wantCode || nextHit != tc.wantNext {
-				t.Errorf("%s %s during sync = (status %d, next %v), want (%d, %v)",
-					tc.method, tc.path, rec.Code, nextHit, tc.wantCode, tc.wantNext)
-			}
-		})
 	}
 }
 
@@ -1592,68 +1526,6 @@ func TestBuildStaticSurface_failsLoudOnUnreadableStaticTree(t *testing.T) {
 	}
 	if _, _, err := buildStaticSurface(failOpenFS{FS: base, failPath: "static/broken.js"}); err == nil {
 		t.Fatal("buildStaticSurface returned nil error for a static tree with an unreadable file; an unhashable asset must abort startup, not serve a partial site")
-	}
-}
-
-// TestComposeGate_syncingResponseIncludesRetryAfter pins the syncing 503's
-// Retry-After hint, which TestSessionCreateGate_ToolsSyncing's status and
-// body assertions leave unguarded: without the header a client, a proxy, and
-// the UI's retry logic poll blind through a tools-convergence window whose
-// only bound is toolbelt's 30-minute job timeout.
-func TestComposeGate_syncingResponseIncludesRetryAfter(t *testing.T) {
-	identity := func(next http.Handler) http.Handler { return next }
-	gated := composeGate(identity, func() (bool, string) { return true, "tools installing" })(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Fatal("inner handler called while tools are syncing")
-	}))
-	rec := httptest.NewRecorder()
-	gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("syncing response status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
-	if got := rec.Header().Get("Retry-After"); got != "5" {
-		t.Errorf("syncing response Retry-After = %q, want %q", got, "5")
-	}
-}
-
-// TestComposeGate_syncingRefusalPreservesCreateBudget pins the order inside
-// composeGate: the tools-syncing refusal sits outside the create rate limit, so a
-// client retrying through a convergence window spends no tokens and a full burst
-// succeeds when the gate lifts. Swapped, a retrying UI gets 429 instead of the
-// 503 "tools installing" and then reaches convergence with an empty bucket.
-func TestComposeGate_syncingRefusalPreservesCreateBudget(t *testing.T) {
-	var syncing atomic.Bool
-	syncing.Store(true)
-	creates := 0
-	gated := composeGate(sessionCreateGate(),
-		func() (bool, string) { return syncing.Load(), "tools installing" })(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			creates++
-			w.WriteHeader(http.StatusCreated)
-		}),
-	)
-	post := func() *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
-		return rec
-	}
-
-	// More refused attempts than the burst allows: every one must be the tools
-	// 503, never the rate limit's 429.
-	for attempt := 1; attempt <= sessionCreateBurst*2; attempt++ {
-		if rec := post(); rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("refused create %d = %d, want %d (body %s)", attempt, rec.Code, http.StatusServiceUnavailable, rec.Body.String())
-		}
-	}
-	if creates != 0 {
-		t.Fatalf("inner handler ran %d times while tools were syncing, want 0", creates)
-	}
-
-	// The budget survived the refusals.
-	syncing.Store(false)
-	for attempt := 1; attempt <= sessionCreateBurst; attempt++ {
-		if rec := post(); rec.Code != http.StatusCreated {
-			t.Fatalf("create %d after the gate lifted = %d, want %d (body %s); the refused attempts must not have spent the burst", attempt, rec.Code, http.StatusCreated, rec.Body.String())
-		}
 	}
 }
 
