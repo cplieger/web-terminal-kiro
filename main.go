@@ -101,8 +101,7 @@ func entryPositions(indexes []int) []int {
 func allowedHosts() *httpserver.HostPolicy {
 	const key = "ALLOWED_HOSTS"
 	policy, refused := httpserver.ParseHostSetting(key, httpserver.SplitHostSetting(envx.String(envx.K(key))),
-		httpserver.WithLoopbackExempt(true),
-		httpserver.WithHostResponder(errorResponder))
+		httpserver.WithLoopbackExempt(true))
 	switch {
 	case len(refused.Setting) > 0:
 		slog.Warn(key+" has entries no browser-sent Host can match; dropped them, the host check stays active",
@@ -363,17 +362,11 @@ func workDirNotEnterable(errno error) error {
 // warnIfExposed warns when LISTEN_ADDR is not loopback: a client that can
 // reach the port gets an UNAUTHENTICATED kiro-cli PTY.
 //
-// A portless LISTEN_ADDR is classified as a bare host rather than left
-// unrecognized, so a portless loopback stays silent. Fail-public otherwise: an
-// unparseable address warns, then fails at Listen with its own error. The
+// An unparseable address warns, then fails at Listen with its own error. The
 // warning omits the address, which a miswired variable could fill with a
 // credential.
 func warnIfExposed(addr string) {
-	class := httpserver.ClassifyBind(addr)
-	if class == httpserver.BindInvalid {
-		class = httpserver.ClassifyBindHost(addr)
-	}
-	if class == httpserver.BindLoopback {
+	if !httpserver.ExposedBind(addr) {
 		return
 	}
 	slog.Warn("LISTEN_ADDR is a non-loopback address serving an UNAUTHENTICATED kiro-cli shell; front it with an authenticating reverse proxy",
@@ -1477,7 +1470,7 @@ func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPoli
 			httpserver.WithReferrerPolicy("same-origin"),
 			httpserver.WithPermissionsPolicy("camera=(), microphone=(), geolocation=()"),
 		),
-		hostPolicy.Middleware(),
+		hostPolicy.Middleware(errorResponder),
 		httpserver.CanonicalPaths(errorResponder),
 		crossOrigin(hostPolicy),
 	)

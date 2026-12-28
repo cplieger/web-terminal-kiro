@@ -10,20 +10,17 @@ import (
 	"time"
 
 	"github.com/cplieger/go/errcode"
-	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpserver/v3/httpservertest"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/toolbelt/v3/httpapi"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// The package writes exactly codeSpecs plus the httpserver codes it answers
-// itself, and every code the listener answers, the tools API's included,
+// The package writes exactly codeSpecs plus the engine's code it answers itself, and
+// every code the listener answers, the tools API's included,
 // reaches the client with a remediation.
 func TestCodeSpecs_matchSource(t *testing.T) {
 	written := maps.Clone(codeSpecs)
-	lib := httpserver.CodeSpecs()
-	written["method_not_allowed"] = lib["method_not_allowed"]
 	written[terminal.ErrorCodeRestoring] = terminal.CodeSpecs()[terminal.ErrorCodeRestoring]
 	httpservertest.CheckCodeSpecs(t, ".", written)
 	all := maps.Clone(codeSpecs)
