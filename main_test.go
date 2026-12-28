@@ -359,6 +359,9 @@ func TestStartTools_engineStartFailure(t *testing.T) {
 // rule for an invalid key, the parse error for a file that is not JSON. None names the
 // config dir's absolute path.
 func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 50 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
 	cases := []struct {
 		name     string
 		manifest string
@@ -398,8 +401,12 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			if rt.syncing() {
 				t.Error("syncing over an invalid tools.json; want new tabs to open")
 			}
-			if got := rt.state(); got != toolsStateDegraded {
-				t.Errorf("state = %q, want %q", got, toolsStateDegraded)
+			health := func() string {
+				missing, counted := rt.missing()
+				return toolsHealth(rt.state(), missing, counted)
+			}
+			if got := health(); got != toolsStateDegraded {
+				t.Errorf("tools on /healthz = %q, want %q", got, toolsStateDegraded)
 			}
 			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
@@ -422,9 +429,9 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 				return
 			}
 			writeToolsManifest(t, dir, `{"version":2,"tools":{}}`)
-			for deadline := time.Now().Add(time.Minute); rt.state() != toolsStateOK; time.Sleep(100 * time.Millisecond) {
+			for deadline := time.Now().Add(time.Minute); health() != toolsStateOK; time.Sleep(20 * time.Millisecond) {
 				if time.Now().After(deadline) {
-					t.Fatalf("state a minute after the repair = %q, want %q with no restart", rt.state(), toolsStateOK)
+					t.Fatalf("tools on /healthz a minute after the repair = %q, want %q with no restart", health(), toolsStateOK)
 				}
 			}
 		})

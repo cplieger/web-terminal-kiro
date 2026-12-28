@@ -998,17 +998,25 @@ func (s *toolsStatus) requestRecount() {
 // makes them serialized: one goroutine, so two counts can never interleave and
 // store each other's answer out of order.
 //
-// count returns the number of enabled manifest entries that are not installed.
+// count returns the number of enabled manifest entries that are not installed. A count
+// that failed is taken again every recountRetry, since a repair by hand of the file it
+// needs can end with no job that would ask for one.
 func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, error)) {
+	failed := false
 	recount := func() {
 		n, err := count()
 		if errors.Is(err, toolbelt.ErrShuttingDown) {
 			return
 		}
+		again := failed
+		failed = err != nil
 		if err != nil {
 			// Back to unknown: tools_missing is absent when the count is not known. Warn,
 			// since an operator fixes the file the error names.
 			s.missing.Store(-1)
+			if again {
+				return // said once
+			}
 			slog.Warn("tools: convergence recount failed; /healthz omits tools_missing until a recount succeeds and reports tools=degraded once the start pass ends",
 				"error", err,
 				"hint", inventoryFailureHint)
@@ -1018,14 +1026,23 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 	}
 	recount() // answer the question before the first job transition arrives
 	for {
+		var retry <-chan time.Time
+		if failed {
+			retry = time.After(recountRetry)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.poke:
 			recount()
+		case <-retry:
+			recount()
 		}
 	}
 }
+
+// recountRetry is a variable so that a test can shorten it.
+var recountRetry = 10 * time.Second
 
 // inventoryFailureHint is the repair hint of every failed inventory read. The
 // error names the file toolbelt refused: the manifest or its install record.
@@ -1311,7 +1328,13 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	switch {
 	case rerr != nil:
 		slog.Warn("tools: boot reconcile not enqueued", "error", rerr)
-		status.recordBoot(toolsStateDegraded)
+		verdict := toolsStateDegraded
+		if eng.ManifestProblem() != nil {
+			// No job failed. The count does until the list is right again, and
+			// toolsHealth reports degraded for as long.
+			verdict = toolsStateOK
+		}
+		status.recordBoot(verdict)
 		warnIfNoLSPEnabled(eng, manifestPath)
 	case !enqueued: // empty manifest: nothing to converge (v3 reports this directly)
 		status.recordBoot(toolsStateOK)
