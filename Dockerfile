@@ -319,7 +319,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   bash: the entrypoint (Debian's /bin/sh is dash); ca-certificates + curl: HTTPS
 #   fetches; xz-utils: .tar.xz tool archives; unzip, git, openssh-client, jq, less:
 #   terminal and kiro-cli diagnostic tools; libnss-wrapper: the passwd entry ssh
-#   needs for a compose `user:` uid; libasound2: kiro-cli dlopens it, and its
+#   needs for a compose `user:` uid; tini: see ENTRYPOINT; libasound2: kiro-cli dlopens it, and its
 #   headless zip declares no dependencies; bubblewrap + socat: kiro-cli's sandbox
 #   and proxy (dpkg-divert moves bwrap off PATH, and a later upgrade lands there).
 
@@ -351,6 +351,7 @@ RUN echo "OS package refresh: ${PKG_REFRESH}" \
     libnss-wrapper \
     openssh-client \
     socat \
+    tini \
     unzip \
     xz-utils \
     && rm -rf /var/lib/apt/lists/* \
@@ -437,4 +438,8 @@ EXPOSE 9848
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=20m \
     CMD ["/app/web-terminal-kiro", "health"]
 
-ENTRYPOINT ["/opt/web-terminal-kiro/entrypoint.sh"]
+# tini collects what a session leaves behind: a process whose parent ended goes to the
+# container's first process, and the server waits only for those it started itself. -s
+# lets it do so also behind another init, which `init: true` in compose puts first. The
+# entrypoint ends in `exec`, so the server is tini's child and gets the signals.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/opt/web-terminal-kiro/entrypoint.sh"]

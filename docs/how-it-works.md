@@ -38,9 +38,9 @@ The download runs after the server starts listening, so the web page and `/healt
 
 If an install fails for good, for example with no network on first start or a full disk, the container stays up so you can repair it. To retry the download, fix the cause and restart the container. If you repaired or restored a complete version folder under `/config/tools/kiro-cli-versions` in place, run `curl -X POST localhost:9848/api/kiro-cli/rescan` inside the container instead. It checks what is on disk again and downloads nothing. That address answers only from inside the container, like the tools commands.
 
-## init: true
+## What a session leaves behind
 
-The compose file sets `init: true`, and it is required. A kiro-cli session starts language servers, `git` processes and node runtimes whose own parent exits. Those orphans are handed to the process with ID 1, and the server waits only for the processes it started itself. Without an init, the server is process 1, and the orphans pile up as dead entries for the life of the container. The server logs a warning at startup when it runs as process 1, so a setup that leaves the line out does not fail silently.
+A kiro-cli session starts language servers, `git` processes and node runtimes whose own parent exits. The kernel hands those orphans to the container's first process. In this image that is [tini](https://github.com/krallin/tini), a small init that collects them when they end. A compose file with `init: true` keeps working and is no longer needed.
 
 ## Health
 

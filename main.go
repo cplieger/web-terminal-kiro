@@ -477,13 +477,6 @@ func run() error {
 			" rebuild the image — go generate ./... plus the Dockerfile static build. The container will crash-loop under its restart policy until it is rebuilt.)", err))
 	}
 
-	// Orphan reaping is the container init's job (`init: true`): os/exec waits only
-	// for the children this process started, so at PID 1 every orphan stays a zombie.
-	if os.Getpid() == 1 {
-		slog.Warn("running as PID 1 with no init: orphaned session processes will accumulate as zombies for the container's lifetime",
-			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
-	}
-
 	var pendingSet *terminal.SessionSet
 	if restorePending.Load() {
 		pendingSet = &set
@@ -627,7 +620,8 @@ type kiroRuntime struct {
 	// rescan re-derives the active version from disk without downloading, or nil
 	// when there is no manager. It backs the loopback repair endpoint.
 	rescan func(context.Context) (bool, error)
-	// stop cancels the background install.
+	// stop cancels the background install and waits for its end, so nothing writes
+	// to the tools folder after it.
 	stop func()
 }
 
@@ -730,13 +724,14 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cleanup := newKiroDataCleanup()
-	go cleanup.watch(ctx, mgr.Version)
-	go func() {
+	var running sync.WaitGroup
+	running.Go(func() { cleanup.watch(ctx, mgr.Version) })
+	running.Go(func() {
 		// EnsureWithRetry already logs the error with the attempt count and the
 		// in-container repair hint, and nothing here could act on it: the server
 		// must stay up either way.
 		_ = mgr.EnsureWithRetry(ctx)
-	}()
+	})
 	// Copied out of cfg so the long-lived closure below owns its own value rather
 	// than a pointer into the composition root's config.
 	chatArgs := cfg.chatArgs
@@ -747,7 +742,10 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 		engineVersion: mgr.Version,
 		ready:         managedReady(mgr.Ready, cleanup),
 		rescan:        mgr.Rescan,
-		stop:          cancel,
+		stop: func() {
+			cancel()
+			running.Wait()
+		},
 	}
 }
 

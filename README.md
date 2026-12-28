@@ -40,8 +40,6 @@ services:
     image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
-    # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
-    init: true
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
@@ -154,7 +152,6 @@ Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell wit
 The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `unhealthy` while kiro-cli is still installing, or after its install or setup failed. Docker does not restart it, so you can repair it.
 
 - A new tab keeps saying `kiro-cli installing`, `kiro-cli install retrying` or `kiro-cli unavailable`. The first download needs internet access, so fix the network and restart the container.
-- The log warns `running as PID 1 with no init`. Add `init: true` to the service.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
 - A page answers `host not allowed`. Add that host name to `ALLOWED_HOSTS`.
 - The page loads but says `Could not open a terminal`, and the browser's network panel shows `403` with the code `cross_origin_refused`. Open the page at a name or address `ALLOWED_HOSTS` lists, `localhost` included. A script sends `Sec-Fetch-Site: same-origin`.
