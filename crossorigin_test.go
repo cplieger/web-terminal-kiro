@@ -99,6 +99,45 @@ func TestCrossOriginChecksEveryWrite(t *testing.T) {
 	}
 }
 
+func TestCrossOriginChecksWebSockets(t *testing.T) {
+	t.Setenv("ALLOWED_HOSTS", "webterm.example.com")
+	listed := allowedHosts()
+	for _, tc := range []struct {
+		name, origin, site string
+		refused            bool
+	}{
+		{name: "own page over plain HTTP", origin: "http://webterm.example.com:9848"},
+		{name: "own page behind a proxy with TLS", origin: "https://webterm.example.com:9848"},
+		{name: "a script that says so", site: "same-origin"},
+		{name: "another site", origin: "https://attacker.example.net", site: "cross-site", refused: true},
+		{name: "another site over plain HTTP", origin: "http://attacker.example.net", refused: true},
+		{name: "a script that names nothing", refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hit atomic.Bool
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET "+terminal.WSPath, func(http.ResponseWriter, *http.Request) { hit.Store(true) })
+			h := buildHandler(mux, nil, "default-src 'self'", listed)
+			req := httptest.NewRequest(http.MethodGet, "http://webterm.example.com:9848"+terminal.WSPath, http.NoBody)
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			var env httpserver.ErrorResponse
+			_ = json.Unmarshal(rec.Body.Bytes(), &env)
+			if hit.Load() == tc.refused || tc.refused && (rec.Code != http.StatusForbidden || env.Code != "cross_origin_refused") {
+				t.Errorf("answered %d %q, reached the terminal %t, want refused %t", rec.Code, rec.Body.String(), hit.Load(), tc.refused)
+			}
+		})
+	}
+}
+
 // loopbackChain is the production chain over routes with the tools API and a
 // counting kiro-cli rescan hook mounted, so a test can tell a rescan that ran from
 // one that was refused.

@@ -1041,27 +1041,19 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 	}
 }
 
-// watchManifest asks problem every recountRetry whether tools.json can be used, for shown.
-// A list that breaks while the server runs ends no job and no count: the engine goes on
-// with the one it has and says nothing. The first answer is not logged here, since the
-// engine logs what it finds at its start.
-func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error, manifestPath string) {
+// watchManifest asks problem every recountRetry whether tools.json can be used, for shown:
+// a list that breaks while the server runs ends no job and no count, and /healthz reads no
+// file. The engine logs what a look finds.
+func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error) {
 	tick := time.NewTicker(recountRetry)
 	defer tick.Stop()
-	broken := problem() != nil
 	for {
-		s.broken.Store(broken)
+		s.broken.Store(problem() != nil)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
-		err := problem()
-		if err != nil && !broken {
-			slog.Error("tools: tools.json cannot be used, so the list the engine started with or last wrote stays in use until it is repaired",
-				"error", err, "manifest", manifestPath)
-		}
-		broken = err != nil
 	}
 }
 
@@ -1152,7 +1144,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 // later counts only once someone decides it should. It governs the state VERDICT only,
 // never the convergence recount. Counted: install (also the REPAIR path, which is what
 // makes recovery observable) and reconcile. Excluded: catalog-refresh and update, whose
-// common failures change nothing on disk; uninstall and disable, which are removal —
+// common failures change nothing on disk; check-servers, which installs nothing; uninstall and disable, which are removal —
 // disable also on SUCCESS, since a clean removal storing "ok" whitewashes an unrelated
 // install failure.
 func toolsStatusCounts(kind string) bool {
@@ -1388,7 +1380,7 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
-	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem, manifestPath) })
+	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem) })
 
 	return toolsRuntime{
 		engine:      eng,
@@ -1532,8 +1524,8 @@ func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPoli
 	)
 }
 
-// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write that
-// does not prove it came from the page's own origin: EveryWrite, since the credential
+// crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write and every
+// WebSocket that does not prove it came from the page's own origin: EveryWrite, since the credential
 // here is network position, never a cookie. A browser omits Sec-Fetch-Site on plain HTTP
 // except to localhost, so a browser write there passes only by its own Origin on a Host
 // hosts lists.
