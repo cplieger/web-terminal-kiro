@@ -2,8 +2,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=
 github.com/coder/websocket v1.8.17/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
-github.com/cplieger/forgeapi/v3 v3.0.0-dev.126 h1:ptv0BOwkkt5aPdHmMhER2BucUUIv+Aa3eD65UzJIwnE=
-github.com/cplieger/forgeapi/v3 v3.0.0-dev.126/go.mod h1:/VXUsE2lhJlAMjJJb4t0g+Oq9yqy29gg8OFroj17I4Q=
+github.com/cplieger/forgeapi/v3 v3.0.0-dev.132 h1:4LPr+R9uE64gEiyIzFNmW8N5vD3r20PTkwY5xgU/D/8=
+github.com/cplieger/forgeapi/v3 v3.0.0-dev.132/go.mod h1:ePoPX/bm98onELYYC8XuwVwEX6IPNjoUc3yZVnugpP8=
 github.com/cplieger/go/apptest v1.0.0-dev.27 h1:++0X+wOcD31GyDvijV2CVCrgh4xJFJ57hZfG8dCqdwY=
 github.com/cplieger/go/apptest v1.0.0-dev.27/go.mod h1:KkVUOocFNAgd3uFI6yV8gWGeINyGF4a/cgl3I+/mtPg=
 github.com/cplieger/go/envx/v3 v3.0.0-dev.24 h1:NJQsluV1ngrQX8AXWvOioPoKsqVvOuqEK08dkzXqutk=
@@ -14,8 +14,8 @@ github.com/cplieger/go/filesafe v1.3.0-dev.24 h1:qiLaMtOEIRH8B8nMfAdP8a728VY8QZj
 github.com/cplieger/go/filesafe v1.3.0-dev.24/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health/v2 v2.1.0-dev.17 h1:j+AC1HraIrXIG6ynshWO/661isXtNhAYqibMiFqLyAw=
 github.com/cplieger/go/health/v2 v2.1.0-dev.17/go.mod h1:WF3IzCD7eoeQhP68uocJZxLpbTZvmNyK6rR8QPLHCLg=
-github.com/cplieger/go/httpcache v1.2.0-dev.24 h1:/wtr2lbnYMHiu664kcLwmgklutjMZSWcCq5lSA8AB7k=
-github.com/cplieger/go/httpcache v1.2.0-dev.24/go.mod h1:NQXmp/exhXvs7N8Vg3T0fFYBtcHUgkN0nVjLtIG/n7g=
+github.com/cplieger/go/httpcache/v2 v2.0.0-dev.2 h1:ETyq+/PwnEP5R8Bha+xYFwDqanK7Om25NDCfxCBn4lY=
+github.com/cplieger/go/httpcache/v2 v2.0.0-dev.2/go.mod h1:1/x3Y+RrK2nJq6Mdn8zXyQi2mFFBjrLnQGgexft/hcw=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.43 h1:wdAp6rEj8o/JyPWVCtJhbWy4v7U1yfdwQk7mVH2Dshg=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.43/go.mod h1:nvh+GHkGyJm79sCZKY0ZHaRD1gr3AcqekwI14Gk06aw=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.85 h1:Xdgw4IgougLc17OdF5lfUoNTwbp5k2oth+xLErEZ4W4=
