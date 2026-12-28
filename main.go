@@ -952,8 +952,6 @@ type toolsStatus struct {
 	// booted reports whether the boot verdict has been recorded. Set last by
 	// recordBoot so a job transition can never overtake the verdict.
 	booted atomic.Bool
-	// broken says that tools.json cannot be used, as watchManifest last read it.
-	broken atomic.Bool
 }
 
 // newToolsStatus returns a reducer parked in the pre-verdict boot state.
@@ -1041,38 +1039,6 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 	}
 }
 
-// watchManifest asks problem every recountRetry whether tools.json can be used, for shown.
-// A list that breaks while the server runs ends no job and no count: the engine goes on
-// with the one it has and says nothing. The first answer is not logged here, since the
-// engine logs what it finds at its start.
-func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error, manifestPath string) {
-	tick := time.NewTicker(recountRetry)
-	defer tick.Stop()
-	broken := problem() != nil
-	for {
-		s.broken.Store(broken)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		err := problem()
-		if err != nil && !broken {
-			slog.Error("tools: tools.json cannot be used, so the list the engine started with or last wrote stays in use until it is repaired",
-				"error", err, "manifest", manifestPath)
-		}
-		broken = err != nil
-	}
-}
-
-// shown is the state for /healthz: get's, or degraded while tools.json cannot be used.
-func (s *toolsStatus) shown() string {
-	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
-		return state
-	}
-	return toolsStateDegraded
-}
-
 // recountRetry is a variable so that a test can shorten it.
 var recountRetry = 10 * time.Second
 
@@ -1152,7 +1118,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 // later counts only once someone decides it should. It governs the state VERDICT only,
 // never the convergence recount. Counted: install (also the REPAIR path, which is what
 // makes recovery observable) and reconcile. Excluded: catalog-refresh and update, whose
-// common failures change nothing on disk; uninstall and disable, which are removal —
+// common failures change nothing on disk; check-servers, which installs nothing; uninstall and disable, which are removal —
 // disable also on SUCCESS, since a clean removal storing "ok" whitewashes an unrelated
 // install failure.
 func toolsStatusCounts(kind string) bool {
@@ -1388,15 +1354,21 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
-	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem, manifestPath) })
 
 	return toolsRuntime{
 		engine:      eng,
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state:       status.shown,
-		missing:     status.missingCount,
+		state: func() string {
+			// A list that breaks while the server runs ends no job and no count, so
+			// each question for the health looks. The engine logs what it finds.
+			if state := status.get(); state != toolsStateOK || eng.ManifestProblem() == nil {
+				return state
+			}
+			return toolsStateDegraded
+		},
+		missing: status.missingCount,
 	}
 }
 
