@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/forgeapi/v3 v3.0.0-dev.119
 	github.com/cplieger/go/envx/v3 v3.0.0-dev.24
 	github.com/cplieger/go/errcode v1.0.0-dev.9
-	github.com/cplieger/go/filesafe v1.3.0-dev.23
+	github.com/cplieger/go/filesafe v1.3.0-dev.24
 	github.com/cplieger/go/health/v2 v2.1.0-dev.17
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.81
 	github.com/cplieger/go/httpwire v1.0.0-dev.109
@@ -34,7 +34,7 @@ require (
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.46 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.23 // indirect
 	github.com/cplieger/go/systembin v1.0.0-dev.2 // indirect
-	github.com/cplieger/go/urlform v1.3.0-dev.5 // indirect
+	github.com/cplieger/go/urlform v1.3.0-dev.6 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect

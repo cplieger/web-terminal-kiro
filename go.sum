@@ -10,8 +10,8 @@ github.com/cplieger/go/envx/v3 v3.0.0-dev.24 h1:NJQsluV1ngrQX8AXWvOioPoKsqVvOuqE
 github.com/cplieger/go/envx/v3 v3.0.0-dev.24/go.mod h1:5thj4ZKyp3VXLvv4nbdmGtDevZvtoOYxVslQhfpSw1c=
 github.com/cplieger/go/errcode v1.0.0-dev.9 h1:EiWsHdI7gobSlYHJZiY8zWpR83GqfjLBAr+z5ITMldQ=
 github.com/cplieger/go/errcode v1.0.0-dev.9/go.mod h1:ZRlFEtYmWNmee3TuFi5kHL2FIc/gqmVW43OiF6XnMsA=
-github.com/cplieger/go/filesafe v1.3.0-dev.23 h1:9+CC5snAQeHnFWnYC30Orm7Ln3iQy+VYsxjtQVRfGrc=
-github.com/cplieger/go/filesafe v1.3.0-dev.23/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
+github.com/cplieger/go/filesafe v1.3.0-dev.24 h1:qiLaMtOEIRH8B8nMfAdP8a728VY8QZj2c7dqQQExezU=
+github.com/cplieger/go/filesafe v1.3.0-dev.24/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health/v2 v2.1.0-dev.17 h1:j+AC1HraIrXIG6ynshWO/661isXtNhAYqibMiFqLyAw=
 github.com/cplieger/go/health/v2 v2.1.0-dev.17/go.mod h1:WF3IzCD7eoeQhP68uocJZxLpbTZvmNyK6rR8QPLHCLg=
 github.com/cplieger/go/httpcache v1.2.0-dev.24 h1:/wtr2lbnYMHiu664kcLwmgklutjMZSWcCq5lSA8AB7k=
@@ -50,8 +50,8 @@ github.com/cplieger/go/systembin v1.0.0-dev.2 h1:L7y6G298RdJNnroIVvHoxlbgcBAj+BQ
 github.com/cplieger/go/systembin v1.0.0-dev.2/go.mod h1:/MweZyj2SDZhr6rBokwdzpl5SHoKjB2MA10eGUXYFXk=
 github.com/cplieger/go/textsafe v1.2.0-dev.3 h1:TvyPxET3BOu9Rflte2zXyILuVtDh3Cv0vBol3RBQ/C8=
 github.com/cplieger/go/textsafe v1.2.0-dev.3/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
-github.com/cplieger/go/urlform v1.3.0-dev.5 h1:p/jRBD/uXjLkyyNHWz6zH3JVp+pj/uqUd/EBdsTTp7E=
-github.com/cplieger/go/urlform v1.3.0-dev.5/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
+github.com/cplieger/go/urlform v1.3.0-dev.6 h1:adtA91kk0MWJ8cBBRablaTCqcFyeGcrdXhG6HMJ5kr8=
+github.com/cplieger/go/urlform v1.3.0-dev.6/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.218 h1:GLGkniJc7u2c4zq4pXmpYVcMhytDB2WB3BTQD2ezeDQ=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.218/go.mod h1:d9AjXKH5WJEBKwm9/bPsCeZ3buwkEWyMms3ssMiygio=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.116 h1:GEvo3/Q5qD5EWKFMofR9ekYhKf+iV07JiUBbgLFy3rI=
