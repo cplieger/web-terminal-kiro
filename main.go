@@ -477,13 +477,6 @@ func run() error {
 			" rebuild the image — go generate ./... plus the Dockerfile static build. The container will crash-loop under its restart policy until it is rebuilt.)", err))
 	}
 
-	// Orphan reaping is the container init's job (`init: true`): os/exec waits only
-	// for the children this process started, so at PID 1 every orphan stays a zombie.
-	if os.Getpid() == 1 {
-		slog.Warn("running as PID 1 with no init: orphaned session processes will accumulate as zombies for the container's lifetime",
-			"hint", "add `init: true` to the compose service (or run with `docker run --init`) so an init at PID 1 reaps orphans; the shipped compose.yaml marks it required")
-	}
-
 	var pendingSet *terminal.SessionSet
 	if restorePending.Load() {
 		pendingSet = &set

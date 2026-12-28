@@ -4,8 +4,6 @@ services:
     image: ghcr.io/cplieger/web-terminal-kiro:latest
     container_name: web-terminal-kiro
     restart: unless-stopped
-    # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
-    init: true
 
     environment:
       # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
