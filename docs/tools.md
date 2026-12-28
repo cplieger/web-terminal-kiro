@@ -127,11 +127,14 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 
 ## When tools.json is invalid
 
-The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file, the engine installs, updates and removes nothing. Installed tools stay on `PATH` and keep working, new tabs open, and `/healthz` reports `"tools": "degraded"`. Once the file is right again, the engine goes on by itself within a few seconds. You do not have to restart the container.
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file, `/healthz` reports `"tools": "degraded"`. Installed tools stay on `PATH` and keep working, and new tabs open. You do not have to restart the container.
 
-The `ERROR` line `toolbelt: tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
+- **Invalid when the container starts:** the engine installs, updates and removes nothing. Once the file is right, it goes on by itself within a few seconds.
+- **Made invalid while the container runs:** the engine goes on with the last valid list, updates included, and your edit does not count. Once the file is right, your edit counts at the next command or at the next start.
 
-The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. While the file is invalid, a command from the section below answers `400` with the code `tool_manifest_invalid` and the same message.
+An `ERROR` line with `tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
+
+The engine reads `tools.json` again on every command from the section below. While the file is invalid, adding, changing or removing a tool answers `400` with the code `tool_manifest_invalid` and the same message. After a start with an invalid file, the list of tools answers `500` with the code `tool_inventory_failed`, and an update fails with the message in its job.
 
 ## Let new versions wait
 
@@ -146,6 +149,10 @@ An update of all tools takes the newest version of each one that is not pinned. 
 ```
 
 That gives others the time to find a broken or a poisoned release. It also holds back security fixes, so an update of one tool by its name, from the commands below, does not wait. Without the number, nothing waits.
+
+## Go back to an earlier image
+
+The engine keeps what it installed in `/config/tools/tools-state.json`. An earlier image refuses that file when it holds a field the earlier engine does not know, and then `/healthz` reports `"tools": "degraded"`. Before you start one, remove every `seen`, `source`, `refused` and `replaced` from the file, or delete the file, and the engine installs your tools again.
 
 ## From inside a session
 

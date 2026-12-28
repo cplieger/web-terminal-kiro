@@ -1362,8 +1362,32 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state:       status.get,
+		state:       toolsState(status, eng.ManifestProblem, manifestPath),
 		missing:     status.missingCount,
+	}
+}
+
+// toolsState is the state /healthz shows: status's word, degraded while tools.json cannot
+// be used. problem says that at each call, since a list that breaks while the server runs
+// ends no job and no count: the engine goes on with the last good one and says nothing.
+func toolsState(status *toolsStatus, problem func() error, manifestPath string) func() string {
+	var said atomic.Bool
+	said.Store(problem() != nil) // the engine logged it at its start
+	return func() string {
+		state := status.get()
+		err := problem()
+		if err == nil {
+			said.Store(false)
+			return state
+		}
+		if !said.Swap(true) {
+			slog.Error("tools: tools.json cannot be used, so the last good list stays in use until it is repaired",
+				"error", err, "manifest", manifestPath)
+		}
+		if state == toolsStateOK {
+			return toolsStateDegraded
+		}
+		return state
 	}
 }
 
