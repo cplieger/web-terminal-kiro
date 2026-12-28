@@ -37,7 +37,7 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/web-ter
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
     # Required. It removes the finished processes that sessions leave behind. Without it, they pile up until the container stops.
