@@ -31,11 +31,6 @@ Closing the folder does not undo what such an account has already put there. If 
 
 Terminate TLS at the proxy and require a login there: HTTP Basic auth at minimum, or forward auth with Authentik, oauth2-proxy or Caddy forward-auth for single sign-on. [Running an app behind a reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) has complete Caddy, nginx, Traefik and Nginx Proxy Manager setups for the WebSocket and the headers. Its examples add no login, so add one as below.
 
-The login protects nothing while the port can be reached without the proxy. Make the proxy the only way in:
-
-- With the proxy on the Docker host, publish the port on loopback only, `"127.0.0.1:9848:9848"` under `ports:` in compose.yaml, and point the proxy at `127.0.0.1:9848`.
-- With the proxy in a container, put both containers on one Docker network, remove the `ports:` entry, and point the proxy at `web-terminal-kiro:9848`.
-
 This Caddy site asks for a password and passes WebSocket connections through on its own:
 
 ```caddyfile
