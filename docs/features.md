@@ -41,3 +41,5 @@ The page comes from [web-terminal-ui](https://github.com/cplieger/web-terminal-u
 ## kiro-cli features in the browser
 
 The page drives kiro-cli's own terminal screen, so a feature kiro-cli shows on that screen works without any wiring in this app. That includes queue steering with `Ctrl+S`, goal runs with `/goal` and turn rewind with `/rewind`. On a phone, press Ctrl on the key bar, then the letter.
+
+KMUX, kiro-cli's screen for several chats of one project, opens inside a tab with `/kmux`. A swipe or the mouse wheel scrolls the pane you tapped or clicked last, so tap a pane first. After a restart, a tab that was in KMUX opens a fresh chat, and the KMUX project stays on disk.

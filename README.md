@@ -66,7 +66,7 @@ services:
 
 1. Save the file as `compose.yaml`, replace `192.0.2.5` in `ALLOWED_HOSTS` with the address of the server, and run `docker compose up -d` in the same folder.
 2. Open `http://<server address>:9848` from another device on your network, for example `http://192.0.2.5:9848`.
-3. In the first tab, kiro-cli prints a sign-in address and a one-time code. Open the address on any device, your phone included, and enter the code. The chat then starts in that tab.
+3. In the first tab, choose how you sign in to Kiro: with a Builder ID, Google, GitHub or your organization. kiro-cli then prints an address and a one-time code. Open the address on any device, your phone included, and enter the code. The chat then starts in that tab.
 
 Run `docker logs web-terminal-kiro`. You should see `web-terminal-kiro listening` at once, and `version active` when the kiro-cli download has finished. Until then, a new tab says `kiro-cli installing`. Without `ALLOWED_HOSTS` the log warns at start, and the server refuses every browser, one on the Docker host included, because the published port does not reach the container over its own loopback.
 
