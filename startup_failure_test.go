@@ -49,7 +49,7 @@ func runMainChild(t *testing.T) (stderr string, records []map[string]string, cod
 	} else if err != nil {
 		t.Fatalf("run child: %v", err)
 	}
-	lines := bufio.NewScanner(&out)
+	lines := bufio.NewScanner(bytes.NewReader(out.Bytes()))
 	for lines.Scan() {
 		records = append(records, logfmtFields(t, lines.Text()))
 	}
