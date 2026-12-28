@@ -952,6 +952,8 @@ type toolsStatus struct {
 	// booted reports whether the boot verdict has been recorded. Set last by
 	// recordBoot so a job transition can never overtake the verdict.
 	booted atomic.Bool
+	// broken says that tools.json cannot be used, as watchManifest last read it.
+	broken atomic.Bool
 }
 
 // newToolsStatus returns a reducer parked in the pre-verdict boot state.
@@ -1037,6 +1039,30 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 			recount()
 		}
 	}
+}
+
+// watchManifest asks problem every recountRetry whether tools.json can be used, for shown:
+// a list that breaks while the server runs ends no job and no count, and /healthz reads no
+// file. The engine logs what a look finds.
+func (s *toolsStatus) watchManifest(ctx context.Context, problem func() error) {
+	tick := time.NewTicker(recountRetry)
+	defer tick.Stop()
+	for {
+		s.broken.Store(problem() != nil)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// shown is the state for /healthz: get's, or degraded while tools.json cannot be used.
+func (s *toolsStatus) shown() string {
+	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
+		return state
+	}
+	return toolsStateDegraded
 }
 
 // recountRetry is a variable so that a test can shorten it.
@@ -1354,21 +1380,15 @@ func startTools(ctx context.Context, cfg *baseTools) toolsRuntime {
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
+	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem) })
 
 	return toolsRuntime{
 		engine:      eng,
 		closeGitHub: closeGitHub,
 		stop:        func() { cancel(); wg.Wait() },
 		syncing:     func() bool { return status.get() == toolsStateSyncing },
-		state: func() string {
-			// A list that breaks while the server runs ends no job and no count, so
-			// each question for the health looks. The engine logs what it finds.
-			if state := status.get(); state != toolsStateOK || eng.ManifestProblem() == nil {
-				return state
-			}
-			return toolsStateDegraded
-		},
-		missing: status.missingCount,
+		state:       status.shown,
+		missing:     status.missingCount,
 	}
 }
 

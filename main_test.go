@@ -442,38 +442,47 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 	}
 }
 
-// A list that breaks while the server runs ends no job: the health says so at the next
-// question all the same, the log names the problem once, and a repair needs no restart.
+// A list that breaks while the server runs ends no job: /healthz says so all the same, the
+// log names the problem once for each break and once that it is over, with no restart.
 func TestStartTools_manifestBrokenWhileRunning(t *testing.T) {
+	prev := recountRetry
+	recountRetry = 20 * time.Millisecond
+	t.Cleanup(func() { recountRetry = prev })
 	records := capture.Default(t)
 	dir := t.TempDir()
 	const good = `{"version":2,"tools":{}}`
 	writeToolsManifest(t, dir, good)
 	rt := startTools(t.Context(), &baseTools{configDir: dir, catalogPath: filepath.Join(dir, "absent-catalog.json")})
 	t.Cleanup(rt.close)
-	for deadline := time.Now().Add(time.Minute); rt.state() != toolsStateOK; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("tools on /healthz a minute after the start = %q, want %q", rt.state(), toolsStateOK)
+	await := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("not within a minute: %s; tools on /healthz = %q, log = %q", what, rt.state(), records.Messages())
+			}
 		}
 	}
+	await("ok after the start", func() bool { return rt.state() == toolsStateOK })
 
-	writeToolsManifest(t, dir, `{"version":2,"tools":{`)
-	for range 3 {
-		if got := rt.state(); got != toolsStateDegraded {
-			t.Errorf("tools on /healthz over the broken list = %q, want %q", got, toolsStateDegraded)
+	const (
+		broken = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
+		over   = "toolbelt: tools.json can be used again"
+	)
+	for n := 1; n <= 2; n++ {
+		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
+		await("degraded over the broken list", func() bool { return rt.state() == toolsStateDegraded })
+		time.Sleep(4 * recountRetry) // several more looks at the same broken file
+		if got := records.CountLevel(slog.LevelError, broken); got != n {
+			t.Errorf("Errors after break %d = %d, want one for each", n, got)
+		}
+		writeToolsManifest(t, dir, good)
+		await("ok over the repaired list", func() bool { return rt.state() == toolsStateOK })
+		if got := records.CountLevel(slog.LevelInfo, over); got != n {
+			t.Errorf("Infos after repair %d = %d, want one for each", n, got)
 		}
 	}
-	const msg = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
-	if got := records.CountLevel(slog.LevelError, msg); got != 1 {
-		t.Errorf("Errors for one break = %d, want 1; log = %q", got, records.Messages())
-	}
-	if got, _ := records.AttrValueExact(msg, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
+	if got, _ := records.AttrValueExact(broken, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
 		t.Errorf("error = %q, want it to contain %q and not the path %q", got, "parse:", dir)
-	}
-
-	writeToolsManifest(t, dir, good)
-	if got := rt.state(); got != toolsStateOK {
-		t.Errorf("tools on /healthz over the repaired list = %q, want %q with no restart", got, toolsStateOK)
 	}
 }
 
