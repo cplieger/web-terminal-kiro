@@ -179,19 +179,19 @@ RUN set -e; mkdir -p static/vendor/fonts; \
 # static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
 # app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.107
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.134
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
 # copied from the registry; a hand bump of the version re-runs scripts/repin-sha.sh.
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=330cfeb4a7af4d6a9d69e41d54cfcaa90078787b9b308671ed98f10a2bfa1920
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=b1dac64f4d10f0ca0a73b1b52e3b2422d1df36cb0f5aa1823a410b1c976c721b
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.31
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.32
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=9a8bbde72eea4f9d70f649772abf81473d111095657a044dea0786440b2cc8c2
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=c564ce07606cd92caa4b33cecba71b218e9e8dca750d99077439dbad269ddc2d
 # renovate: datasource=npm depName=@cplieger/ui
-ARG CPLIEGER_UI_VERSION=1.3.0-dev.137
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.142
 # repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
-ARG CPLIEGER_UI_SHA256=267d3c5906723760b164c16829cb1c59c244efbe120ad1ebee741641152304a3
+ARG CPLIEGER_UI_SHA256=aec080b50aa60822ce95fc90c37a6920ab43e2330afc7e198e970da96ce2aa70
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version

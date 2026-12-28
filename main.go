@@ -139,6 +139,23 @@ func resolveScrollback() *int {
 	return &capacity
 }
 
+// resolveMaxSessions reads how many tabs can be open at once from the env var the
+// engine owns. A value it cannot use is warned about by name and the engine's default
+// stays: the limit guards the host's memory, so a typing mistake must not lift it.
+func resolveMaxSessions() int {
+	n, ok, err := envx.IntStrict(envx.K(terminal.MaxSessionsEnvVar))
+	if err != nil || n < 0 {
+		slog.Warn("ignoring an unusable limit for open tabs; using the default",
+			"env", terminal.MaxSessionsEnvVar, "default", terminal.DefaultMaxSessions,
+			"hint", "set a whole number, or 0 for no limit")
+		return terminal.DefaultMaxSessions
+	}
+	if !ok {
+		return terminal.DefaultMaxSessions
+	}
+	return n
+}
+
 // catalogRefreshKey is the env var parseCatalogRefresh interprets and names in its
 // by-name-only warning. main() reads the value under the same name from here, so
 // the key has one home.
@@ -430,8 +447,8 @@ func run() error {
 		slog.Info("appending extra kiro-cli chat flags", "chat_args_count", len(chatArgs))
 	}
 
-	// No session cap and no idle reaping: a session outliving its browser is the
-	// resume feature. The create-rate limiter in routes.go is the bound instead.
+	// No idle reaping: a session outliving its browser is the resume feature. The
+	// engine's limit on open sessions and the create-rate limiter are the bounds.
 	kiro := startKiroCLI(&baseKiro{
 		version:     envx.String(envx.K("KIRO_CLI_VERSION")),
 		sha256:      envx.String(envx.K("KIRO_CLI_SHA256")),
@@ -491,6 +508,7 @@ func run() error {
 		workDir:         workDir,
 		uploadDir:       defaultUploadDir,
 		scrollback:      scrollback,
+		maxSessions:     resolveMaxSessions(),
 		ready:           &ready,
 		kiroReady:       kiro.ready,
 		restoring:       restorePending.Load,
