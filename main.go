@@ -620,7 +620,8 @@ type kiroRuntime struct {
 	// rescan re-derives the active version from disk without downloading, or nil
 	// when there is no manager. It backs the loopback repair endpoint.
 	rescan func(context.Context) (bool, error)
-	// stop cancels the background install.
+	// stop cancels the background install and waits for its end, so nothing writes
+	// to the tools folder after it.
 	stop func()
 }
 
@@ -723,13 +724,14 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cleanup := newKiroDataCleanup()
-	go cleanup.watch(ctx, mgr.Version)
-	go func() {
+	var running sync.WaitGroup
+	running.Go(func() { cleanup.watch(ctx, mgr.Version) })
+	running.Go(func() {
 		// EnsureWithRetry already logs the error with the attempt count and the
 		// in-container repair hint, and nothing here could act on it: the server
 		// must stay up either way.
 		_ = mgr.EnsureWithRetry(ctx)
-	}()
+	})
 	// Copied out of cfg so the long-lived closure below owns its own value rather
 	// than a pointer into the composition root's config.
 	chatArgs := cfg.chatArgs
@@ -740,7 +742,10 @@ func startKiroCLI(cfg *baseKiro) kiroRuntime {
 		engineVersion: mgr.Version,
 		ready:         managedReady(mgr.Ready, cleanup),
 		rescan:        mgr.Rescan,
-		stop:          cancel,
+		stop: func() {
+			cancel()
+			running.Wait()
+		},
 	}
 }
 
