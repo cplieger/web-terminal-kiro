@@ -1465,9 +1465,24 @@ func TestSessionCreateGate_ToolsSyncing(t *testing.T) {
 		t.Fatalf("health during sync = %d %s, want 200 with tools:syncing", hrec.Code, hrec.Body.String())
 	}
 
+	// A page that asks again and again while the tools are installed spends nothing of the
+	// burst, or it would meet a second refusal once they are there.
+	for range 2 * sessionCreateBurst {
+		if rec := create(); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("create during sync = %d %s, want 503 each time", rec.Code, rec.Body)
+		}
+	}
+	lrec := httptest.NewRecorder()
+	mux.ServeHTTP(lrec, httptest.NewRequest(http.MethodGet, terminal.SessionsPath, http.NoBody))
+	if lrec.Code != http.StatusOK {
+		t.Errorf("list during sync = %d, want 200: the tabs there are stay in reach", lrec.Code)
+	}
+
 	syncing.Store(false)
-	if rec := create(); rec.Code != http.StatusCreated {
-		t.Errorf("create after sync = %d %s, want 201", rec.Code, rec.Body)
+	for i := range sessionCreateBurst {
+		if rec := create(); rec.Code != http.StatusCreated {
+			t.Fatalf("create %d after sync = %d %s, want 201", i+1, rec.Code, rec.Body)
+		}
 	}
 }
 
