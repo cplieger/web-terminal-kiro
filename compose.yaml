@@ -1,7 +1,7 @@
 # Example compose for web-terminal-kiro. See the README for all configuration options and hardening.
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     container_name: web-terminal-kiro
     restart: unless-stopped
 

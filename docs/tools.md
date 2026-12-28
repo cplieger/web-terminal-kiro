@@ -26,6 +26,8 @@ The GitHub CLI is not a template. Add it by name as `"gh": {}`.
 
 Enabled language servers land on `PATH`, where kiro-cli's [code intelligence](https://kiro.dev/docs/cli/code-intelligence/) finds them. Run `/code init` once per workspace inside a session. `/code status` shows which servers it found.
 
+The server asks each language server you turned on to begin work, as an editor does: once after its own start, and again when that language server was installed anew. If one cannot, the log says `an installed language server cannot serve`, and `GET localhost:9848/api/tools` inside the container gives the reason as `server_error`. The tool stays installed.
+
 ## Add more tools by name
 
 Any name in the catalog works as an empty entry, and the engine fills in the rest:
@@ -125,11 +127,32 @@ kiro-cli's own readiness is the separate `status` and `reasons` keys.
 
 ## When tools.json is invalid
 
-The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. When the file is invalid at start, the engine does not start: until you fix the file and restart the container, the engine installs, updates and removes nothing. The commands below answer `404`, and `/healthz` reports `"tools": "degraded"`. Tools installed before the edit stay on `PATH` and keep working.
+The engine refuses the whole file, never one entry, when any part of it is invalid. A JSON syntax error, an unknown source kind, or a `probe` that is a path or a name with a `/` each makes it invalid. Until you fix the file, `/healthz` reports `"tools": "degraded"`. Installed tools stay on `PATH` and keep working, and new tabs open. You do not have to restart the container.
 
-The `ERROR` line `tools engine failed to start; continuing without it` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the byte where the last complete token ends.
+- **Invalid when the container starts:** the engine installs, updates and removes nothing. Once the file is right, it goes on by itself within a few seconds.
+- **Made invalid while the container runs:** the engine goes on, updates included, with the list it started with or last wrote itself. What you changed by hand since then does not count, a new pin included, so repair the file before you update all tools. Once the file is right, your edits count at the next command or at the next start.
 
-The engine reads `tools.json` again on every command, so an edit made while the container runs is seen at once. A valid edit applies at the next command. While the file is invalid, an add, change or remove from the commands below answers `400` with the code `tool_manifest_invalid` and the same message. Until you fix the file, the engine keeps working from the list it read at start or the one it last wrote itself. A valid edit you made by hand since then is not kept while the file is invalid.
+An `ERROR` line with `tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
+
+The engine reads `tools.json` again on every command from the section below. While the file is invalid, adding, changing or removing a tool answers `400` with the code `tool_manifest_invalid` and the same message. After a start with an invalid file, the list of tools answers `500` with the code `tool_inventory_failed`, and an update fails with the message in its job.
+
+## Let new versions wait
+
+An update of all tools takes the newest version of each one that is not pinned. To let a new version wait some days first, put the number of days beside `tools` in `tools.json`:
+
+```jsonc
+{
+  "version": 2,
+  "min_release_age_days": 7,
+  "tools": { "ripgrep": {} }
+}
+```
+
+That gives others the time to find a broken or a poisoned release. It also holds back security fixes, so an update of one tool by its name, from the commands below, does not wait. Without the number, nothing waits.
+
+## Go back to an earlier image
+
+The engine keeps what it installed in `/config/tools/tools-state.json`. An earlier image refuses that file when it holds a field the earlier engine does not know, and then `/healthz` reports `"tools": "degraded"`. Before you start one, remove every `seen`, `source`, `refused` and `replaced` from the file, or delete the file, and the engine installs your tools again.
 
 ## From inside a session
 
@@ -139,6 +162,7 @@ The same engine answers on loopback only, so the commands work from a tab or fro
 curl -s localhost:9848/api/tools | jq '.tools[] | {name, installed}'
 curl -s -X PATCH localhost:9848/api/tools/gopls -d '{"disabled": false}'   # enable + install
 curl -s -X POST  localhost:9848/api/tools -d '{"name": "ripgrep"}'         # add from the catalog
+curl -s -X POST  localhost:9848/api/tools/update -d '{"names": ["ripgrep"]}'   # update now, to the newest version
 ```
 
 `GET localhost:9848/api/tools/catalog` reports which catalog is loaded and where it came from. `POST localhost:9848/api/tools/catalog/refresh` refreshes it now. Both are loopback only.

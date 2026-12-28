@@ -91,7 +91,7 @@ The image runs as root by default, so the files the container writes to `/config
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     user: "1000:1000"
 ```
 
@@ -111,7 +111,7 @@ Web Terminal for Kiro runs with `read_only: true` as long as `tools.json` lists 
 ```yaml
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:latest
+    image: ghcr.io/cplieger/web-terminal-kiro:v5
     read_only: true
     tmpfs:
       - /tmp:exec,mode=1777,size=256m
