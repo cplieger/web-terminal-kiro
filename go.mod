@@ -18,7 +18,7 @@ require (
 	github.com/cplieger/go/slogx v1.2.0-dev.7
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.208
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.126
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.130.0.20261228055243-be46f89905cf
 	golang.org/x/sys v0.51.0
 )
 

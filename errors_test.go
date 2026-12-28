@@ -16,16 +16,13 @@ import (
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
-// The package writes exactly codeSpecs plus the engine's code it answers itself, and
-// every code the listener answers, the tools API's included,
-// reaches the client with a remediation.
+// The package writes exactly codeSpecs, and every code the listener answers, the tools
+// API's included, reaches the client with a remediation.
 func TestCodeSpecs_matchSource(t *testing.T) {
-	written := maps.Clone(codeSpecs)
-	written[terminal.ErrorCodeRestoring] = terminal.CodeSpecs()[terminal.ErrorCodeRestoring]
-	httpservertest.CheckCodeSpecs(t, ".", written)
+	httpservertest.CheckCodeSpecs(t, ".", maps.Clone(codeSpecs))
 	all := maps.Clone(codeSpecs)
 	maps.Copy(all, httpapi.CodeSpecs())
-	for _, code := range []errcode.Code{"host_not_allowed", "rate_limited", "too_many_auth_failures", "cross_origin_refused", "loopback_only", "method_not_allowed", "internal_error"} {
+	for _, code := range []errcode.Code{"host_not_allowed", "too_many_auth_failures", "cross_origin_refused", "loopback_only", "method_not_allowed", "internal_error"} {
 		all[code] = errcode.Spec{}
 	}
 	for code := range all {
@@ -45,14 +42,14 @@ func TestCatalogOwnsEngineCodes(t *testing.T) {
 	}
 }
 
-// The three httpserver codes this app rewords carry its words, so an entry keyed
+// The two httpserver codes this app rewords carry its words, so an entry keyed
 // by the wrong constant, or a dropped one, cannot leave the built-in words in place.
 func TestCatalogRewordsServerCodes(t *testing.T) {
 	base, err := httpwire.NewCatalog()
 	if err != nil {
 		t.Fatalf("NewCatalog() error: %v", err)
 	}
-	for _, code := range []errcode.Code{"cross_origin_refused", "rate_limited", "loopback_only"} {
+	for _, code := range []errcode.Code{"cross_origin_refused", "loopback_only"} {
 		t.Run(string(code), func(t *testing.T) {
 			got, _ := catalog.Lookup(code)
 			builtin, _ := base.Lookup(code)

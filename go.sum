@@ -54,8 +54,8 @@ github.com/cplieger/go/urlform v1.3.0-dev.5 h1:p/jRBD/uXjLkyyNHWz6zH3JVp+pj/uqUd
 github.com/cplieger/go/urlform v1.3.0-dev.5/go.mod h1:YkfZlnh8zFjWs7RuwHuM9NGEDQPX0tZPx+TSou+LU/U=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.208 h1:2gpvaMUjQ2c6QNxTDJyasueaW9HhQvqOmuHbnjNb9FQ=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.208/go.mod h1:4OzCn1GhQd9Pt0uX31CHpe8ETfrNWHEC7VnueeVpRfY=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.126 h1:JQ5FmlSzLsHrcsGzKItK+JEiazTQH87TP8Flfbrfm4I=
-github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.126/go.mod h1:TIvmjL3tjQroTg3h8sSngK5EkEF6Qb5HgAjP8bm0HmE=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.130.0.20261228055243-be46f89905cf h1:fHsZJwUBH47DUsQn9zwC7xq8q/qpD4fnH55O1dCDgDU=
+github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.130.0.20261228055243-be46f89905cf/go.mod h1:TIvmjL3tjQroTg3h8sSngK5EkEF6Qb5HgAjP8bm0HmE=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
 github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/expr-lang/expr v1.18.2 h1:GKxKdrmk6zPdYUPR4jgQgkKSuoKcZRv0RWd9njNFbrc=

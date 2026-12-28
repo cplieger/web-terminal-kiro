@@ -1301,8 +1301,8 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 // converging install, then a failed catalog refresh that must leave the verdict.
 // /healthz's tools field follows the job verdict only while nothing is missing,
 // so the repair alone leaves it degraded. After each install stage the
-// session-create gate stays lifted (composeGate with rt.syncing, the predicate
-// registerRoutes installs) and kiro-cli readiness keeps health at 200.
+// session-create gate stays lifted (notReady over rt.syncing, as registerRoutes
+// asks it) and kiro-cli readiness keeps health at 200.
 func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skipf("bash unavailable; the manual install below is the offline success path: %v", err)
@@ -1324,24 +1324,13 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	}
 	t.Cleanup(rt.close)
 
-	// The create gate, driven by the production predicate. A real POST would
-	// spawn a PTY whose logging goroutines leak into later capture tests, so
-	// the inner handler is a stub.
-	inner := 0
-	gated := composeGate(
-		func(next http.Handler) http.Handler { return next },
-		func() (bool, string) { return rt.syncing(), "tools installing" },
-	)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		inner++
-		w.WriteHeader(http.StatusCreated)
-	}))
-
 	// kiro-cli readiness: a stub this test never flips, so any change in the
 	// health status field would have to come from the tools reducer.
 	var kiroReadyCalls atomic.Int64
 	deps := newTestDeps(true)
 	deps.toolsState = rt.state
 	deps.toolsMissing = rt.missing
+	deps.toolsSyncing = rt.syncing
 	deps.kiroReady = func() (bool, string) {
 		kiroReadyCalls.Add(1)
 		return true, ""
@@ -1365,12 +1354,8 @@ func TestStartTools_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 		if rt.syncing() {
 			t.Fatalf("%s: the session-create gate re-closed; the reducer must not be able to reach it", stage)
 		}
-		before := inner
-		rec := httptest.NewRecorder()
-		gated.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, terminal.SessionsPath, http.NoBody))
-		if rec.Code != http.StatusCreated || inner != before+1 {
-			t.Fatalf("%s: session create = %d (body %s), want 201 pass-through; the tools field must never gate creation",
-				stage, rec.Code, rec.Body.String())
+		if why := notReady(deps); why != nil {
+			t.Errorf("%s: a new tab waits for %+v, want none waiting", stage, *why)
 		}
 		hrec := httptest.NewRecorder()
 		health(hrec, httptest.NewRequest(http.MethodGet, "/healthz", http.NoBody))
