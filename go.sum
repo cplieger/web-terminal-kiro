@@ -38,8 +38,8 @@ github.com/cplieger/go/ratelimit v1.0.0-dev.2 h1:SH/IRHhsajeOA80Z/rGtS2WZKmAMGhi
 github.com/cplieger/go/ratelimit v1.0.0-dev.2/go.mod h1:OyGXUPuCd39L6un2HobipPHQagNgHeNnCnAuK+bXo+k=
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.32 h1:PtgFNs+35Bh/BKAJZsd2kywp+rXqmCeh8cgiFq4qPDA=
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.32/go.mod h1:9f3j5PpQcINnkaI6CVt2Mu+Z4DYvu5urOEd7IVAMzWs=
-github.com/cplieger/go/sealed/v2 v2.0.0-dev.21 h1:VJMHps+eaCEQnyVxbouk+RsijUXjHzq9i9qQLxfq7oc=
-github.com/cplieger/go/sealed/v2 v2.0.0-dev.21/go.mod h1:hZhwz8gPxliBRoTKmIhOv6VDD6e6X2tFEViEIqi3Ios=
+github.com/cplieger/go/sealed/v2 v2.0.0-dev.22 h1:J0TfDGN9JJ8aX3pdPLXKn8c4QG2JHHX8aTvSbZ0JuVA=
+github.com/cplieger/go/sealed/v2 v2.0.0-dev.22/go.mod h1:187M+dfXLy6lPcTqsV2vwolosHPJMlXEjq1K0wa3XBM=
 github.com/cplieger/go/slogx v1.2.0-dev.8 h1:yD0oye2EVMZpjTUQDBfQLZD1TWN8TjQhm4o0uOy5CYE=
 github.com/cplieger/go/slogx v1.2.0-dev.8/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.49 h1:w3p3tpdkJV6p7/pWWj06JGpirVym6RqDzR1m0/+R+3I=
