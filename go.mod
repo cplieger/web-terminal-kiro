@@ -17,7 +17,7 @@ require (
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.34
 	github.com/cplieger/go/slogx v1.2.0-dev.8
 	github.com/cplieger/go/textsafe v1.2.0-dev.4
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.228
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.232
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.134
 	golang.org/x/sys v0.51.0
 )
