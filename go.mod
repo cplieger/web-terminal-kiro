@@ -12,7 +12,7 @@ require (
 	github.com/cplieger/go/kirocli v1.0.0-dev.9
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.35
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.234
-	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.145
+	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.147
 	golang.org/x/sys v0.51.0
 )
 
