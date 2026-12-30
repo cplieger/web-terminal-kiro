@@ -40,6 +40,6 @@ func TestAStartShowsNoSettingsValue(t *testing.T) {
 	t.Run("the file with the token", func(t *testing.T) {
 		t.Setenv("WORK_DIR", t.TempDir())
 		t.Setenv("GH_TOKEN", "")
-		run(t, []string{"GH_TOKEN_FILE"}, nil)
+		run(t, []string{"GH_TOKEN_FILE", "LISTEN_ADDR"}, nil) // the address ends the start, the file does not
 	})
 }
