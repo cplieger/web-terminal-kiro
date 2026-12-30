@@ -23,6 +23,10 @@ import (
 // binary, as the launch's record check, as the fake kiro-cli, or as main itself.
 func TestMain(m *testing.M) {
 	if len(os.Args) >= 2 && os.Args[1] == mainChildArg && os.Getenv(mainChildEnv) == "1" {
+		if realConfig() {
+			fmt.Fprintln(os.Stderr, "refused:", configMountDir, "exists, and the server under test would use what lies there")
+			os.Exit(1)
+		}
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 		main()
 		return
