@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/envx/v3"
+	"github.com/cplieger/go/core/envx"
 	"golang.org/x/sys/unix"
 )
 

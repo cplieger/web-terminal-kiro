@@ -22,8 +22,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/toolbelt/v3/pin"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"

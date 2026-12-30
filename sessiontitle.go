@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/kirocli"
-	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 )
 
