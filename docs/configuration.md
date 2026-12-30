@@ -24,7 +24,7 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 | --- | --- | --- |
 | `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
 | `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. If you name one address here, such as `192.0.2.5:9848`, the server also answers on `127.0.0.1` inside the container, for its own healthcheck and the commands for tools. | `:9848` |
+| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. To open the page at an address you name here, such as `192.0.2.5:9848`, list it in `ALLOWED_HOSTS`. The healthcheck needs no entry. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |
@@ -44,7 +44,7 @@ Leave `KIRO_HOME` unset. kiro-cli reports a tab's conversation only when its hom
 
 List the exact names and addresses you type in the browser, for example `localhost,192.0.2.5,webterm.example.com`. Use bare names and addresses only, with no scheme, path or CIDR range such as `192.0.2.0/24`. This list is the check that stops DNS rebinding, described in [Security](hardening.md).
 
-A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. Any other name or address needs to be in the list, also the one `LISTEN_ADDR` names. An uptime prober from outside must use a name in the list.
+A request that is loopback on both ends is always admitted, so the healthcheck and commands run inside the container keep working. Both the client address and the `Host` must be loopback for that, as with `127.0.0.1:9848` or `localhost:9848`. Any other name or address needs to be in the list, also the one `LISTEN_ADDR` names. Only `/healthz` answers there without an entry, for the healthcheck. An uptime prober from outside must use a name in the list.
 
 A request to a host the list does not name is refused with `403` and the code `host_not_allowed`, reads and writes alike, over HTTPS too, except the loopback requests described above. A write to a listed host, such as opening, renaming or closing a tab or pasting an image, must also show it comes from the page itself, or it is refused with `403` and the code `cross_origin_refused`. A browser marks a write to an `https` or `localhost` address with `Sec-Fetch-Site: same-origin`, which passes. It sends no such header to a plain-HTTP LAN address such as `http://192.0.2.5:9848`, so there the write passes only when its `Origin` is the address it was sent to and that name or IP is in the list. A script that writes to the page's routes sends `Sec-Fetch-Site: same-origin`. The tools commands and the kiro-cli rescan inside the container need no header.
 
@@ -62,7 +62,7 @@ A malformed entry is refused, and so is a network that names everybody, such as 
 
 ## LISTEN_ADDR
 
-If you name one address or host name, such as `192.0.2.5:9848`, the server also listens on `127.0.0.1` at the same port inside the container. The image's healthcheck and the [tools commands](tools.md#from-inside-a-session) ask there. If another program already holds that port, as can happen with host networking, the log warns, the container reports `unhealthy`, and the tools commands do not work. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
+The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. To open the page at an address you name here, such as `192.0.2.5:9848`, list it in `ALLOWED_HOSTS`. The server then also answers the [tools commands](tools.md#from-inside-a-session), and nothing else, on `127.0.0.1` at the same port. If another program holds that port there, as can happen with host networking, the log warns, and the commands reach that program. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
 
 ## KIRO_CLI_CHAT_ARGS
 
