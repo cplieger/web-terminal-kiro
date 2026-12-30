@@ -20,9 +20,7 @@ import (
 // /healthz answer and say so, and only a new tab waits. The stand-in's version
 // check holds the installation until the test lets it go on.
 func TestPortAnswersWhileKiroCLIIsBeingInstalled(t *testing.T) {
-	if _, err := os.Stat(configMountDir); err == nil {
-		t.Skipf("%s exists: the real server would use what lies there", configMountDir)
-	}
+	skipBesideRealConfig(t)
 	fixture := newNSEnv(t)
 	hold := filepath.Join(t.TempDir(), "install-may-go-on")
 	fixture.writeScript(filepath.Join(fixture.plantOwnVersion(), nsTool), `case "$1" in --version)

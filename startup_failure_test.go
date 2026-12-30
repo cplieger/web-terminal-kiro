@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -17,6 +18,23 @@ import (
 	"github.com/cplieger/go/core/slogx/capture"
 	"golang.org/x/sys/unix"
 )
+
+// realConfig reports whether this machine has the folder the server keeps its data in.
+// The server under test takes it for its own: it moves a file it cannot read aside and
+// makes folders, also in a container that runs another app.
+func realConfig() bool {
+	_, err := os.Lstat(configMountDir)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// skipBesideRealConfig belongs in front of every start of the real server. TestMain
+// refuses one that comes without it.
+func skipBesideRealConfig(t *testing.T) {
+	t.Helper()
+	if realConfig() {
+		t.Skipf("%s exists: the server under test would use what lies there", configMountDir)
+	}
+}
 
 // mainChildEnv and mainChildArg together make the test binary run main instead
 // of the tests (TestMain), so a subprocess test exercises the real exit path and
@@ -34,6 +52,7 @@ const failedStartMsg = "web-terminal-kiro exited with error"
 // that never exits instead of hanging the run until go test's own timeout.
 func runMainChild(t *testing.T) (stderr string, records []map[string]string, code int) {
 	t.Helper()
+	skipBesideRealConfig(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], mainChildArg) // #nosec G204 -- the test binary itself
