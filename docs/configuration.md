@@ -62,7 +62,7 @@ A malformed entry is refused, and so is a network that names everybody, such as 
 
 ## LISTEN_ADDR
 
-The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. To open the page at an address you name here, such as `192.0.2.5:9848`, list it in `ALLOWED_HOSTS`. The server then also answers the [tools commands](tools.md#from-inside-a-session), and nothing else, on `127.0.0.1` at the same port. If another program holds that port there, as can happen with host networking, the log warns, and the commands reach that program. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
+The image's healthcheck asks `/healthz` at the host and port this value names, or on `127.0.0.1` when the host part is empty, `0.0.0.0` or `::`. To open the page at an address you name here, such as `192.0.2.5:9848`, list it in `ALLOWED_HOSTS`. The server then also answers the [tools commands](tools.md#from-inside-a-session) and the kiro-cli rescan, and nothing else, on `127.0.0.1` at the same port. If another program holds that port there, the log warns, and the commands reach that program. With host networking, an empty host part opens the port on every address of the host, so close it there with the host's firewall. Limit who can reach the port with the published port, for example `127.0.0.1:9848:9848`, or with a reverse proxy.
 
 ## KIRO_CLI_CHAT_ARGS
 

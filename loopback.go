@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/httpwire"
 )
 
 const ownLoopback = "127.0.0.1"
@@ -25,14 +24,14 @@ func serveToolCommands(ctx context.Context, ln net.Listener, srv *http.Server) {
 	addr := net.JoinHostPort(ownLoopback, strconv.Itoa(bound.Port))
 	local, err := httpserver.Listen(ctx, httpserver.ListenSetting{Name: "LISTEN_ADDR", Addr: addr})
 	if err != nil {
-		slog.Warn("tools: another program holds the port of LISTEN_ADDR on 127.0.0.1, so the commands for tools reach that program instead",
+		slog.Warn("tools: another program holds the port of LISTEN_ADDR on 127.0.0.1, so a command for tools reaches that program instead",
 			"error", err, "hint", "name another port in LISTEN_ADDR")
 		return
 	}
 	whole := srv.Handler
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := loopbackSurface(r.URL.Path); !ok {
-			errorResponder(w, r, http.StatusNotFound, httpwire.CodeNotFound, "only the commands for tools are answered at this address")
+			http.NotFound(w, r)
 			return
 		}
 		whole.ServeHTTP(w, r)
