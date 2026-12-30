@@ -536,14 +536,15 @@ func run() error {
 
 	// WithSlogErrorLog keeps net/http's own diagnostics in the slog stream; Warn, not
 	// Error, since net/http's accept path retries itself.
-	srv := httpserver.New(
-		buildHandler(mux, trustedProxies, cspPolicy, hostPolicy),
-		httpserver.WithSlogErrorLog(slog.LevelWarn),
-	)
-	// BaseContext hands every request a context the WithPreDrain hook below
-	// cancels on shutdown; see that hook for why cancelling baseCtx rather than
-	// srv.Shutdown is what unblocks the always-open SSE stream.
-	srv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+	handler := buildHandler(mux, trustedProxies, cspPolicy, hostPolicy)
+	newServer := func() *http.Server {
+		srv := httpserver.New(handler, httpserver.WithSlogErrorLog(slog.LevelWarn))
+		// BaseContext hands every request a context the WithPreDrain hook below
+		// cancels on shutdown; see that hook for why cancelling baseCtx rather than
+		// srv.Shutdown is what unblocks the always-open SSE stream.
+		srv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+		return srv
+	}
 
 	// Bound to baseCtx, which the pre-drain hook cancels.
 	go pollers.run(baseCtx, mgr)
@@ -571,7 +572,8 @@ func run() error {
 
 	// The pre-drain hook flips readiness false and cancels baseCtx, which ends the
 	// open /api/sessions/events streams; srv.Shutdown does not interrupt them.
-	if err := httpserver.Run(ctx, srv, ln,
+	serveToolCommands(ctx, ln, newServer())
+	if err := httpserver.Run(ctx, newServer(), ln,
 		httpserver.WithTeardown(shutdownSessions),
 		httpserver.WithShutdownGrace(shutdownGrace),
 		httpserver.WithPreDrain(func(context.Context) {
@@ -1540,10 +1542,27 @@ func buildHandler(mux http.Handler, trustedProxies proxies, csp string, hostPoli
 			httpserver.WithReferrerPolicy("same-origin"),
 			httpserver.WithPermissionsPolicy("camera=(), microphone=(), geolocation=()"),
 		),
-		hostPolicy.Middleware(errorResponder),
+		hostGate(hostPolicy, listenAddr()),
 		httpserver.CanonicalPaths(errorResponder),
 		crossOrigin(hostPolicy),
 	)
+}
+
+// hostGate is hosts' check, and lets the image's healthcheck in where it asks: a request for
+// /healthz whose Host is the address in addr, LISTEN_ADDR, which ALLOWED_HOSTS need not name.
+func hostGate(hosts *httpserver.HostPolicy, addr string) httpserver.Middleware {
+	host, _, _ := net.SplitHostPort(addr) // an address that cannot be split fails at its bind
+	own, _ := httpserver.ParseHostSetting("LISTEN_ADDR", []string{host})
+	return func(next http.Handler) http.Handler {
+		checked := hosts.Middleware(errorResponder)(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == healthPath && own.Allows(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			checked.ServeHTTP(w, r)
+		})
+	}
 }
 
 // crossOrigin refuses, with the cross_origin_refused envelope, every unsafe write and every

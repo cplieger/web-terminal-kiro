@@ -156,7 +156,7 @@ The engine keeps what it installed in `/config/tools/tools-state.json`. An earli
 
 ## From inside a session
 
-The same engine answers on loopback only, so the commands work from a tab or from kiro-cli itself. They need the server to listen there, so do not name another address in [`LISTEN_ADDR`](configuration.md#listen_addr).
+The same engine answers on loopback only, so the commands work from a tab or from kiro-cli itself. That holds also when [`LISTEN_ADDR`](configuration.md#listen_addr) names another address.
 
 ```bash
 curl -s localhost:9848/api/tools | jq '.tools[] | {name, installed}'
