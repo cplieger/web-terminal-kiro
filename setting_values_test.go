@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -30,9 +29,6 @@ func TestAStartShowsNoSettingsValue(t *testing.T) {
 	}
 	t.Run("the folder", func(t *testing.T) { run(t, []string{"WORK_DIR"}, nil) })
 	t.Run("everything else", func(t *testing.T) {
-		if _, err := os.Stat(configMountDir); err == nil {
-			t.Skipf("%s exists: the real server would use what lies there", configMountDir)
-		}
 		t.Setenv("WORK_DIR", t.TempDir())
 		run(t, []string{
 			"ALLOWED_HOSTS", "TRUSTED_PROXIES", "SCROLLBACK", "MAX_SESSIONS", "LOG_LEVEL",
