@@ -127,7 +127,7 @@ func TestResolveScrollback(t *testing.T) {
 		// offer paging, and the browser's fallback then retains MORE than the
 		// operator asked to save. Clamped up by the ENGINE, which says so.
 		{name: "below the paging floor clamps up and the engine says so", raw: "7", want: new(terminal.MinPagingCapacity), wantWarns: 1, rawMustStayOut: true},
-		{name: "beyond the engine's largest depth clamps down and the engine says so", raw: "50000000", want: new(1_000_000), wantWarns: 1, rawMustStayOut: true},
+		{name: "a depth that no session reaches is taken as it is", raw: "50000000", want: new(50_000_000)},
 		{name: "negative is not reachable via the ring and reads as disabled", raw: "-7039187", want: new(0), wantWarns: 1, rawMustStayOut: true},
 	}
 	for _, tc := range tests {

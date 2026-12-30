@@ -5,6 +5,7 @@ import {
   localScrollbackStorage,
   type CreateTerminalOptions,
 } from "@cplieger/web-terminal-ui";
+import { settingsMenu } from "@cplieger/web-terminal-ui/features/settings-menu";
 import { presetAgentTabbed } from "@cplieger/web-terminal-ui/presets";
 import type { PublicThemeToken } from "@cplieger/web-terminal-ui/style-contract";
 
@@ -63,7 +64,10 @@ const options: CreateTerminalOptions = {
   // this), and the icons must be regenerated if a --status-* token below changes.
   // imagePaste comes first so its Ctrl+Shift+V handler outranks the preset's
   // text-only clipboard one.
-  features: () => [imagePaste(), ...presetAgentTabbed({ attentionIcons: true })],
+  features: () => [
+    imagePaste(),
+    ...presetAgentTabbed({ attentionIcons: true, settings: settingsMenu() }),
+  ],
   // Restore each tab's scrollback from localStorage instead of pulling it back
   // over the wire; @cplieger/web-terminal-ui's docs/scrollback-persistence.md
   // has the mechanism, and docs/hardening.md "Stored scrollback" states what

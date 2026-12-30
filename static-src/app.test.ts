@@ -56,6 +56,9 @@ vi.mock("@cplieger/web-terminal-ui", () => ({
   createTerminal: createTerminalMock,
   localScrollbackStorage: localScrollbackStorageMock,
 }));
+vi.mock("@cplieger/web-terminal-ui/features/settings-menu", () => ({
+  settingsMenu: () => "the-settings-menu",
+}));
 vi.mock("@cplieger/web-terminal-ui/presets", () => ({
   presetAgentTabbed: presetAgentTabbedMock,
 }));
@@ -456,7 +459,10 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
       features: () => readonly unknown[];
     };
     const features = passed.features();
-    expect(presetAgentTabbedMock).toHaveBeenCalledExactlyOnceWith({ attentionIcons: true });
+    expect(presetAgentTabbedMock).toHaveBeenCalledExactlyOnceWith({
+      attentionIcons: true,
+      settings: "the-settings-menu",
+    });
     // The image-paste feature leads the list: its Ctrl+Shift+V handler must
     // register before the preset's clipboard feature claims the key.
     expect(features).toEqual([expect.objectContaining({ name: "image-paste" }), "preset-features"]);
