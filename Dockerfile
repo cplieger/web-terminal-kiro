@@ -194,9 +194,9 @@ ARG CPLIEGER_UI_VERSION=1.3.0-dev.163
 ARG CPLIEGER_UI_SHA256=8e8c8b1bd5762b5fdfd91eb72642a9689caa04a811af999e5f9896a749b37393
 # The forms of ui's settings page run on it.
 # renovate: datasource=npm depName=@cplieger/reactive
-ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.21
+ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.22
 # repin: dep=@cplieger/reactive url=https://registry.npmjs.org/@cplieger/reactive/-/reactive-{version}.tgz dest=reactive.tgz
-ARG CPLIEGER_REACTIVE_SHA256=ef8cd90ab500da23e9edb549af79ee88e34f0da11b19e95dce6d1def1b65b7a9
+ARG CPLIEGER_REACTIVE_SHA256=78f18c9241389515a4cc712a6ea0e4345d0fc3328012ff538eb2a2bf4f55ae83
 # Only for tsc: ui and reactive name httpwire's types, and nothing of it is served.
 # renovate: datasource=npm depName=@cplieger/httpwire
 ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.127
