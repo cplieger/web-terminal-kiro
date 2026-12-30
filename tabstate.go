@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/core/filesafe"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 	"golang.org/x/sys/unix"
 )

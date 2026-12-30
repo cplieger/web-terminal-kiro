@@ -100,8 +100,8 @@ func TestTabStore_roundTrip(t *testing.T) {
 	want := terminal.SessionSet{
 		Version: terminal.SessionSetVersion,
 		Sessions: []terminal.SessionSetEntry{
-			{Alias: resumeA},
-			{Alias: listedAlias(t, mgr, b), PinnedTitle: "fix build"},
+			{ID: listed(t, mgr, a).Terminal, Alias: resumeA},
+			{ID: listed(t, mgr, b).Terminal, Alias: listed(t, mgr, b).Alias, PinnedTitle: "fix build"},
 		},
 	}
 	if len(got.Sessions) != 2 || got.Sessions[0] != want.Sessions[0] || got.Sessions[1] != want.Sessions[1] {
@@ -119,15 +119,15 @@ func TestTabStore_roundTrip(t *testing.T) {
 	}
 }
 
-func listedAlias(t *testing.T, mgr *terminal.SessionManager, id terminal.SessionID) string {
+func listed(t *testing.T, mgr *terminal.SessionManager, id terminal.SessionID) terminal.SessionInfo {
 	t.Helper()
 	for _, info := range mgr.List() {
 		if info.ID == id {
-			return info.Alias
+			return info
 		}
 	}
 	t.Fatalf("tab %s is not listed", terminal.LogID(id))
-	return ""
+	return terminal.SessionInfo{}
 }
 
 func TestTabStore_refusesHostileFiles(t *testing.T) {
@@ -390,7 +390,7 @@ func TestTabStore_userCloseRemovesTheEntry(t *testing.T) {
 	}
 	mustPersist(t, store, mgr)
 	got := readSavedSet(t, store.path)
-	if len(got.Sessions) != 1 || got.Sessions[0].Alias != listedAlias(t, mgr, b) {
+	if len(got.Sessions) != 1 || got.Sessions[0].Alias != listed(t, mgr, b).Alias {
 		t.Errorf("saved %+v after a close, want only the remaining tab", got.Sessions)
 	}
 }
