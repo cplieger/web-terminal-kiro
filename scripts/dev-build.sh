@@ -292,13 +292,6 @@ cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" s
 cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
 cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/
 cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-ui/
-# Assert the emit produced the page's entry modules (app.js, its siblings and
-# every importmap target): a tsconfig outDir/rootDir change or a lib src-layout
-# move otherwise yields a clean build whose page 404s at runtime. Canonical
-# recipe: scripts/assert-emit.sh, shared with the Dockerfile builder, and it
-# DERIVES the target list from the page's own importmap rather than restating
-# it here.
-sh scripts/assert-emit.sh
 
 printf '[5/7] fonts (Monaspace Neon NF + the Web Terminal Glyphs overlay, cached) + CSS bundle (from UI package)\n'
 # Same sources, names and digests as the Dockerfile (fetch_pinned reads its
@@ -311,6 +304,9 @@ fetch_pinned cplieger/web-terminal-glyphs WEB_TERMINAL_GLYPHS_VERSION \
   web-terminal-kiro-glyphs static/vendor/fonts
 
 sh scripts/css-bundle.sh "$UI_DIR/css" static/style.css
+
+# Every file the page asks for is there (shared with the Dockerfile builder).
+bash scripts/assert-emit.sh "$TSC" static/index.html static
 
 printf '[6/7] cell-contract gate (the released cell contract vs the CSS this build serves)\n'
 # Mirrors the Dockerfile step after its own CSS bundle: the overlay's glyphs are

@@ -272,7 +272,6 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
       static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
       feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts && \
-    sh scripts/assert-emit.sh && \
     for pkg in web-terminal-engine web-terminal-ui ui; do \
       cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \
     done && \
@@ -286,7 +285,8 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
 # spends a round trip on a 404 instead of starting the fetch the hint exists for. One RUN
 # because they are one step of the build and hadolint's DL3059 objects to the split.
 RUN sh scripts/css-bundle.sh static-src/node_modules/@cplieger/web-terminal-ui/css static/style.css && \
-    sh scripts/font-fingerprint.sh static/vendor/fonts static/style.css static/index.html
+    sh scripts/font-fingerprint.sh static/vendor/fonts static/style.css static/index.html && \
+    bash scripts/assert-emit.sh /tmp/package/lib/tsc static/index.html static
 
 # Cell-contract gate: the overlay's glyphs are drawn for one cell, and the overlay
 # pin and the UI pin move in separate Renovate PRs, so a bump that moves the cell
