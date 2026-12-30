@@ -72,9 +72,9 @@ func TestGitHubToken_readsGHTokenThenGITHUBToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			setGitHubEnv(t, tc.vars)
-			token, env, err := githubToken()
-			if err != nil {
-				t.Fatalf("githubToken() = %v, want no error", err)
+			token, env, passedOver := githubToken()
+			if len(passedOver) > 0 {
+				t.Fatalf("githubToken() passed over %v, want none", passedOver)
 			}
 			if token.Reveal() != tc.wantToken || env != tc.wantEnv {
 				t.Errorf("githubToken() = (%q, %q), want (%q, %q)", token.Reveal(), env, tc.wantToken, tc.wantEnv)
@@ -83,29 +83,30 @@ func TestGitHubToken_readsGHTokenThenGITHUBToken(t *testing.T) {
 	}
 }
 
-// A variable that is set and gives no token is a mistake somebody made, so it ends
-// the start instead of running without the token. The error names the variable alone.
-func TestGitHubToken_refusesAVariableThatGivesNoToken(t *testing.T) {
+// A variable that is set and gives no token does not end the start: it is passed over
+// with a warning that names it, and the other pair is asked. The warning holds no path.
+func TestGitHubToken_passesOverAVariableThatGivesNoToken(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "no-such-file")
 	for name, tc := range map[string]struct {
-		vars map[string]string
-		want string
+		vars      map[string]string
+		wantToken string
+		names     string
 	}{
-		"an empty GH_TOKEN": {vars: map[string]string{"GH_TOKEN": "", "GITHUB_TOKEN": "github-tok"}, want: "GH_TOKEN"},
-		"a blank GH_TOKEN":  {vars: map[string]string{"GH_TOKEN": " \n"}, want: "GH_TOKEN"},
+		"an empty GH_TOKEN beside another": {vars: map[string]string{"GH_TOKEN": "", "GITHUB_TOKEN": "github-tok"}, wantToken: "github-tok", names: "GH_TOKEN"},
+		"a blank GH_TOKEN alone":           {vars: map[string]string{"GH_TOKEN": " \n"}, names: "GH_TOKEN"},
 		"a file that is not there": {
-			vars: map[string]string{"GH_TOKEN": "gh-tok", "GH_TOKEN_FILE": missing}, want: "GH_TOKEN_FILE",
+			vars: map[string]string{"GH_TOKEN_FILE": missing, "GITHUB_TOKEN": "github-tok"}, wantToken: "github-tok", names: "GH_TOKEN_FILE",
 		},
-		"an empty GITHUB_TOKEN_FILE": {vars: map[string]string{"GITHUB_TOKEN_FILE": ""}, want: "GITHUB_TOKEN_FILE"},
+		"an empty GITHUB_TOKEN_FILE": {vars: map[string]string{"GITHUB_TOKEN_FILE": ""}, names: "GITHUB_TOKEN_FILE"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setGitHubEnv(t, tc.vars)
-			token, env, err := githubToken()
-			if err == nil || !token.IsZero() || env != "" {
-				t.Fatalf("githubToken() = (set %v, %q, %v), want an error alone", !token.IsZero(), env, err)
+			token, _, passedOver := githubToken()
+			if token.Reveal() != tc.wantToken || len(passedOver) != 1 {
+				t.Fatalf("githubToken() = %q, passed over %v, want %q and one passed over", token.Reveal(), passedOver, tc.wantToken)
 			}
-			if !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), missing) {
-				t.Errorf("githubToken() = %q, want %s named and no path", err, tc.want)
+			if text := passedOver[0].Error(); !strings.Contains(text, tc.names) || strings.Contains(text, missing) {
+				t.Errorf("the warning is %q, want %s named and no path", text, tc.names)
 			}
 		})
 	}
