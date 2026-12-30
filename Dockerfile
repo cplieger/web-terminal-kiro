@@ -197,6 +197,11 @@ ARG CPLIEGER_UI_SHA256=beac177a7b6a6d499954bf9eb601b0f799d688728a506988d0090c0ff
 ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.21
 # repin: dep=@cplieger/reactive url=https://registry.npmjs.org/@cplieger/reactive/-/reactive-{version}.tgz dest=reactive.tgz
 ARG CPLIEGER_REACTIVE_SHA256=ef8cd90ab500da23e9edb549af79ee88e34f0da11b19e95dce6d1def1b65b7a9
+# Only for tsc: ui and reactive name httpwire's types, and nothing of it is served.
+# renovate: datasource=npm depName=@cplieger/httpwire
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.127
+# repin: dep=@cplieger/httpwire url=https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-{version}.tgz dest=httpwire.tgz
+ARG CPLIEGER_HTTPWIRE_SHA256=0fc230da2b8a8e0faeb15fc7e2c1f5a196589b165364353f5d0e679944b22d7f
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
@@ -211,6 +216,11 @@ RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p
     : "${ENGINE_NPM:?pin-gate: no @cplieger/web-terminal-engine pin found in static-src/package.json}" && \
     : "${UI_NPM:?pin-gate: no @cplieger/web-terminal-ui pin found in static-src/package.json}" && \
     : "${CPLIEGER_UI_NPM:?pin-gate: no @cplieger/ui pin found in static-src/package.json}" && \
+    HTTPWIRE_NPM=$(sed -n 's|.*"@cplieger/httpwire": "\([^"]*\)".*|\1|p' static-src/package.json) && \
+    : "${HTTPWIRE_NPM:?pin-gate: no @cplieger/httpwire pin found in static-src/package.json}" && \
+    if [ "$HTTPWIRE_NPM" != "$CPLIEGER_HTTPWIRE_VERSION" ]; then \
+      echo "ERROR httpwire-pin-mismatch: static-src/package.json pins @cplieger/httpwire ${HTTPWIRE_NPM} but Dockerfile ARG CPLIEGER_HTTPWIRE_VERSION=${CPLIEGER_HTTPWIRE_VERSION}" >&2; exit 1; \
+    fi && \
     if [ "$REACTIVE_NPM" != "$CPLIEGER_REACTIVE_VERSION" ]; then \
       echo "ERROR reactive-pin-mismatch: static-src/package.json pins @cplieger/reactive ${REACTIVE_NPM} but Dockerfile ARG CPLIEGER_REACTIVE_VERSION=${CPLIEGER_REACTIVE_VERSION}" >&2; exit 1; \
     fi && \
@@ -228,11 +238,15 @@ RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p
     if [ "$TSC_NPM" != "$TS_VERSION" ]; then \
       echo "ERROR tsc-pin-mismatch: static-src/package.json pins @typescript/native npm:typescript@${TSC_NPM} but Dockerfile ARG TS_VERSION=${TS_VERSION}" >&2; exit 1; \
     fi && \
-    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui static-src/node_modules/@cplieger/reactive && \
+    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui static-src/node_modules/@cplieger/reactive static-src/node_modules/@cplieger/httpwire && \
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/reactive.tgz "https://registry.npmjs.org/@cplieger/reactive/-/reactive-${CPLIEGER_REACTIVE_VERSION}.tgz" && \
     printf '%s  /tmp/reactive.tgz\n' "$CPLIEGER_REACTIVE_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/reactive --strip-components=1 -f /tmp/reactive.tgz && \
     rm /tmp/reactive.tgz && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/httpwire.tgz "https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-${CPLIEGER_HTTPWIRE_VERSION}.tgz" && \
+    printf '%s  /tmp/httpwire.tgz\n' "$CPLIEGER_HTTPWIRE_SHA256" | sha256sum -c - && \
+    tar -xz -C static-src/node_modules/@cplieger/httpwire --strip-components=1 -f /tmp/httpwire.tgz && \
+    rm /tmp/httpwire.tgz && \
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/engine.tgz "https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}.tgz" && \
     printf '%s  /tmp/engine.tgz\n' "$CPLIEGER_WEB_TERMINAL_ENGINE_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-engine --strip-components=1 -f /tmp/engine.tgz && \
@@ -276,7 +290,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # @cplieger/ui targets in static/index.html. Each package's LICENSE and NOTICE
 # are served beside its JS; ui's css/system.css names its icons/ and fonts/ by
 # relative URL, so they land beside its css/.
-RUN /tmp/package/lib/tsc --project static-src/tsconfig.json --noCheck && \
+RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc engine \
       static-src/node_modules/@cplieger/web-terminal-engine/src \
       static/vendor/cplieger-web-terminal-engine && \
