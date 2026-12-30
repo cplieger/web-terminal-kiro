@@ -116,7 +116,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | --- | --- | --- |
 | `ALLOWED_HOSTS` | Comma-separated hostnames and IPs you open the terminal at, `localhost` included. Every other host is refused, reads included. Unset, the server answers only requests over the container's own loopback, such as its healthcheck, and logs a warning. | _(unset)_ |
 | `TRUSTED_PROXIES` | The address of your reverse proxy, or its network, such as `172.18.0.0/16`. The access log then takes the real client address from the proxy's `X-Forwarded-For` header. Every machine in that network can claim to be any visitor. Leave it empty if you have no proxy. | _(unset)_ |
-| `LISTEN_ADDR` | Listen address as `host:port`. The healthcheck asks the same address, or `127.0.0.1` when the host part is empty. If you name one address here, such as `192.0.2.5:9848`, put it into `ALLOWED_HOSTS` too. | `:9848` |
+| `LISTEN_ADDR` | Listen address as `host:port`. If you name one address here, such as `192.0.2.5:9848`, the server also answers on `127.0.0.1` inside the container, for its own healthcheck and the commands for tools. | `:9848` |
 | `KIRO_CLI_CHAT_ARGS` | Extra flags added to every tab's `kiro-cli chat` command, separated by spaces, for example `--effort high`. | _(unset)_ |
 | `KIRO_CLI_HIGH_THROUGHPUT` | Experimental. `true` tunes each tab's kiro-cli for speed when it runs many sessions at once, as workflows and subagents do. | `false` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. An unknown value falls back to `info` with a warning. | `info` |

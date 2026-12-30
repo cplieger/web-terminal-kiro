@@ -536,14 +536,15 @@ func run() error {
 
 	// WithSlogErrorLog keeps net/http's own diagnostics in the slog stream; Warn, not
 	// Error, since net/http's accept path retries itself.
-	srv := httpserver.New(
-		buildHandler(mux, trustedProxies, cspPolicy, hostPolicy),
-		httpserver.WithSlogErrorLog(slog.LevelWarn),
-	)
-	// BaseContext hands every request a context the WithPreDrain hook below
-	// cancels on shutdown; see that hook for why cancelling baseCtx rather than
-	// srv.Shutdown is what unblocks the always-open SSE stream.
-	srv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+	handler := buildHandler(mux, trustedProxies, cspPolicy, hostPolicy)
+	newServer := func() *http.Server {
+		srv := httpserver.New(handler, httpserver.WithSlogErrorLog(slog.LevelWarn))
+		// BaseContext hands every request a context the WithPreDrain hook below
+		// cancels on shutdown; see that hook for why cancelling baseCtx rather than
+		// srv.Shutdown is what unblocks the always-open SSE stream.
+		srv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+		return srv
+	}
 
 	// Bound to baseCtx, which the pre-drain hook cancels.
 	go pollers.run(baseCtx, mgr)
@@ -571,7 +572,8 @@ func run() error {
 
 	// The pre-drain hook flips readiness false and cancels baseCtx, which ends the
 	// open /api/sessions/events streams; srv.Shutdown does not interrupt them.
-	if err := httpserver.Run(ctx, srv, ln,
+	serveLoopback(ctx, ln, newServer())
+	if err := httpserver.Run(ctx, newServer(), ln,
 		httpserver.WithTeardown(shutdownSessions),
 		httpserver.WithShutdownGrace(shutdownGrace),
 		httpserver.WithPreDrain(func(context.Context) {
