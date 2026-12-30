@@ -17,25 +17,28 @@ var githubTokenKeys = [...]envx.Key{envx.K("GH_TOKEN"), envx.K("GITHUB_TOKEN")}
 
 // githubToken returns the token the tools engine's GitHub API reads carry (a
 // tool's releases, release file lists and tags, and the API-version check; never
-// a download) and the name of the variable it came from, "" when none is set. A
-// variable that is set and gives no token is an error. The bytes are sent as set,
+// a download) and the name of the variable it came from, "" when none gives one.
+// passedOver says of each variable that is set and gives no token why, without its
+// path: a terminal that does not start for it could not be repaired from inside. The
+// bytes are sent as set,
 // because GitHub compares them: a value net/http cannot put in a header fails each
 // request rather than authenticating as something not configured.
-func githubToken() (token masked.Secret, env string, err error) {
+func githubToken() (token masked.Secret, env string, passedOver []error) {
 	for _, k := range githubTokenKeys {
 		token, ok, err := envx.OptionalSecret(k)
 		if err != nil {
-			return masked.Secret{}, "", err
+			passedOver = append(passedOver, err)
+			continue
 		}
 		if !ok {
 			continue
 		}
 		if _, fromFile, _ := envx.SecretFilePath(k); fromFile {
-			return token, k.String() + "_FILE", nil
+			return token, k.String() + "_FILE", passedOver
 		}
-		return token, k.String(), nil
+		return token, k.String(), passedOver
 	}
-	return masked.Secret{}, "", nil
+	return masked.Secret{}, "", passedOver
 }
 
 // openGitHubReader opens the read-only GitHub client that carries token, for

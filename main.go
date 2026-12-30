@@ -417,9 +417,10 @@ func run() error {
 	// One read of the tools root, for toolbelt (ConfigDir and ToolsDir) and the
 	// kiro-cli install manager (Root). Empty outside the container.
 	kiroToolsDir := envx.String(envx.K("KIRO_CLI_TOOLS_DIR"))
-	ghToken, ghTokenEnv, err := githubToken()
-	if err != nil {
-		return atStage(stageGitHubToken, err)
+	ghToken, ghTokenEnv, passedOver := githubToken()
+	for _, err := range passedOver {
+		slog.Warn("tools: a GitHub token setting gives no token and is passed over", "error", err,
+			"hint", "give it a value, or remove the line")
 	}
 
 	tools := startTools(baseCtx, &baseTools{
