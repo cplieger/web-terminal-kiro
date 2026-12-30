@@ -290,11 +290,10 @@ const shutdownGrace = 5 * time.Second
 // are the strings an operator's log search matches, so changing one is a breaking
 // change to the log surface.
 const (
-	stageWorkDir     = "work_dir"     // the /workspace mount is absent, cannot be entered or is not a directory
-	stageGitHubToken = "github_token" // a GitHub token variable is set and gives no token
-	stageStatic      = "static"       // the embedded static tree is unusable
-	stageListen      = "listen"       // the listener could not bind
-	stageServe       = "serve"        // the HTTP server exited with an error
+	stageWorkDir = "work_dir" // the /workspace mount is absent, cannot be entered or is not a directory
+	stageStatic  = "static"   // the embedded static tree is unusable
+	stageListen  = "listen"   // the listener could not bind
+	stageServe   = "serve"    // the HTTP server exited with an error
 	// stageUnknown is emitted for a failure nobody attributed, so the field is
 	// ALWAYS present: an absent field would make a query distinguish "no stage"
 	// from "no match", and a new failure path that forgets to attribute itself
