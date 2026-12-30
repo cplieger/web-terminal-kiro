@@ -18,6 +18,7 @@ Work with the Kiro agent from any device and pick up each session where you left
 - Keeps each session running when you close the browser, your phone sleeps or the network drops.
 - Marks each tab as working, done, failed or waiting for your answer.
 - Installs the tools you list at each start, language servers included.
+- Shows the text in seven sizes, chosen for each device.
 
 ## Who it is for
 

@@ -74,6 +74,8 @@ Each tab's newest 200 lines are kept in your browser's `localStorage`. A phone t
 
 No setting turns this off.
 
+The text size that somebody chooses in the page's settings is kept in the same storage, as a number.
+
 ## Saved tabs
 
 The server keeps the open tabs in `/config/tabs.json` so it can bring them back after a restart. The file has mode 0600. It holds each tab's position, its pinned name, its address name and its resume record, plus the split layout. The resume record is the command and working folder kiro-cli reported for the tab's conversation. The server reads from it only the session id and whether the conversation runs in the cloud, and builds its own command from them. It holds no terminal session id, so the file grants no access to a terminal.
@@ -147,7 +149,7 @@ The [command sandbox](sandbox.md) is separate from this setting. It makes the sy
 | Debian trixie-slim | Base image, pinned by digest. `apt-get upgrade` runs at build time. |
 | `kiro-cli` | Downloaded at first start and checked against a pinned digest, never baked into the image, for licensing reasons. |
 | `web-terminal-engine`, `@cplieger/web-terminal-ui` | The terminal engine and the browser page. |
-| `@cplieger/ui` | The page's toasts, screen-reader announcements and split view divider, with the stylesheet, fonts and icons they use. Its link gate decides which terminal links open: web links only, a `//host` destination opened as `https:`, refused when it holds user info, a control or bidi character, or a backslash. |
+| `@cplieger/ui`, `@cplieger/reactive` | The page's settings, toasts, screen-reader announcements and split view divider, with the stylesheet, fonts and icons they use. Its link gate decides which terminal links open: web links only, a `//host` destination opened as `https:`, refused when it holds user info, a control or bidi character, or a backslash. |
 | Monaspace Neon NF | The terminal's web font, fetched at build time and checked against a digest per face. |
 | `web-terminal-glyphs` | The overlay font for box drawing, blocks, shades, braille and mosaics, digest-checked at build time. Its cell sizes gate the build against the served CSS. |
 | `toolbelt`, `tool-catalog` | The tools engine and the catalog it installs from. |

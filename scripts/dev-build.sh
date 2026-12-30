@@ -275,7 +275,7 @@ rm -f static/app.js
 
 printf '[4/7] tsc: engine, UI and @cplieger/ui libs -> static/vendor/\n'
 rm -rf static/vendor/cplieger-web-terminal-engine static/vendor/cplieger-web-terminal-ui \
-  static/vendor/cplieger-ui
+  static/vendor/cplieger-ui static/vendor/cplieger-reactive
 # Canonical recipe: scripts/vendor-tsc.sh, shared with the Dockerfile builder, so
 # the dev binary and the image cannot end up compiled with different flags. It
 # collects the whole tree recursively (the engine's is flat today; a future nested
@@ -287,11 +287,15 @@ bash scripts/vendor-tsc.sh "$TSC" engine "$ENGINE_PKG/src" \
 bash scripts/vendor-tsc.sh "$TSC" ui "$UI_PKG/src" \
   static/vendor/cplieger-web-terminal-ui
 bash scripts/vendor-tsc.sh "$TSC" cplieger-ui "$CPLIEGER_UI_PKG/src" static/vendor/cplieger-ui \
-  feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts
+  feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts \
+  layout/splitter/splitter.ts layout/settings/settings.ts
+bash scripts/vendor-tsc.sh "$TSC" reactive static-src/node_modules/@cplieger/reactive/src \
+  static/vendor/cplieger-reactive dom/index.ts
 cp -R "$CPLIEGER_UI_DIR/css" "$CPLIEGER_UI_DIR/icons" "$CPLIEGER_UI_DIR/fonts" static/vendor/cplieger-ui/
 cp "$ENGINE_DIR/web/LICENSE" "$ENGINE_DIR/web/NOTICE" static/vendor/cplieger-web-terminal-engine/
 cp "$UI_DIR/LICENSE" "$UI_DIR/NOTICE" static/vendor/cplieger-web-terminal-ui/
 cp "$CPLIEGER_UI_DIR/LICENSE" "$CPLIEGER_UI_DIR/NOTICE" static/vendor/cplieger-ui/
+cp static-src/node_modules/@cplieger/reactive/{LICENSE,NOTICE} static/vendor/cplieger-reactive/
 
 printf '[5/7] fonts (Monaspace Neon NF + the Web Terminal Glyphs overlay, cached) + CSS bundle (from UI package)\n'
 # Same sources, names and digests as the Dockerfile (fetch_pinned reads its

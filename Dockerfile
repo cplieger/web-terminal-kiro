@@ -175,23 +175,33 @@ RUN set -e; mkdir -p static/vendor/fonts; \
       printf '%s  static/vendor/fonts/%s\n' "$asset_sha" "$dest" | sha256sum -c -; \
     done
 
-# All three packages ship TS source only; they are extracted side by side under
+# All packages ship TS source only; they are extracted side by side under
 # static-src/node_modules/@cplieger so tsc resolves the UI's engine import and
 # app.ts's @cplieger/ui types.
 # renovate: datasource=npm depName=@cplieger/web-terminal-engine
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.136
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=6.6.0-dev.145
 # sha256 of the tarball: npm's dist.integrity is SHA-512, so this digest cannot be
 # copied from the registry; a hand bump of the version re-runs scripts/repin-sha.sh.
 # repin: dep=@cplieger/web-terminal-engine url=https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=4d91e855f1e1f5a0a037c246e96b13d8b97f3745db498869d1726ca47efdb5bc
+ARG CPLIEGER_WEB_TERMINAL_ENGINE_SHA256=cede022fec6d73cc1874dc85e92b18c45651d7ad14d38a34783a5b534443aa66
 # renovate: datasource=npm depName=@cplieger/web-terminal-ui
-ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.36
+ARG CPLIEGER_WEB_TERMINAL_UI_VERSION=9.1.0-dev.40
 # repin: dep=@cplieger/web-terminal-ui url=https://registry.npmjs.org/@cplieger/web-terminal-ui/-/web-terminal-ui-{version}.tgz
-ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=c192ff179352fad4f9bb801ff0b165616cd0a82907b0505656a455d01ca523b6
+ARG CPLIEGER_WEB_TERMINAL_UI_SHA256=084849ab069dcc4321e37024aa68982a256a61d7246494915e79f1f402e151a4
 # renovate: datasource=npm depName=@cplieger/ui
-ARG CPLIEGER_UI_VERSION=1.3.0-dev.151
+ARG CPLIEGER_UI_VERSION=1.3.0-dev.161
 # repin: dep=@cplieger/ui url=https://registry.npmjs.org/@cplieger/ui/-/ui-{version}.tgz
-ARG CPLIEGER_UI_SHA256=6164aa1bd006ae81c1b4487857a1ffdfb103cc50e25fcad8e6ad865d181422ca
+ARG CPLIEGER_UI_SHA256=beac177a7b6a6d499954bf9eb601b0f799d688728a506988d0090c0ffd95b88a
+# The forms of ui's settings page run on it.
+# renovate: datasource=npm depName=@cplieger/reactive
+ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.21
+# repin: dep=@cplieger/reactive url=https://registry.npmjs.org/@cplieger/reactive/-/reactive-{version}.tgz dest=reactive.tgz
+ARG CPLIEGER_REACTIVE_SHA256=ef8cd90ab500da23e9edb549af79ee88e34f0da11b19e95dce6d1def1b65b7a9
+# Only for tsc: ui and reactive name httpwire's types, and nothing of it is served.
+# renovate: datasource=npm depName=@cplieger/httpwire
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.127
+# repin: dep=@cplieger/httpwire url=https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-{version}.tgz dest=httpwire.tgz
+ARG CPLIEGER_HTTPWIRE_SHA256=0fc230da2b8a8e0faeb15fc7e2c1f5a196589b165364353f5d0e679944b22d7f
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
@@ -201,9 +211,19 @@ COPY static-src/package.json static-src/package.json
 RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p' static-src/package.json) && \
     UI_NPM=$(sed -n 's|.*"@cplieger/web-terminal-ui": "\([^"]*\)".*|\1|p' static-src/package.json) && \
     CPLIEGER_UI_NPM=$(sed -n 's|.*"@cplieger/ui": "\([^"]*\)".*|\1|p' static-src/package.json) && \
+    REACTIVE_NPM=$(sed -n 's|.*"@cplieger/reactive": "\([^"]*\)".*|\1|p' static-src/package.json) && \
+    : "${REACTIVE_NPM:?pin-gate: no @cplieger/reactive pin found in static-src/package.json}" && \
     : "${ENGINE_NPM:?pin-gate: no @cplieger/web-terminal-engine pin found in static-src/package.json}" && \
     : "${UI_NPM:?pin-gate: no @cplieger/web-terminal-ui pin found in static-src/package.json}" && \
     : "${CPLIEGER_UI_NPM:?pin-gate: no @cplieger/ui pin found in static-src/package.json}" && \
+    HTTPWIRE_NPM=$(sed -n 's|.*"@cplieger/httpwire": "\([^"]*\)".*|\1|p' static-src/package.json) && \
+    : "${HTTPWIRE_NPM:?pin-gate: no @cplieger/httpwire pin found in static-src/package.json}" && \
+    if [ "$HTTPWIRE_NPM" != "$CPLIEGER_HTTPWIRE_VERSION" ]; then \
+      echo "ERROR httpwire-pin-mismatch: static-src/package.json pins @cplieger/httpwire ${HTTPWIRE_NPM} but Dockerfile ARG CPLIEGER_HTTPWIRE_VERSION=${CPLIEGER_HTTPWIRE_VERSION}" >&2; exit 1; \
+    fi && \
+    if [ "$REACTIVE_NPM" != "$CPLIEGER_REACTIVE_VERSION" ]; then \
+      echo "ERROR reactive-pin-mismatch: static-src/package.json pins @cplieger/reactive ${REACTIVE_NPM} but Dockerfile ARG CPLIEGER_REACTIVE_VERSION=${CPLIEGER_REACTIVE_VERSION}" >&2; exit 1; \
+    fi && \
     if [ "$ENGINE_NPM" != "$CPLIEGER_WEB_TERMINAL_ENGINE_VERSION" ]; then \
       echo "ERROR engine-pin-mismatch: static-src/package.json pins @cplieger/web-terminal-engine ${ENGINE_NPM} but Dockerfile ARG CPLIEGER_WEB_TERMINAL_ENGINE_VERSION=${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}" >&2; exit 1; \
     fi && \
@@ -218,7 +238,15 @@ RUN ENGINE_NPM=$(sed -n 's|.*"@cplieger/web-terminal-engine": "\([^"]*\)".*|\1|p
     if [ "$TSC_NPM" != "$TS_VERSION" ]; then \
       echo "ERROR tsc-pin-mismatch: static-src/package.json pins @typescript/native npm:typescript@${TSC_NPM} but Dockerfile ARG TS_VERSION=${TS_VERSION}" >&2; exit 1; \
     fi && \
-    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui && \
+    mkdir -p static-src/node_modules/@cplieger/web-terminal-engine static-src/node_modules/@cplieger/web-terminal-ui static-src/node_modules/@cplieger/ui static-src/node_modules/@cplieger/reactive static-src/node_modules/@cplieger/httpwire && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/reactive.tgz "https://registry.npmjs.org/@cplieger/reactive/-/reactive-${CPLIEGER_REACTIVE_VERSION}.tgz" && \
+    printf '%s  /tmp/reactive.tgz\n' "$CPLIEGER_REACTIVE_SHA256" | sha256sum -c - && \
+    tar -xz -C static-src/node_modules/@cplieger/reactive --strip-components=1 -f /tmp/reactive.tgz && \
+    rm /tmp/reactive.tgz && \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/httpwire.tgz "https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-${CPLIEGER_HTTPWIRE_VERSION}.tgz" && \
+    printf '%s  /tmp/httpwire.tgz\n' "$CPLIEGER_HTTPWIRE_SHA256" | sha256sum -c - && \
+    tar -xz -C static-src/node_modules/@cplieger/httpwire --strip-components=1 -f /tmp/httpwire.tgz && \
+    rm /tmp/httpwire.tgz && \
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/engine.tgz "https://registry.npmjs.org/@cplieger/web-terminal-engine/-/web-terminal-engine-${CPLIEGER_WEB_TERMINAL_ENGINE_VERSION}.tgz" && \
     printf '%s  /tmp/engine.tgz\n' "$CPLIEGER_WEB_TERMINAL_ENGINE_SHA256" | sha256sum -c - && \
     tar -xz -C static-src/node_modules/@cplieger/web-terminal-engine --strip-components=1 -f /tmp/engine.tgz && \
@@ -271,8 +299,11 @@ RUN /tmp/package/lib/tsc --project static-src/tsconfig.json && \
       static/vendor/cplieger-web-terminal-ui && \
     bash scripts/vendor-tsc.sh /tmp/package/lib/tsc cplieger-ui \
       static-src/node_modules/@cplieger/ui/src static/vendor/cplieger-ui \
-      feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts layout/splitter/splitter.ts && \
-    for pkg in web-terminal-engine web-terminal-ui ui; do \
+      feedback/toast/toast.ts feedback/announce/announce.ts content/link/link.ts \
+      layout/splitter/splitter.ts layout/settings/settings.ts && \
+    bash scripts/vendor-tsc.sh /tmp/package/lib/tsc reactive \
+      static-src/node_modules/@cplieger/reactive/src static/vendor/cplieger-reactive dom/index.ts && \
+    for pkg in web-terminal-engine web-terminal-ui ui reactive; do \
       cp "static-src/node_modules/@cplieger/$pkg/LICENSE" "static-src/node_modules/@cplieger/$pkg/NOTICE" "static/vendor/cplieger-$pkg/" || exit 1; \
     done && \
     cp -R static-src/node_modules/@cplieger/ui/css static-src/node_modules/@cplieger/ui/icons \

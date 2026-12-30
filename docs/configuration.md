@@ -86,11 +86,11 @@ The value is read in any case, so `DEBUG` works too. `debug` adds the diagnostic
 
 ## SCROLLBACK
 
-History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. A value above one million is lowered to one million, with a warning too. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+History is held in memory and grows as a session produces it, so a large value costs nothing until a tab reaches it. kiro-cli clears its history on every full-screen repaint. A tab therefore keeps at most about 3000 lines, and raising it gains nothing. `0` keeps nothing beyond the live screen. A value from `1` to `2000` is raised to `2001` with a warning. Below that depth, the browser keeps its whole buffer instead. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
 
 ## MAX_SESSIONS
 
-While that many tabs are open, a new one is refused, and nothing starts. A tab whose kiro-cli has ended counts until you close it. The limit holds back no tab that a restart of the container [brings back](how-it-works.md#tabs-after-a-restart). A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
+While that many tabs are open, the page has no plus button, and any other try to open one is refused. A tab whose kiro-cli has ended counts until you close it. The limit holds back no tab that a restart of the container [brings back](how-it-works.md#tabs-after-a-restart). A value that is no whole number, or a negative one, is ignored with a warning, and the limit stays at `50`. This variable has the same name and meaning in every app built on [web-terminal-engine](https://github.com/cplieger/web-terminal-engine).
 
 ## TOOL_CATALOG_REFRESH
 
