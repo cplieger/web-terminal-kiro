@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -471,7 +472,8 @@ func run() error {
 	if err != nil {
 		slog.Warn("the mounts cannot be read, so two servers on this folder may find each other's tabs", "error", err)
 	}
-	tabsFile, held := holdTabs(baseCtx, configMountDir, workspaceName(string(mounts), workDir), tabsLockWait)
+	tabsFile, held := holdTabs(baseCtx, configMountDir, workspaceName(string(mounts), workDir), tabsLockWait, tabsDeadWait)
+	defer runtime.KeepAlive(held) // a lease that is collected gives its lock back
 	store := newTabStore(configMountDir, tabsFile, held)
 	if store == nil {
 		slog.Info("tab restore off: no folder to keep the tabs in", "path", configMountDir)
