@@ -2,7 +2,7 @@
 # Prepares persistent user/tool state, closes the folder with the sign-ins, prepares
 # per-session containment, exports the Renovate-pinned kiro-cli version
 # and digests, and execs the server.
-# Does NOT install kiro-cli: the server does (toolbelt's pin, main.go) after the
+# Does NOT install kiro-cli: the server does (toolbelt's pin, internal/kiro) after the
 # listener binds, so a slow first-boot download answers 503. It is fetched at
 # runtime because the image does not redistribute proprietary AWS Content.
 
@@ -11,6 +11,11 @@ set -u
 # The token of a terminal this container was started from is not ours to pass on: no
 # helper below, and not the server, may inherit it. The engine mints each tab's own.
 unset OSC7577_TOKEN
+
+# The server's own commands need nothing of what follows.
+case "${1:-}" in
+  health | admin | store | version) exec /app/web-terminal-kiro "$@" ;;
+esac
 
 # Must NOT resolve this script's own commands through /config/tools/bin: it
 # leads PATH and lives on the persistent mount, so a planted binary there would
@@ -269,8 +274,7 @@ warn_legacy_tool_metadata() {
 # KIRO_CLI_SHA256_ARM64 (aarch64) are the per-arch headless-zip digests, enforced at
 # install; cplieger/.github's kiro-cli packageRule groups all three literals into one
 # PR so neither arch's gate lands stale. They stay shell literals for Renovate's custom
-# datasource; exported below for the server's install manager (main.go's
-# kiroInstallConfig).
+# datasource; exported below for the server's install manager (internal/kiro/install.go).
 
 # COUPLING (re-verify on every bump): the per-tab status dots come from kiro-cli's
 # OSC 7501 reports alone, a pending ask included; a bump that drops the reports, or
@@ -286,13 +290,7 @@ KIRO_CLI_SHA256="71ff4460f103fc482eb5e4a44906e8355b95b3ce6594f26e62f1c93744360c4
 # arch's digest lookup — do not hand-edit or drop it.
 # renovate: datasource=custom.kiro-cli-arm64 depName=kiro-cli-arm64
 KIRO_CLI_SHA256_ARM64="e13f4ccd2465034688186ef92f06ff12779227a557e1cd18a8229f3d75f34d4b" # kiro-cli 3.14.0
-# The Node.js bundled with the pinned kiro-cli that KIRO_CLI_HIGH_THROUGHPUT's
-# flags were measured on. The image smoke test fails when the pin bundles another
-# one: re-measure the flags on it, then update this literal. At runtime a tab whose
-# Node.js differs starts without the flags (enginetuning.go).
-KIRO_CLI_NODE_VALIDATED="22.23.4"
-
-export KIRO_CLI_VERSION KIRO_CLI_SHA256 KIRO_CLI_SHA256_ARM64 KIRO_CLI_NODE_VALIDATED
+export KIRO_CLI_VERSION KIRO_CLI_SHA256 KIRO_CLI_SHA256_ARM64
 KIRO_CLI_TOOLS_DIR="$TOOLS"
 export KIRO_CLI_TOOLS_DIR
 

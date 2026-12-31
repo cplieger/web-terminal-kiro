@@ -14,14 +14,14 @@ set -u
 new_workdir >/dev/null
 
 REPO=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-MAIN="$REPO/main.go"
+MAIN="$REPO/internal/kiro/install.go"
 # Overridable so a red-check can mutate a /tmp copy and confirm an assertion
 # actually fails against it.
 GO_SOURCE_ROOT="${WT_GO_SOURCE_ROOT:-$REPO}"
 README="${WT_README:-$REPO/README.md}"
 COMPOSE="${WT_COMPOSE:-$REPO/compose.yaml}"
 if [ ! -r "$MAIN" ]; then
-  printf 'harness error: main.go is not readable at %s\n' "$MAIN" >&2
+  printf 'harness error: install.go is not readable at %s\n' "$MAIN" >&2
   exit 1
 fi
 if [ ! -r "$README" ] || [ ! -r "$COMPOSE" ] || [ ! -d "$GO_SOURCE_ROOT" ]; then
@@ -65,9 +65,9 @@ for var in KIRO_CLI_VERSION KIRO_CLI_SHA256 KIRO_CLI_SHA256_ARM64 KIRO_CLI_TOOLS
     no "$var export" "entrypoint.sh never exports it, so the server falls back to bare-name kiro-cli with its readiness gate off"
   fi
   if grep -q "\"$var\"" "$MAIN"; then
-    ok "$var is read by main.go under that exact name"
+    ok "$var is read by install.go under that exact name"
   else
-    no "$var read" "main.go does not mention \"$var\"; the exported pin reaches nothing"
+    no "$var read" "install.go does not mention \"$var\"; the exported pin reaches nothing"
   fi
 done
 
@@ -126,7 +126,7 @@ grep -qE 'make_config_dir "\$TOOLS/(opt|npm|python|bin)/' "$ENTRYPOINT" \
   || ok "no directory is created inside a toolbelt-engine tree, so the engine's prune cannot reach the kiro-cli install"
 
 # --- the image default that gates the pinned-binary purge ---------------------
-# kirodata.go purges the pinned copies only on KIRO_SKIP_BINARY_PINNING=1, so the
+# data.go purges the pinned copies only on KIRO_SKIP_BINARY_PINNING=1, so the
 # runtime stage must set exactly that, once, or the purge silently never runs.
 DOCKERFILE="${WT_DOCKERFILE:-$REPO/Dockerfile}"
 pinning_env=$(awk '/^FROM /{n=0} /^ENV KIRO_SKIP_BINARY_PINNING=/{n++; v=$0} END{print n "|" v}' "$DOCKERFILE")
@@ -134,10 +134,10 @@ any_pinning=$(grep -c 'KIRO_SKIP_BINARY_PINNING' "$DOCKERFILE")
 [ "$pinning_env" = "1|ENV KIRO_SKIP_BINARY_PINNING=1" ] && [ "$any_pinning" -eq 1 ] \
   && ok "the runtime stage sets ENV KIRO_SKIP_BINARY_PINNING=1 exactly once" \
   || no "binary pinning ENV" "final stage reads '$pinning_env' ($any_pinning mentions); the purge's gate and the image default disagree"
-grep -q 'skipBinaryPinningKey = "KIRO_SKIP_BINARY_PINNING"' "$GO_SOURCE_ROOT/kirodata.go" \
-  && grep -q 'envx.String(envx.K(skipBinaryPinningKey)) == "1"' "$GO_SOURCE_ROOT/kirodata.go" \
+grep -q 'skipBinaryPinningKey = "KIRO_SKIP_BINARY_PINNING"' "$GO_SOURCE_ROOT/internal/kiro/data.go" \
+  && grep -q 'envx.String(envx.K(skipBinaryPinningKey)) == "1"' "$GO_SOURCE_ROOT/internal/kiro/data.go" \
   && ok "the purge is gated on the same exact value" \
-  || no "purge gate" "kirodata.go no longer gates the purge on KIRO_SKIP_BINARY_PINNING = 1"
+  || no "purge gate" "data.go no longer gates the purge on KIRO_SKIP_BINARY_PINNING = 1"
 
 # --- the image default that turns kiro-cli's self-updater off -----------------
 # Every process in the image inherits it; the Dockerfile ENV comment says why.
@@ -145,52 +145,5 @@ update_env=$(awk '/^FROM /{n=0} /^ENV KIRO_NO_AUTO_UPDATE=/{n++; v=$0} END{print
 [ "$update_env" = "1|ENV KIRO_NO_AUTO_UPDATE=1" ] \
   && ok "the runtime stage sets ENV KIRO_NO_AUTO_UPDATE=1 exactly once" \
   || no "self-update ENV" "final stage reads '$update_env'; a kiro-cli run under a HOME without app.disableAutoupdates rewrites the pinned version directory's binary"
-
-# --- every GitHub token variable the server reads reaches it from compose -----
-# githubtoken.go reads GH_TOKEN, else GITHUB_TOKEN, from its own environment, and
-# a key-only compose line is the only path from .env into the container. A name
-# the Go side reads but an example does not pass runs that setup anonymous with
-# no error, so each name is checked on the Go read and on every shipped surface.
-for var in GH_TOKEN GITHUB_TOKEN; do
-  grep -q "\"$var\"" "$GO_SOURCE_ROOT/githubtoken.go" \
-    && ok "$var is read by githubtoken.go under that exact name" \
-    || no "$var read" "githubtoken.go does not mention \"$var\"; the compose examples pass a variable nothing reads"
-  grep -qE "^ +- ${var}\$" "$COMPOSE" \
-    && ok "compose.yaml passes $var into the container" \
-    || no "$var in compose.yaml" "no key-only '- $var' environment line, so a $var set in .env never reaches the server"
-  grep -qE "^ +- ${var}\$" "$README" \
-    && ok "the README compose block passes $var into the container" \
-    || no "$var in the README compose block" "no key-only '- $var' line, so a reader copying the README compose gets anonymous GitHub requests"
-  grep -q "^| \`${var}\` |" "$README" \
-    && ok "the README settings table has a $var row" \
-    || no "$var README row" "the README settings table does not document $var"
-done
-
-# --- the Node.js the high-throughput flags were validated on -----------------
-# The image smoke test compares this literal with the pinned kiro-cli's own
-# Node.js and enginetuning.go compares it at every tab, so both read it by name.
-grep -qE '^KIRO_CLI_NODE_VALIDATED="[0-9]+\.[0-9]+\.[0-9]+"$' "$ENTRYPOINT" \
-  && ok "KIRO_CLI_NODE_VALIDATED is a bare major.minor.patch literal" \
-  || no "KIRO_CLI_NODE_VALIDATED literal" "no 'KIRO_CLI_NODE_VALIDATED=\"x.y.z\"' line; the smoke test's Node.js check and the per-tab guard have nothing to compare with"
-grep -qE '^export ([A-Z0-9_]+ )*KIRO_CLI_NODE_VALIDATED( |$)' "$ENTRYPOINT" \
-  && ok "KIRO_CLI_NODE_VALIDATED is exported to the server" \
-  || no "KIRO_CLI_NODE_VALIDATED export" "entrypoint.sh never exports it, so KIRO_CLI_HIGH_THROUGHPUT applies to no tab"
-grep -q '"KIRO_CLI_NODE_VALIDATED"' "$GO_SOURCE_ROOT/enginetuning.go" \
-  && ok "enginetuning.go reads KIRO_CLI_NODE_VALIDATED under that exact name" \
-  || no "KIRO_CLI_NODE_VALIDATED read" "enginetuning.go does not mention \"KIRO_CLI_NODE_VALIDATED\"; the exported version reaches nothing"
-grep -q 'KIRO_CLI_NODE_VALIDATED=' "$REPO/tests/image-smoke.conf" \
-  && ok "the image smoke test reads KIRO_CLI_NODE_VALIDATED" \
-  || no "KIRO_CLI_NODE_VALIDATED smoke check" "tests/image-smoke.conf no longer compares the pinned kiro-cli's Node.js with the validated version"
-
-# --- KIRO_CLI_HIGH_THROUGHPUT is documented, and off in the example ----------
-grep -q '"KIRO_CLI_HIGH_THROUGHPUT"' "$GO_SOURCE_ROOT/enginetuning.go" \
-  && ok "enginetuning.go reads KIRO_CLI_HIGH_THROUGHPUT" \
-  || no "KIRO_CLI_HIGH_THROUGHPUT read" "enginetuning.go does not mention \"KIRO_CLI_HIGH_THROUGHPUT\""
-grep -q '^| `KIRO_CLI_HIGH_THROUGHPUT` |' "$README" \
-  && ok "the README settings table has a KIRO_CLI_HIGH_THROUGHPUT row" \
-  || no "KIRO_CLI_HIGH_THROUGHPUT README row" "the README settings table does not document KIRO_CLI_HIGH_THROUGHPUT"
-grep -q 'KIRO_CLI_HIGH_THROUGHPUT' "$COMPOSE" \
-  && no "KIRO_CLI_HIGH_THROUGHPUT in compose.yaml" "the example compose turns the experimental flags on for everyone who copies it; it stays off unless an operator sets it" \
-  || ok "the example compose.yaml leaves KIRO_CLI_HIGH_THROUGHPUT unset"
 
 report

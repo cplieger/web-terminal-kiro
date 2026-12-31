@@ -36,5 +36,5 @@ func write(ctx context.Context, root string) error {
 	}
 	return r.Generate(ctx, wiregen.WithOpenAPIFiles(filepath.Join(root, "docs", "openapi.json")),
 		wiregen.WithReferenceFiles(filepath.Join(root, "docs", "api-reference.html"), filepath.Join(root, "docs", "api-reference.md")),
-		wiregen.WithTSDir(filepath.Join(root, "web", "api")))
+		wiregen.WithTSDir(filepath.Join(root, "page", "web", "api")))
 }

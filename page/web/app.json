@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "Web Terminal for Kiro",
+  "logo": "logo.svg",
+  "home": {
+    "module": "@cplieger/web-terminal-ui/page",
+    "ahead": ["MonaspaceNeonNF-Regular.woff2"],
+    "theme": "dark",
+    "calls": ["terminals", "pictures"],
+    "with": {
+      "agents": true,
+      "persistScrollback": true,
+      "pictures": { "call": "picturesAdd", "folder": "/uploads" },
+      "theme": {
+        "--accent": "hsl(263.1683 100% 80%)",
+        "--tab-hover-bg": "hsl(263.1683 100% 80% / 16%)",
+        "--tab-active-bg": "hsl(263.1683 100% 80% / 32%)",
+        "--tab-active-fg": "#fff",
+        "--status-working": "#c6a0ff",
+        "--status-done": "oklch(78% 0.15 150deg)",
+        "--status-input": "oklch(78% 0.15 95deg)",
+        "--status-failed": "#dc2626"
+      }
+    }
+  },
+  "menu": []
+}

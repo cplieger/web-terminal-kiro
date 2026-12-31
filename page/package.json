@@ -1,0 +1,25 @@
+{
+  "name": "web-terminal-kiro-page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@cplieger/access": "file:../pk/cplieger-access-0.0.0.tgz",
+    "@cplieger/httpwire": "1.0.0-dev.127",
+    "@cplieger/pages": "file:../pk/cplieger-pages-0.0.0.tgz",
+    "@cplieger/reactive": "3.0.0-dev.21",
+    "@cplieger/ui": "file:../pk/cplieger-ui-0.0.0.tgz",
+    "@cplieger/web-terminal-engine": "file:../pk/cplieger-web-terminal-engine-0.0.0.tgz",
+    "@cplieger/web-terminal-ui": "file:../pk/cplieger-web-terminal-ui-0.1.0.tgz",
+    "vite": "8.4.6"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "playwright": "1.66.1",
+    "vitest": "5.1.2"
+  }
+}

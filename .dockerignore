@@ -1,41 +1,12 @@
-# Dev-only build artifacts; production uses vendored TS via tsc at Docker build time.
-static/*.js
-static/*.js.map
-static/*.test.js
-# The CSS bundle is generated inside the builder by scripts/css-bundle.sh; keep
-# a local dev copy (and any mktemp sibling left by a SIGKILLed run) out of the
-# build context so nothing unpinned reaches `COPY . ./` and go:embed.
-static/style.css
-static/style.css.*
-
-
-# Local-dev Go workspace (resolves the unpublished engine via a replace);
-# never used in the image build, which resolves from the module proxy. Leaving
-# it in the build context makes `go build` follow the replace to a path that
-# does not exist in the container.
+.git
+.github
+/web-terminal-kiro
+/dist/
+/page/dist/
+/page/test/
+**/node_modules/
 go.work
 go.work.sum
-# Dev-time installs / generated vendor tree; the image build fetches pinned
-# tarballs itself and must never see local copies.
-static-src/node_modules/
-static/vendor/
-# Local dev binary from scripts/dev-build.sh; never part of the image build.
-web-terminal-kiro-dev-bin
-# Git metadata and the local `go build` output (both gitignored): keep them
-# out of the build context so `COPY . ./` neither ingests a stale local
-# binary nor cache-busts the builder layers on every commit.
-.git
-/web-terminal-kiro
-# Kiro skill scratch trees (gitignored; can be huge on a dev checkout)
-**/.code-review/
-**/.judgement/
-**/.refactor/
-**/.steering-maintenance/
-# Frontend test/mutation scratch (all gitignored, same reason as the trees
-# above): Stryker copies the whole static-src tree per mutant, so
-# .stryker-tmp/ alone reaches tens of MB on a checkout that ran the mutation
-# suite, and any vitest/coverage/report write would cache-bust `COPY . ./`.
+tests/
 **/.stryker-tmp/
-static-src/coverage/
-static-src/reports/
-static-src/test-results/
+**/reports/

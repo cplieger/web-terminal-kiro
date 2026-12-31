@@ -18,12 +18,13 @@ import (
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 )
 
+// pictures is the folder for pasted pictures. It is outside the projects, so that none lands in
+// a repository. The page knows it too (page/web/app.json), and a test links another one in.
+var pictures = "/uploads"
+
 const (
-	// pictures is the folder for pasted pictures. It is outside the projects, so that none
-	// lands in a repository.
-	pictures = "/uploads"
 	// maxPicture bounds one. The page makes a large one smaller before it sends it.
-	maxPicture = 64 << 20
+	maxPicture = 256 << 20
 )
 
 // KiroState is how kiro-cli is.

@@ -1,26 +1,17 @@
 # Example compose for web-terminal-kiro. See the README for all configuration options and hardening.
 services:
   web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:v5
+    image: ghcr.io/cplieger/web-terminal-kiro:v6
     container_name: web-terminal-kiro
     restart: unless-stopped
 
-    environment:
-      # Optional. A GitHub token in .env as GH_TOKEN or GITHUB_TOKEN raises
-      # GitHub's limit on the tools engine's API reads. Every terminal tab can read it.
-      - GH_TOKEN
-      - GITHUB_TOKEN
-      # Every name or IP you open in a browser, localhost included. The server
-      # refuses every host left out of this list.
-      - ALLOWED_HOSTS=localhost,192.0.2.5
-
     ports:
-      # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
-      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
-      - "9848:9848"
+      - "9848:9848"  # HTTPS. The first start makes the account that everybody after you has to sign in to.
 
     volumes:
-      # kiro-cli sign-in, installed tools and settings. The disk must allow running programs.
+      # The account, the settings, the open tabs and their backups. Without it the server does not start.
+      - "/opt/appdata/web-terminal-kiro/data:/data"
+      # kiro-cli with its sign-in, and the installed tools. The disk must allow running programs.
       - "/opt/appdata/web-terminal-kiro/config:/config"
       # Your repositories. Each new tab starts in this folder.
       - "/opt/appdata/web-terminal-kiro/workspace:/workspace"

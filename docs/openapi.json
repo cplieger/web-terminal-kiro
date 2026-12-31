@@ -32642,7 +32642,7 @@
           "class": "scoped",
           "scope": "commands"
         },
-        "x-max-body-bytes": 67108864,
+        "x-max-body-bytes": 268435456,
         "x-resend": {
           "by": "never"
         }
