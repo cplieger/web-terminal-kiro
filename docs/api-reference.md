@@ -5037,7 +5037,7 @@ Errors of settings.import
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors), [`upload_over_cap`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 422 Unprocessable Entity | [`settings_file_newer`](#errors), [`settings_file_too_old`](#errors), [`settings_file_breaks_rule`](#errors), [`secret_in_the_open`](#errors), [`folder_not_there`](#errors), [`folder_not_enterable`](#errors), [`catalog_url_not_https`](#errors), [`settings_file_foreign`](#errors) |
+| 422 Unprocessable Entity | [`settings_file_newer`](#errors), [`settings_file_too_old`](#errors), [`settings_file_breaks_rule`](#errors), [`secret_in_the_open`](#errors), [`folder_not_there`](#errors), [`folder_not_enterable`](#errors), [`catalog_url_not_usable`](#errors), [`settings_file_foreign`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
@@ -5593,7 +5593,7 @@ Errors of settings.tools.save
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`catalog_url_not_https`](#errors), [`settings_file_foreign`](#errors) |
+| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`catalog_url_not_usable`](#errors), [`settings_file_foreign`](#errors) |
 | 428 Precondition Required | [`if_match_required`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
@@ -5649,7 +5649,7 @@ Errors of settings.tools.save.check
 | 412 Precondition Failed | [`stale_version`](#errors) |
 | 413 Request Entity Too Large | [`body_too_large`](#errors) |
 | 415 Unsupported Media Type | [`unsupported_media_type`](#errors) |
-| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`catalog_url_not_https`](#errors), [`settings_file_foreign`](#errors) |
+| 422 Unprocessable Entity | [`secret_in_the_open`](#errors), [`catalog_url_not_usable`](#errors), [`settings_file_foreign`](#errors) |
 | 429 Too Many Requests | [`rate_limited`](#errors) |
 | 500 Internal Server Error | [`internal_error`](#errors), [`internal_not_run`](#errors) |
 | 502 Bad Gateway | [`outcome_unknown`](#errors) |
@@ -6952,7 +6952,7 @@ Every error code
 | `bad_body` | 400 | yes | yes | | [the error envelope](#the-error-envelope) | Fix the request body as the fields describe, then resend it. |
 | `bad_query` | 400 | yes | no | | [the error envelope](#the-error-envelope) | Fix the query parameters as the fields describe, then resend the request. |
 | `body_too_large` | 413 | yes | yes | | [the error envelope](#the-error-envelope) | Send a smaller request body. |
-| `catalog_url_not_https` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Give an address that begins with https\://. |
+| `catalog_url_not_usable` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Give an address that begins with https\://, at a host on the internet and without a port. |
 | `certificate_bad_path` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Enter the full path, which begins with a slash. |
 | `certificate_expired` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Let the program that renews the certificate run, and save again. |
 | `certificate_half` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Enter both files, the certificate and its key, or none. |

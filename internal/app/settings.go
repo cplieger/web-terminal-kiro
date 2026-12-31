@@ -28,7 +28,7 @@ import (
 const (
 	codeFolderNotThere errcode.Code = "folder_not_there"
 	codeFolderClosed   errcode.Code = "folder_not_enterable"
-	codeAddressNotOpen errcode.Code = "catalog_url_not_https"
+	codeAddressNotOpen errcode.Code = "catalog_url_not_usable"
 )
 
 func codes() map[errcode.Code]httpwire.Spec {
@@ -38,7 +38,7 @@ func codes() map[errcode.Code]httpwire.Spec {
 	return map[errcode.Code]httpwire.Spec{
 		codeFolderNotThere: refused("There is no such folder in the container. Give the full path of one that is mounted into it."),
 		codeFolderClosed:   refused("The user that the container runs as cannot enter this folder. Change its owner or its mode."),
-		codeAddressNotOpen: refused("Give an address that begins with https://."),
+		codeAddressNotOpen: refused("Give an address that begins with https://, at a host on the internet and without a port."),
 	}
 }
 
@@ -167,7 +167,7 @@ func (s *appSettings) toolsRow() settingsapi.Row {
 			if was.CatalogURL != now.CatalogURL && !terminalapp.May(ctx, access.RightCommands) {
 				return missing(`a change of where the catalog comes from needs the right "commands" too`)
 			}
-			if now.CatalogURL != "" && !strings.HasPrefix(string(now.CatalogURL), "https://") {
+			if now.CatalogURL != "" && !toolset.CanFetch(string(now.CatalogURL)) {
 				f.Refuse("catalog_url", codeAddressNotOpen, "catalog_url")
 			}
 			if e := time.Duration(now.RefreshEvery) * time.Millisecond; e != 0 && (e < toolbelt.MinCatalogRefresh || e > toolbelt.MaxCatalogRefresh) {

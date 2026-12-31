@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="document-digest" content="7ff685381b548f1d">
+<meta name="document-digest" content="056fcb924757782d">
 <meta name="generator" content="wiregen">
 <title>Web Terminal for Kiro 1.0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -5925,7 +5925,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a>, <a href="#errors"><code>upload_over_cap</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
-<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_newer</code></a>, <a href="#errors"><code>settings_file_too_old</code></a>, <a href="#errors"><code>settings_file_breaks_rule</code></a>, <a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>folder_not_there</code></a>, <a href="#errors"><code>folder_not_enterable</code></a>, <a href="#errors"><code>catalog_url_not_https</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>settings_file_newer</code></a>, <a href="#errors"><code>settings_file_too_old</code></a>, <a href="#errors"><code>settings_file_breaks_rule</code></a>, <a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>folder_not_there</code></a>, <a href="#errors"><code>folder_not_enterable</code></a>, <a href="#errors"><code>catalog_url_not_usable</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
 <tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
@@ -6571,7 +6571,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
-<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>catalog_url_not_https</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>catalog_url_not_usable</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
 <tr><td>428 Precondition Required</td><td><a href="#errors"><code>if_match_required</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
@@ -6638,7 +6638,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>412 Precondition Failed</td><td><a href="#errors"><code>stale_version</code></a></td></tr>
 <tr><td>413 Request Entity Too Large</td><td><a href="#errors"><code>body_too_large</code></a></td></tr>
 <tr><td>415 Unsupported Media Type</td><td><a href="#errors"><code>unsupported_media_type</code></a></td></tr>
-<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>catalog_url_not_https</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
+<tr><td>422 Unprocessable Entity</td><td><a href="#errors"><code>secret_in_the_open</code></a>, <a href="#errors"><code>catalog_url_not_usable</code></a>, <a href="#errors"><code>settings_file_foreign</code></a></td></tr>
 <tr><td>429 Too Many Requests</td><td><a href="#errors"><code>rate_limited</code></a></td></tr>
 <tr><td>500 Internal Server Error</td><td><a href="#errors"><code>internal_error</code></a>, <a href="#errors"><code>internal_not_run</code></a></td></tr>
 <tr><td>502 Bad Gateway</td><td><a href="#errors"><code>outcome_unknown</code></a></td></tr>
@@ -8148,7 +8148,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>bad_body</code></td><td>400</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the request body as the fields describe, then resend it.</td></tr>
 <tr><td><code>bad_query</code></td><td>400</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the query parameters as the fields describe, then resend the request.</td></tr>
 <tr><td><code>body_too_large</code></td><td>413</td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send a smaller request body.</td></tr>
-<tr><td><code>catalog_url_not_https</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Give an address that begins with https://.</td></tr>
+<tr><td><code>catalog_url_not_usable</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Give an address that begins with https://, at a host on the internet and without a port.</td></tr>
 <tr><td><code>certificate_bad_path</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Enter the full path, which begins with a slash.</td></tr>
 <tr><td><code>certificate_expired</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Let the program that renews the certificate run, and save again.</td></tr>
 <tr><td><code>certificate_half</code></td><td>422</td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Enter both files, the certificate and its key, or none.</td></tr>

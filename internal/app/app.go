@@ -175,8 +175,8 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 // apply puts what the owner has saved in force. The folder and the flags hold for the next tab.
 func (a *App) apply(ctx context.Context, p *parts, now *current) {
 	p.sandbox.Set(now.sandbox())
-	if err := p.tools.SetToken(ctx, now.token); err != nil {
-		slog.ErrorContext(ctx, "tools.github_token.not_applied", "detail", "the reads of GitHub go on with the token from before", "error", err)
+	if err := p.tools.Set(ctx, now.tools()); err != nil {
+		slog.ErrorContext(ctx, "tools.settings.not_applied", "detail", "The tools go on with what was set before.", "error", err)
 	}
 }
 

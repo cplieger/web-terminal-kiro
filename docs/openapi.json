@@ -37329,7 +37329,7 @@
                         "secret_in_the_open",
                         "folder_not_there",
                         "folder_not_enterable",
-                        "catalog_url_not_https",
+                        "catalog_url_not_usable",
                         "settings_file_foreign"
                       ]
                     },
@@ -37348,7 +37348,7 @@
               "secret_in_the_open",
               "folder_not_there",
               "folder_not_enterable",
-              "catalog_url_not_https",
+              "catalog_url_not_usable",
               "settings_file_foreign"
             ]
           },
@@ -42670,7 +42670,7 @@
                     "code": {
                       "enum": [
                         "secret_in_the_open",
-                        "catalog_url_not_https",
+                        "catalog_url_not_usable",
                         "settings_file_foreign"
                       ]
                     },
@@ -42684,7 +42684,7 @@
             "description": "Unprocessable Entity",
             "x-error-codes": [
               "secret_in_the_open",
-              "catalog_url_not_https",
+              "catalog_url_not_usable",
               "settings_file_foreign"
             ]
           },
@@ -43177,7 +43177,7 @@
                     "code": {
                       "enum": [
                         "secret_in_the_open",
-                        "catalog_url_not_https",
+                        "catalog_url_not_usable",
                         "settings_file_foreign"
                       ]
                     },
@@ -43191,7 +43191,7 @@
             "description": "Unprocessable Entity",
             "x-error-codes": [
               "secret_in_the_open",
-              "catalog_url_not_https",
+              "catalog_url_not_usable",
               "settings_file_foreign"
             ]
           },
@@ -55021,9 +55021,9 @@
       "remediation": "Send a smaller request body.",
       "status": 413
     },
-    "catalog_url_not_https": {
+    "catalog_url_not_usable": {
       "no_effect": true,
-      "remediation": "Give an address that begins with https://.",
+      "remediation": "Give an address that begins with https://, at a host on the internet and without a port.",
       "status": 422
     },
     "certificate_bad_path": {

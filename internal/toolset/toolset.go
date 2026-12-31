@@ -5,7 +5,9 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/ssrf/v2"
 	"github.com/cplieger/toolbelt/v3"
 )
 
@@ -56,6 +59,10 @@ type Tools struct {
 	end func()
 	// off is the state without an engine: "" where there is meant to be none.
 	off string
+	// catalogURL and refresh are the ones in force, held by mu.
+	catalogURL string
+	refresh    time.Duration
+	mu         sync.Mutex
 }
 
 // Engine is nil where there is none.
@@ -75,12 +82,44 @@ func (t *Tools) Health() (state string, missing int, counted bool) {
 	return toolsHealth(t.status.shown(), missing, counted), missing, counted
 }
 
-// SetToken puts another token in force for the next read of GitHub.
-func (t *Tools) SetToken(ctx context.Context, token masked.Secret) error {
+// Set puts c in force: its token with the next read of GitHub, and its catalog at once where it
+// comes from another place. What cannot be put in force stays as it was, and the error says what.
+func (t *Tools) Set(ctx context.Context, c Choice) error {
 	if t.engine == nil {
 		return nil
 	}
-	return t.github.set(ctx, token)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var token error
+	if err := t.github.set(ctx, c.Token); err != nil {
+		token = fmt.Errorf("the GitHub token: %w", err)
+	}
+	return errors.Join(token, t.setCatalog(c.CatalogURL, c.Refresh))
+}
+
+func (t *Tools) setCatalog(from string, every time.Duration) error {
+	if from == t.catalogURL && every == t.refresh {
+		return nil
+	}
+	if err := t.engine.SetRefresh(catalogFrom(from), every); err != nil {
+		return err
+	}
+	moved := from != t.catalogURL
+	t.catalogURL, t.refresh = from, every
+	if !moved {
+		return nil
+	}
+	_, err := t.engine.RefreshCatalog()
+	return err
+}
+
+func catalogFrom(own string) string { return cmp.Or(own, toolbelt.DefaultCatalogURL) }
+
+// CanFetch reports whether the engine would ask address for a catalog: HTTPS, on its usual port,
+// at a host of the internet.
+func CanFetch(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Port() == "" || u.Port() == "443") && ssrf.ValidateURL(address) == nil
 }
 
 // toolsShutdownGrace bounds the tools engine's stop, which runs after the
@@ -170,7 +209,7 @@ func toolsConfig(cfg *Config, github toolbelt.ForgeReader, onJob func(*toolbelt.
 		// so without this overlay the seeded templates resolve to nothing.
 		CatalogOverlays: cfg.Bundled,
 		Refresh: &toolbelt.CatalogRefresh{
-			URL:      cmp.Or(cfg.CatalogURL, toolbelt.DefaultCatalogURL),
+			URL:      catalogFrom(cfg.CatalogURL),
 			Require:  toolbelt.ParseRequireList(requiredToolsList),
 			Interval: cfg.Refresh,
 		},
@@ -249,7 +288,10 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
 	wg.Go(func() { status.watchManifest(ctx, eng.ManifestProblem) })
 
-	return &Tools{engine: eng, github: reader, status: status, end: func() { cancel(); wg.Wait() }}
+	return &Tools{
+		engine: eng, github: reader, status: status, end: func() { cancel(); wg.Wait() },
+		catalogURL: cfg.CatalogURL, refresh: cfg.Refresh,
+	}
 }
 
 // awaitBootConvergence blocks on the boot reconcile job, records the verdict

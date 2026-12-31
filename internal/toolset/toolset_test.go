@@ -126,11 +126,11 @@ func TestStart_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T
 			if got := health(); got != Degraded {
 				t.Errorf("tools on /healthz = %q, want %q", got, Degraded)
 			}
-			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
+			const failedMsg = "tools.list.unusable"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
 				t.Fatalf("log = %q, want exactly one Error that names the problem (got %d)", records.Messages(), got)
 			}
-			got, _ := records.AttrValueExact(failedMsg, "error")
+			got, _ := records.AttrValueExact(failedMsg, "reason")
 			if !strings.Contains(got, tc.want) {
 				t.Errorf("error = %q, want it to contain %q", got, tc.want)
 			}
@@ -183,8 +183,8 @@ func TestStart_manifestBrokenWhileRunning(t *testing.T) {
 	await("ok after the start", func() bool { return rt.state() == toolsStateOK })
 
 	const (
-		broken = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
-		over   = "toolbelt: tools.json can be used again"
+		broken = "tools.list.edit_unusable"
+		over   = "tools.list.usable"
 	)
 	for n := 1; n <= 2; n++ {
 		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
@@ -199,7 +199,7 @@ func TestStart_manifestBrokenWhileRunning(t *testing.T) {
 			t.Errorf("Infos after repair %d = %d, want one for each", n, got)
 		}
 	}
-	if got, _ := records.AttrValueExact(broken, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
+	if got, _ := records.AttrValueExact(broken, "reason"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
 		t.Errorf("error = %q, want it to contain %q and not the path %q", got, "parse:", dir)
 	}
 }
@@ -333,7 +333,7 @@ func TestStart_openFolderStarts(t *testing.T) {
 	if rt.engine == nil {
 		t.Fatalf("the engine did not start over an open folder; log = %q", records.Messages())
 	}
-	if got := records.CountLevel(slog.LevelWarn, "another account can write to this directory"); got != 1 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.folder.writable_by_others"); got != 1 {
 		t.Errorf("log = %q, want one warning that names who can write (got %d)", records.Messages(), got)
 	}
 }
@@ -969,12 +969,74 @@ func TestStart_withoutAFolder(t *testing.T) {
 	if rt.Engine() != nil || rt.Syncing() || state != "" || counted {
 		t.Errorf("engine %v, syncing %v, state %q, counted %v; want none of it", rt.Engine(), rt.Syncing(), state, counted)
 	}
-	if err := rt.SetToken(t.Context(), masked.NewSecret("sentinel")); err != nil {
-		t.Errorf("SetToken = %v", err)
+	if err := rt.Set(t.Context(), Choice{Token: masked.NewSecret("sentinel"), CatalogURL: "https://example.com/catalog.json"}); err != nil {
+		t.Errorf("Set = %v", err)
 	}
 	rt.Stop()
 	if got := records.CountLevel(slog.LevelWarn, "tools engine disabled"); got != 1 {
 		t.Errorf("log = %q, want one warning", records.Messages())
+	}
+}
+
+// A new address is asked at once, another interval waits for its time, and an address that the
+// engine never asks changes nothing.
+func TestSet_theCatalog(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tools")
+	rt := Start(t.Context(), &Config{Root: root, Catalog: filepath.Join(root, "absent-catalog.json")})
+	t.Cleanup(rt.Stop)
+	asked := func() (n int) {
+		active, waiting, recent := rt.engine.Jobs()
+		for _, j := range append(append(waiting, recent...), active) {
+			if j != nil && j.Kind == toolbelt.JobKindCatalogRefresh {
+				n++
+			}
+		}
+		return n
+	}
+	was := asked()
+	for _, step := range []struct {
+		name   string
+		choice Choice
+		asks   int
+		bad    bool
+	}{
+		{name: "nothing new", choice: Choice{}},
+		{name: "another interval", choice: Choice{Refresh: 48 * time.Hour}},
+		{name: "another address", choice: Choice{CatalogURL: "https://catalog.invalid/catalog.json", Refresh: 48 * time.Hour}, asks: 1},
+		{name: "the same again", choice: Choice{CatalogURL: "https://catalog.invalid/catalog.json", Refresh: 48 * time.Hour}, asks: 1},
+		{name: "one at home", choice: Choice{CatalogURL: "https://127.0.0.1/catalog.json", Refresh: 48 * time.Hour}, asks: 1, bad: true},
+		{name: "the published one", choice: Choice{Refresh: 48 * time.Hour}, asks: 2},
+	} {
+		if err := rt.Set(t.Context(), step.choice); (err != nil) != step.bad {
+			t.Errorf("%s: Set = %v, want an error: %v", step.name, err, step.bad)
+		}
+		if got := asked() - was; got != step.asks {
+			t.Errorf("%s: the catalog was asked for %d times, want %d", step.name, got, step.asks)
+		}
+	}
+}
+
+// The settings refuse on save what the engine would refuse later.
+func TestCanFetch_agreesWithTheEngine(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tools")
+	rt := Start(t.Context(), &Config{Root: root, Catalog: filepath.Join(root, "absent-catalog.json")})
+	t.Cleanup(rt.Stop)
+	for address, want := range map[string]bool{
+		"https://catalog.invalid/catalog.json":      true,
+		"https://catalog.invalid:443/catalog.json":  true,
+		"https://catalog.invalid:8443/catalog.json": false,
+		"http://catalog.invalid/catalog.json":       false,
+		"https://127.0.0.1/catalog.json":            false,
+		"https://localhost/catalog.json":            false,
+		"https://":                                  false,
+		"catalog.json":                              false,
+	} {
+		if got := CanFetch(address); got != want {
+			t.Errorf("CanFetch(%q) = %v, want %v", address, got, want)
+		}
+		if err := rt.engine.SetRefresh(address, 0); (err == nil) != want {
+			t.Errorf("the engine says %v to %q, want it taken: %v", err, address, want)
+		}
 	}
 }
 

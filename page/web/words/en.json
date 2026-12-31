@@ -66,6 +66,6 @@
   "errors": {
     "folder_not_there": "There is no such folder in the container.",
     "folder_not_enterable": "The server may not open this folder.",
-    "catalog_url_not_https": "The address has to begin with https://."
+    "catalog_url_not_usable": "Give an address that begins with https://, at a host on the internet and without a port."
   }
 }
