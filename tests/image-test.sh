@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Two checks on a built image. Sound: a tab that runs the image's paplay puts
-# the chime's DECPS notes on the status stream (needs Docker and jq). Sandbox:
-# "available" with real sandboxed commands under the shipped profiles;
-# "unavailable" under Docker's defaults (tabs find only the refusing bwrap), a
-# renamed AppArmor profile, AppArmor off, Docker's default seccomp or no filter
-# loading; "off" without KIRO_CLI_SANDBOX; each added allowance red-checked
-# (needs an AppArmor host with passwordless sudo that has not loaded the shipped
-# profile). Each check prints SKIP without its prerequisites, fails in CI.
+# Two checks on a built image. Sound: a tab that runs the image's paplay leaves
+# the chime's notes among the server's messages (needs Docker and jq). Sandbox,
+# once the setting is on: "available" with real sandboxed commands under the
+# shipped profiles; "unavailable" under Docker's defaults (tabs find only the
+# refusing bwrap), a renamed AppArmor profile, AppArmor off, Docker's default
+# seccomp or no filter loading; "off" while the setting is; each added allowance
+# red-checked (needs an AppArmor host with passwordless sudo that has not loaded
+# the shipped profile). Each check prints SKIP without its prerequisites, fails
+# in CI.
 set -euo pipefail
 
 image=${1:-ci-smoke:latest}
@@ -20,6 +21,35 @@ aa_public=web-terminal-kiro-sandbox
 aa_name="$aa_public-test-$$-$RANDOM"
 shim=/opt/web-terminal-kiro/sandbox/bin/bwrap
 refuser=/opt/web-terminal-kiro/sandbox/unavailable/bwrap
+api=https://127.0.0.1:9848/api
+healthz=http://127.0.0.1:9850/healthz
+declare -A keys=()
+
+# own <container> waits for the server, makes its owner and keeps an API key of
+# theirs that may do everything.
+own() {
+  local i
+  for i in $(seq 1 60); do
+    docker exec "$1" curl -sf --max-time 2 -o /dev/null http://127.0.0.1:9850/readyz 2>/dev/null && break
+    if [ "$i" -eq 60 ] || [ "$(docker inspect -f '{{.State.Running}}' "$1")" != true ]; then
+      return 1
+    fi
+    sleep 1
+  done
+  keys[$1]=$(python3 -I "$repo/tests/owner.py" "$1") && [ -n "${keys[$1]}" ]
+}
+
+# call <container> <method> <path> [curl argument...] makes a call of the API.
+call() {
+  docker exec "$1" curl -sfk --max-time 10 -H "Authorization: Bearer ${keys[$1]}" -X "$2" "$api$3" "${@:4}"
+}
+
+# open_tab <container> opens a tab and prints its id.
+open_tab() {
+  local id
+  id=$(tr -dc 'a-z2-7' </dev/urandom 2>/dev/null | head -c 16) || true
+  call "$1" POST /terminals -H 'Content-Type: application/json' -d "{\"id\":\"$id\"}" -o /dev/null && printf '%s\n' "$id"
+}
 
 # sound_check runs a tab whose stand-in kiro-cli plays a tone the way kiro-cli
 # does: paplay by bare name, so the image's /usr/bin/paplay link and the
@@ -29,7 +59,7 @@ refuser=/opt/web-terminal-kiro/sandbox/unavailable/bwrap
 # so the check judges every note paplay wrote. It comes before the sandbox
 # prerequisites, which skip on a host without AppArmor.
 sound_check() {
-  local missing="" image_path i id="" events want marker status
+  local missing="" image_path i id="" notes want marker status
   docker info >/dev/null 2>&1 || missing="a Docker daemon"
   if [ -z "$missing" ] && ! command -v jq >/dev/null 2>&1; then
     missing=jq
@@ -47,7 +77,6 @@ sound_check() {
   cat >"$sound_dir/kiro-cli" <<'EOF'
 #!/bin/sh
 if [ "$1" = chat ]; then
-  while [ ! -e /tmp/sound-barrier ]; do sleep 0.05; done
   paplay /tmp/kiro-tone-ab12/chime.wav </dev/null >/dev/null 2>&1
   echo $? >/tmp/sound-status.tmp && mv /tmp/sound-status.tmp /tmp/sound-status
   printf '\033]2;%s\007' "$(cat /opt/sound/marker)"
@@ -66,38 +95,22 @@ EOF
   # shares it, and the trap removes only the container this run created.
   # Create and start are split because docker run -d can fail its start
   # before printing the id, leaving the container behind.
-  sound_cid=$(docker create --entrypoint /app/web-terminal-kiro -v "$sound_dir:/opt/sound:ro" \
+  sound_cid=$(docker create --entrypoint /app/web-terminal-kiro --tmpfs /data -v "$sound_dir:/opt/sound:ro" \
     -e PATH="/opt/sound:$image_path" "$image") || sound_fail "" "docker create failed"
   docker start "$sound_cid" >/dev/null || sound_fail "$sound_cid" "docker start failed"
-  for i in $(seq 1 60); do
-    docker exec "$sound_cid" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz && break
-    [ "$i" -lt 60 ] || sound_fail "$sound_cid" "the server never answered /healthz"
-    sleep 1
-  done
-  docker exec -d "$sound_cid" sh -c 'curl -sN http://127.0.0.1:9848/api/sessions/events >/tmp/sound-events'
-  for i in $(seq 1 60); do
-    id=$(docker exec "$sound_cid" curl -sf --max-time 5 -H 'Sec-Fetch-Site: same-origin' -X POST http://127.0.0.1:9848/api/sessions | jq -r '.id // empty') || id=""
-    [ -n "$id" ] && break
-    [ "$i" -lt 60 ] || sound_fail "$sound_cid" "POST /api/sessions was refused for 60s"
-    sleep 1
-  done
+  own "$sound_cid" || sound_fail "$sound_cid" "the server has no owner after its first setup"
+  id=$(open_tab "$sound_cid") || sound_fail "$sound_cid" "a new tab was refused"
   for i in $(seq 1 20); do
-    events=$(docker exec "$sound_cid" cat /tmp/sound-events) || sound_fail "$sound_cid" "could not read the status stream"
-    sound_batches "$id" <<<"$events" | jq -e 'length > 0' >/dev/null && break
-    [ "$i" -lt 20 ] || sound_fail "$sound_cid" "the status stream never carried session $id"
+    call "$sound_cid" GET /terminals/all | jq -e --arg id "$id" --arg title "$marker" \
+      'any(.terminals[]; .id == $id and .title == $title)' >/dev/null && break
+    [ "$i" -lt 20 ] || sound_fail "$sound_cid" "the tab never had the title $marker: $(call "$sound_cid" GET /terminals/all)"
     sleep 0.5
   done
-  docker exec "$sound_cid" touch /tmp/sound-barrier
   want='[{"volume":3,"duration":5,"note":13},{"volume":3,"duration":5,"note":17},{"volume":3,"duration":13,"note":20}]'
-  for i in $(seq 1 20); do
-    sleep 0.5
-    events=$(docker exec "$sound_cid" cat /tmp/sound-events) || sound_fail "$sound_cid" "could not read the status stream"
-    sound_batches "$id" <<<"$events" | jq -e --arg title "$marker" 'any(.[]; .title == $title)' >/dev/null && break
-    [ "$i" -lt 20 ] || sound_fail "$sound_cid" "the status stream never carried the end title within 10s"
-  done
-  sound_verdict "$id" "$marker" "$want" <<<"$events" \
-    || sound_fail "$sound_cid" "the status stream carried sound batches $(sound_batches "$id" <<<"$events" | jq -c 'map(select(has("sound") or has("soundSeq")) | {soundSeq, sound})') before the end title, want the chime's $want in rising soundSeq order"
-  # The stand-in writes the status before the title, so it is in place now.
+  notes=$(call "$sound_cid" GET /terminals/messages | jq -c --arg id "$id" '[.messages[] | select(.id == $id) | .notes[]?]') \
+    || sound_fail "$sound_cid" "could not read the messages"
+  jq -en --argjson got "$notes" --argjson want "$want" '$got == $want' >/dev/null \
+    || sound_fail "$sound_cid" "the messages carry the notes $notes, want the chime's $want"
   status=$(docker exec "$sound_cid" cat /tmp/sound-status) || sound_fail "$sound_cid" "paplay's exit status is missing"
   [ "$status" = 0 ] || sound_fail "$sound_cid" "paplay exited $status, want 0"
   sound_cleanup
@@ -119,28 +132,6 @@ sound_cleanup() {
   fi
   sound_cid=""
   sound_dir=""
-}
-
-# sound_batches reads a status stream on stdin and prints, as one JSON array
-# in arrival order, the events for session $1.
-sound_batches() {
-  jq -nR --arg id "$1" '[inputs | select(startswith("data: ")) | ltrimstr("data: ") | fromjson? | select(type == "object" and .id == $id)]'
-}
-
-# sound_verdict reads a status stream on stdin and succeeds when session $1's
-# events up to the first one titled $2 carry exactly the notes $3, judged as
-# the UI player judges them: every event with either sound field holds a sound
-# array of 1 to 16 notes and a positive safe-integer soundSeq above the last.
-sound_verdict() {
-  sound_batches "$1" | jq -e --arg title "$2" --argjson want "$3" '
-    (first(range(length) as $i | select(.[$i].title == $title) | $i) // null) as $end
-    | if $end == null then false else
-      (.[0:$end + 1] | map(select(has("sound") or has("soundSeq")))) as $b
-      | ($b | all(.sound | type == "array" and length >= 1 and length <= 16))
-        and ($b | all(.soundSeq | type == "number" and . > 0 and . == floor and . <= 9007199254740991))
-        and ([range(1; $b | length) as $i | $b[$i].soundSeq > $b[$i - 1].soundSeq] | all)
-        and (($b | map(.sound[])) == $want)
-      end' >/dev/null
 }
 
 sound_fail() {
@@ -248,7 +239,18 @@ start_server() {
   local name=$1
   shift
   containers+=("$name")
-  docker run -d --name "$name" "$@" "$image" >/dev/null
+  docker run -d --name "$name" --tmpfs /data "$@" "$image" >/dev/null
+}
+
+# turn_on <name> turns the sandbox on, as its owner does, and waits for the verdict.
+turn_on() {
+  local tag body
+  own "$1" || fail "$1 has no owner after its first setup"
+  tag=$(call "$1" GET /settings/kiro -o /tmp/kiro.json -w '%header{etag}') || fail "$1: the settings of Kiro cannot be read"
+  body=$(docker exec "$1" jq -c '{value: (.value | .sandbox = true)}' /tmp/kiro.json)
+  call "$1" PUT /settings/kiro -H "If-Match: $tag" -H 'Content-Type: application/json' -d "$body" -o /dev/null \
+    || fail "$1: the sandbox could not be turned on"
+  wait_for_log "$1" 'kiro-cli sandbox ' || fail "$1: no verdict on the sandbox after it was turned on"
 }
 
 # sandbox_state <name> prints the sandbox state /healthz reports. The 503
@@ -256,7 +258,7 @@ start_server() {
 sandbox_state() {
   local state="" i
   for i in $(seq 1 60); do
-    state=$(docker exec "$1" curl -s --max-time 2 http://127.0.0.1:9848/healthz 2>/dev/null \
+    state=$(docker exec "$1" curl -s --max-time 2 "$healthz" 2>/dev/null \
       | jq -r '.sandbox // empty' 2>/dev/null || true)
     [ -n "$state" ] && break
     [ "$i" -lt 60 ] && sleep 1
@@ -291,13 +293,13 @@ tab_path() {
   local i path="" opened=0
   # Session creation waits for the kiro-cli download and the tools sync.
   for i in $(seq 1 300); do
-    if docker exec "$1" curl -sf --max-time 5 -H 'Sec-Fetch-Site: same-origin' -X POST -o /dev/null http://127.0.0.1:9848/api/sessions; then
+    if open_tab "$1" >/dev/null 2>&1; then
       opened=1
       break
     fi
     [ "$i" -lt 300 ] && sleep 1
   done
-  [ "$opened" -eq 1 ] || fail "$1: POST /api/sessions was refused for 300s"
+  [ "$opened" -eq 1 ] || fail "$1: a new tab was refused for 300s"
   for i in $(seq 1 20); do
     path=$(docker exec "$1" sh -c 'for e in /proc/[0-9]*/environ; do
       tr "\0" "\n" 2>/dev/null <"$e" | grep -qx TERM_PROGRAM=iTerm.app || continue
@@ -339,7 +341,8 @@ load_profile "$aa_file"
 
 # ---- P: the shipped profiles and the switch ----------------------------------
 p=smoke-web-terminal-kiro-sbx-P-$$
-start_server "$p" "${profile_args[@]}" -e KIRO_CLI_SANDBOX=true
+start_server "$p" "${profile_args[@]}"
+turn_on "$p"
 state=$(sandbox_state "$p")
 [ "$state" = available ] || fail "under the shipped profiles /healthz reports sandbox \"$state\", want available"
 wait_for_log "$p" 'kiro-cli sandbox available' || fail "no 'kiro-cli sandbox available' log line under the shipped profiles"
@@ -375,11 +378,11 @@ out=$(in_container "$p" "$shim" "${argv[@]}" -- /bin/sh -c \
   'test -e /config/home/.ssh/id || echo ssh-hidden; test -s /config/home/.netrc || echo netrc-hidden') \
   || fail "a sandboxed command hiding credentials failed under the shipped profiles (exit $?)"
 [ "$out" = "ssh-hidden"$'\n'"netrc-hidden" ] || fail "credential-hiding probe printed \"$out\", want ssh-hidden and netrc-hidden"
-docker exec "$p" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz || fail "the server is unreachable outside the sandbox"
-if sandboxed "$p" block 'curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz'; then
+docker exec "$p" curl -s --max-time 2 -o /dev/null http://127.0.0.1:9850/healthz || fail "the server is unreachable outside the sandbox"
+if sandboxed "$p" block 'curl -s --max-time 2 -o /dev/null http://127.0.0.1:9850/healthz'; then
   fail "a block-all sandboxed command reached the server; it must have its own network"
 fi
-sandboxed "$p" allow 'curl -s --max-time 2 -o /dev/null http://127.0.0.1:9848/healthz' \
+sandboxed "$p" allow 'curl -s --max-time 2 -o /dev/null http://127.0.0.1:9850/healthz' \
   || fail "an allow-all sandboxed command could not reach the server (exit $?)"
 tab=$(tab_path "$p")
 case "$tab" in
@@ -393,7 +396,8 @@ docker rm -f "$p" >/dev/null
 # The entrypoint drops the capability before the server starts; the sandbox
 # must still come up.
 c=smoke-web-terminal-kiro-sbx-C-$$
-start_server "$c" "${profile_args[@]}" --cap-add SYS_ADMIN -e KIRO_CLI_SANDBOX=true
+start_server "$c" "${profile_args[@]}" --cap-add SYS_ADMIN
+turn_on "$c"
 state=$(sandbox_state "$c")
 [ "$state" = available ] || fail "with cap_add SYS_ADMIN /healthz reports sandbox \"$state\", want available"
 wait_for_log "$c" 'kiro-cli sandbox available' || fail "no 'kiro-cli sandbox available' log line with cap_add SYS_ADMIN"
@@ -411,15 +415,16 @@ docker rm -f "$c" >/dev/null
 # runs bwrap, whose own error must reach the warning.
 r=smoke-web-terminal-kiro-sbx-R-$$
 start_server "$r" --security-opt "seccomp=$seccomp" --security-opt "apparmor=$aa_name" \
-  --security-opt no-new-privileges -e KIRO_CLI_SANDBOX=true
+  --security-opt no-new-privileges
 u=smoke-web-terminal-kiro-sbx-U-$$
 start_server "$u" --security-opt "seccomp=$seccomp" --security-opt apparmor=unconfined \
-  --security-opt no-new-privileges -e KIRO_CLI_SANDBOX=true
+  --security-opt no-new-privileges
 s=smoke-web-terminal-kiro-sbx-S-$$
-start_server "$s" --security-opt "apparmor=$aa_public" --security-opt no-new-privileges -e KIRO_CLI_SANDBOX=true
+start_server "$s" --security-opt "apparmor=$aa_public" --security-opt no-new-privileges
 for pair in "$r:$aa_name (enforce)" "$u:unconfined"; do
   arm=${pair%%:*}
   label=${pair#*:}
+  turn_on "$arm"
   state=$(sandbox_state "$arm")
   [ "$state" = unavailable ] || fail "$arm: under AppArmor \"$label\" /healthz reports sandbox \"$state\", want unavailable"
   wait_for_log "$arm" 'kiro-cli sandbox unavailable' || fail "$arm: no 'kiro-cli sandbox unavailable' warning under AppArmor \"$label\""
@@ -427,6 +432,7 @@ for pair in "$r:$aa_name (enforce)" "$u:unconfined"; do
     || fail "$arm: the unavailable warning does not name the AppArmor confinement \"$label\""
   docker rm -f "$arm" >/dev/null
 done
+turn_on "$s"
 state=$(sandbox_state "$s")
 [ "$state" = unavailable ] || fail "under Docker's default seccomp profile /healthz reports sandbox \"$state\", want unavailable"
 wait_for_log "$s" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under Docker's default seccomp profile"
@@ -443,7 +449,8 @@ jq '(.syscalls[] | select(any(.names[]; . == "prctl")) | .names) -= ["prctl"]
   "$seccomp" >"$tmp/no-filter-load.json"
 f=smoke-web-terminal-kiro-sbx-F-$$
 start_server "$f" --security-opt "seccomp=$tmp/no-filter-load.json" --security-opt "apparmor=$aa_public" \
-  --security-opt no-new-privileges -e KIRO_CLI_SANDBOX=true
+  --security-opt no-new-privileges
+turn_on "$f"
 state=$(sandbox_state "$f")
 [ "$state" = unavailable ] || fail "under a seccomp profile refusing PR_SET_SECCOMP /healthz reports sandbox \"$state\", want unavailable"
 wait_for_log "$f" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under a seccomp profile refusing PR_SET_SECCOMP"
@@ -461,15 +468,15 @@ mkdir -p "$tmp/stray"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/stray/bwrap"
 chmod 755 "$tmp/stray" "$tmp/stray/bwrap"
 d=smoke-web-terminal-kiro-sbx-D-$$
-start_server "$d" -e KIRO_CLI_SANDBOX=true -v "$tmp/stray:/opt/stray:ro" -e PATH="/opt/stray:$image_path"
+start_server "$d" -v "$tmp/stray:/opt/stray:ro" -e PATH="/opt/stray:$image_path"
+turn_on "$d"
 state=$(sandbox_state "$d")
 [ "$state" = unavailable ] || fail "under Docker's default profiles /healthz reports sandbox \"$state\", want unavailable"
 wait_for_log "$d" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under Docker's defaults"
 log_has "$d" 'kiro-cli sandbox unavailable' 'AppArmor confines the container as' 'docker-default (enforce)' \
   || fail "under Docker's defaults the unavailable warning does not name the AppArmor confinement \"docker-default (enforce)\""
-if log_has "$d" 'a bwrap is on PATH while'; then
-  fail "the server warned about a bwrap it already hides from tabs"
-fi
+wait_for_log "$d" 'a bwrap is on PATH while' \
+  || fail "no warning about the bwrap on PATH from before the sandbox was turned on"
 [ "$(docker exec "$d" sh -c 'command -v bwrap')" = /opt/stray/bwrap ] \
   || fail "the stray bwrap is not on the container's PATH, so the next checks prove nothing"
 tab=$(tab_path "$d")
@@ -496,8 +503,8 @@ docker rm -f "$d" >/dev/null
 o=smoke-web-terminal-kiro-sbx-O-$$
 start_server "$o" "${profile_args[@]}"
 state=$(sandbox_state "$o")
-[ "$state" = off ] || fail "without KIRO_CLI_SANDBOX /healthz reports sandbox \"$state\", want off"
-wait_for_log "$o" 'web-terminal-kiro listening' || fail "the server never logged that it is listening"
+[ "$state" = off ] || fail "with the setting off /healthz reports sandbox \"$state\", want off"
+wait_for_log "$o" 'app.service.ready' || fail "the server never logged that it is ready"
 if log_has "$o" 'kiro-cli sandbox'; then
   fail "the server logged a sandbox verdict with the sandbox off"
 fi
@@ -562,5 +569,5 @@ done < <(grep -E '^  (mount |remount |pivot_root,)' "$aa_src" | sed 's/^  //')
 [ "$n" -eq 7 ] || fail "red-checked $n AppArmor allowances, want the 7 the profile adds"
 
 ok=1
-printf 'web-terminal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, unavailable with bwrap'\''s prctl error logged under a seccomp profile refusing PR_SET_SECCOMP, off without KIRO_CLI_SANDBOX; %s allowances red-checked\n' "$proc" "$checked"
+printf 'web-terminal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, unavailable with bwrap'\''s prctl error logged under a seccomp profile refusing PR_SET_SECCOMP, off while the setting is; %s allowances red-checked\n' "$proc" "$checked"
 printf 'web-terminal-kiro image test: ok\n'
