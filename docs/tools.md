@@ -114,7 +114,7 @@ Inside the container, `GET localhost:9848/api/tools/jobs` shows the failed job w
 
 New tabs wait for the first install pass at start, so the first tab sees every enabled tool on `PATH`. The web page and the health check stay reachable while it runs. If the pass fails, tabs open anyway, the failure is logged, and `/healthz` reports `"tools": "degraded"`.
 
-The tools engine uses a tools folder that other accounts can write to, such as one on a network share or a NAS dataset with an app group. It then logs `another account can write to this directory, so it can replace a program this server runs`, with the account and the folder, where `ConfigDir` and `ToolsDir` both mean `/config/tools`. If that is not what you want, take the right away on the host. [Security](hardening.md#folders-other-accounts-can-reach) says what such an account can do.
+The tools engine uses a tools folder that other accounts can write to, such as one on a network share or a NAS dataset with an app group. It then logs `tools.folder.writable_by_others`, with the account and the folder, where `ConfigDir` and `ToolsDir` both mean `/config/tools`. If that is not what you want, take the right away on the host. [Security](hardening.md#folders-other-accounts-can-reach) says what such an account can do.
 
 The engine stays off when a folder it manages cannot be used: a file stands in its place, it is a link that leads out of `/config/tools`, or the container's user cannot read it. An `ERROR` line names the folder and the reason. Put a real folder there, or give the container's user the right to it, and restart the container. Until then tabs still open, a tool installed before works as far as its folders are intact, and `/healthz` reports `"tools": "degraded"`.
 
@@ -132,7 +132,7 @@ The engine refuses the whole file, never one entry, when any part of it is inval
 - **Invalid when the container starts:** the engine installs, updates and removes nothing. Once the file is right, it goes on by itself within a few seconds.
 - **Made invalid while the container runs:** the engine goes on, updates included, with the list it started with or last wrote itself. What you changed by hand since then does not count, a new pin included, so repair the file before you update all tools. Once the file is right, your edits count at the next command or at the next start.
 
-An `ERROR` line with `tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
+The `ERROR` line `tools.list.unusable`, or `tools.list.edit_unusable` while the server runs, names the problem in `reason`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
 
 The engine reads `tools.json` again on every command from the section below. While the file is invalid, adding, changing or removing a tool answers `400` with the code `tool_manifest_invalid` and the same message. After a start with an invalid file, the list of tools answers `500` with the code `tool_inventory_failed`, and an update fails with the message in its job.
 

@@ -69,7 +69,7 @@ services:
 2. Open `http://<server address>:9848` from another device on your network, for example `http://192.0.2.5:9848`.
 3. In the first tab, choose how you sign in to Kiro: with a Builder ID, Google, GitHub or your organization. kiro-cli then prints an address and a one-time code. Open the address on any device, your phone included, and enter the code. The chat then starts in that tab.
 
-Run `docker logs web-terminal-kiro`. You should see `web-terminal-kiro listening` at once, and `version active` when the kiro-cli download has finished. Until then, a new tab says `kiro-cli installing`. Without `ALLOWED_HOSTS` the log warns at start, and the server refuses every browser, one on the Docker host included, because the published port does not reach the container over its own loopback.
+Run `docker logs web-terminal-kiro`. You should see `web-terminal-kiro listening` at once, and `pin.version.active` when the kiro-cli download has finished. Until then, a new tab says `kiro-cli installing`. Without `ALLOWED_HOSTS` the log warns at start, and the server refuses every browser, one on the Docker host included, because the published port does not reach the container over its own loopback.
 
 Each image release pins one kiro-cli version, which the server downloads and checks against a recorded digest. A newer kiro-cli comes with a newer image. Installing kiro-cli means you accept the [AWS Customer Agreement](https://kiro.dev/license/).
 
