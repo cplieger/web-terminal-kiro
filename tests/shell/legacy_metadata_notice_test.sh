@@ -17,7 +17,7 @@ new_workdir >/dev/null
 load_function warn_legacy_tool_metadata
 
 # fatal() must never be called: this notice runs on the boot path of a container
-# whose /config the operator is expected to reshape, and `fatal` sleeps 10s and
+# whose /config the operator is expected to reshape, and `fatal`
 # exits. Record instead of exiting so a regression reports as a failed assertion
 # rather than a killed harness.
 FATALED=0
