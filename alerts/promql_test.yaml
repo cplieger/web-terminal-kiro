@@ -1,0 +1,86 @@
+# promtool test rules alerts/promql_test.yaml
+rule_files: [promql.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="web-terminal-kiro", instance="a"}'
+        values: '1x90'
+      - series: 'senechal_kiro_condition{code="kiro_unavailable", job="web-terminal-kiro"}'
+        values: '0 1x30 0x60'
+      - series: 'senechal_kiro_condition{code="sandbox_unavailable", job="web-terminal-kiro"}'
+        values: '0 1x90'
+      - series: 'senechal_kiro_condition{code="store_damaged", id="accounts", job="web-terminal-kiro"}'
+        values: '0 1x90'
+      - series: 'senechal_kiro_condition{code="store_limit_near", id="accounts", job="web-terminal-kiro"}'
+        values: '1x90'
+      - series: 'senechal_kiro_condition{code="backup_late", job="web-terminal-kiro"}'
+        values: '0 1x90'
+      - series: 'senechal_kiro_condition{code="tls_files_expiring", job="web-terminal-kiro"}'
+        values: '0 1x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: WebTerminalKiroDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WebTerminalKiroNoTabs
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: WebTerminalKiroNoTabs
+        exp_alerts:
+          - exp_labels: { severity: warning, code: kiro_unavailable, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Kiro cannot start, so no tab opens"
+              description: "kiro-cli is not installed or cannot run. The container's log says why."
+      - eval_time: 40m
+        alertname: WebTerminalKiroNoTabs
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WebTerminalKiroSandboxUnavailable
+        exp_alerts:
+          - exp_labels: { severity: warning, code: sandbox_unavailable, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Kiro's sandbox does not work, so it runs no commands"
+              description: "Load both security profiles again, or turn the sandbox off in the settings."
+      - eval_time: 10m
+        alertname: WebTerminalKiroDataFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, code: store_damaged, id: accounts, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Web Terminal for Kiro cannot use its data"
+              description: "store_damaged: the page and the container's log say what helps."
+      - eval_time: 80m
+        alertname: WebTerminalKiroBackupFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, code: backup_late, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Web Terminal for Kiro makes no backups"
+              description: "backup_late: look at the backups on the page of the app."
+      - eval_time: 80m
+        alertname: WebTerminalKiroCertificateFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, code: tls_files_expiring, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "The certificate of Web Terminal for Kiro needs you"
+              description: "tls_files_expiring: the certificate you gave it does not work or runs out."
+  - interval: 1m
+    input_series:
+      - series: 'up{job="web-terminal-kiro", instance="a"}'
+        values: '1 0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebTerminalKiroDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: web-terminal-kiro, instance: a }
+            exp_annotations:
+              summary: "Web Terminal for Kiro does not answer"
+              description: "The container is stopped, or its port for monitoring cannot be reached."
+  - interval: 1m
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebTerminalKiroDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Web Terminal for Kiro does not answer"
+              description: "The container is stopped, or its port for monitoring cannot be reached."

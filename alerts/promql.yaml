@@ -1,0 +1,54 @@
+# Alert rules of Web Terminal for Kiro for a Prometheus ruler (Prometheus, Mimir, VictoriaMetrics).
+# Scrape port 9850 under the job name web-terminal-kiro, which WebTerminalKiroDown reads.
+# The waiting times are a start. docs/monitoring.md says what each alert means.
+groups:
+  - name: web-terminal-kiro
+    rules:
+      - alert: WebTerminalKiroDown
+        expr: up{job="web-terminal-kiro"} == 0 or absent(up{job="web-terminal-kiro"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Web Terminal for Kiro does not answer"
+          description: "The container is stopped, or its port for monitoring cannot be reached."
+      - alert: WebTerminalKiroNoTabs
+        expr: senechal_kiro_condition{code="kiro_unavailable"} == 1
+        for: 20m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kiro cannot start, so no tab opens"
+          description: "kiro-cli is not installed or cannot run. The container's log says why."
+      - alert: WebTerminalKiroSandboxUnavailable
+        expr: senechal_kiro_condition{code="sandbox_unavailable"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kiro's sandbox does not work, so it runs no commands"
+          description: "Load both security profiles again, or turn the sandbox off in the settings."
+      - alert: WebTerminalKiroDataFailing
+        expr: senechal_kiro_condition{code=~"store_unavailable|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Web Terminal for Kiro cannot use its data"
+          description: "{{ $labels.code }}: the page and the container's log say what helps."
+      - alert: WebTerminalKiroBackupFailed
+        expr: senechal_kiro_condition{code=~"backup_failed|backup_late|backup_folder_gone"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Web Terminal for Kiro makes no backups"
+          description: "{{ $labels.code }}: look at the backups on the page of the app."
+      - alert: WebTerminalKiroCertificateFailing
+        expr: senechal_kiro_condition{code=~"tls_files_failing|tls_files_expiring"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The certificate of Web Terminal for Kiro needs you"
+          description: "{{ $labels.code }}: the certificate you gave it does not work or runs out."

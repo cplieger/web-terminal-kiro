@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/json"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,5 +45,28 @@ func TestEachReasonOfKiroIsAFaultOrAnInstallation(t *testing.T) {
 		if kiroFaults[reason] == "" && !strings.HasSuffix(reason, "installing") {
 			t.Errorf("%q is in no list", reason)
 		}
+	}
+}
+
+// Each figure and each code that a shipped alert reads is one that the app has.
+func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
+	rules, err := os.ReadFile("../../alerts/promql.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, seen := terminalapp.Codes(Codes).Names(), 0
+	for _, m := range regexp.MustCompile(`senechal_kiro_(\w+)\{code=~?"([^"]+)"\}`).FindAllStringSubmatch(string(rules), -1) {
+		if m[1] != "condition" {
+			t.Errorf("an alert reads senechal_kiro_%s", m[1])
+		}
+		for code := range strings.SplitSeq(m[2], "|") {
+			seen++
+			if !slices.Contains(known, code) {
+				t.Errorf("an alert waits for %s, which nothing says", code)
+			}
+		}
+	}
+	if seen < 10 || strings.Count(string(rules), "senechal_kiro_") != strings.Count(string(rules), "senechal_kiro_condition{code") {
+		t.Errorf("only %d codes were read from the rules", seen)
 	}
 }
