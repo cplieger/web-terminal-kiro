@@ -1,0 +1,141 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/go/core/errcode"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/web-terminal-engine/terminalapp"
+)
+
+const (
+	// pictures is the folder for pasted pictures. It is outside the projects, so that none
+	// lands in a repository.
+	pictures = "/uploads"
+	// maxPicture bounds one. The page makes a large one smaller before it sends it.
+	maxPicture = 64 << 20
+)
+
+// KiroState is how kiro-cli is.
+type KiroState struct {
+	// Version is the one that a new tab starts, absent while there is none.
+	Version string `json:"version,omitempty"`
+	// Reason says why no tab can start, absent while one can.
+	Reason string `json:"reason,omitempty"`
+	// Ready says that a tab can start.
+	Ready bool `json:"ready"`
+}
+
+// Picture is where a picture was put.
+type Picture struct {
+	Path string `json:"path"`
+}
+
+// endings are the kinds of picture that kiro-cli takes, each with the ending of its file.
+var endings = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+
+func endpoints() []httpwire.Endpoint {
+	state := reflect.TypeFor[KiroState]()
+	return []httpwire.Endpoint{
+		{
+			Name: "kiro.get", Method: http.MethodGet, Path: "/kiro", Response: state,
+			Summary:     "How kiro-cli is: its version, and why no tab can start.",
+			Description: "It says nothing of the account at AWS: a tab asks for that sign-in by itself.",
+			Access:      terminalapp.Scoped(access.RightView),
+		},
+		{
+			Name: "kiro.rescan", Method: http.MethodPost, Path: "/kiro/rescan", Response: state,
+			Summary:     "Look again which kiro-cli is installed.",
+			Description: "For a repair by hand in the container: the server takes the version that lies there now. It downloads nothing.",
+			Codes:       []errcode.Code{codeRescanStopped}, Access: terminalapp.Scoped(access.RightSettings),
+		},
+		{
+			Name: "pictures.add", Method: http.MethodPost, Path: "/pictures/add",
+			RequestTypes: []string{"image/jpeg", "image/png", "image/webp"}, MaxBody: maxPicture, Response: reflect.TypeFor[Picture](),
+			Summary:     "Put a picture where kiro-cli can read it.",
+			Description: "The body is the picture. Type the path of the answer into a tab, and kiro-cli takes the picture with the next message.",
+			Codes:       []errcode.Code{codePictureNotKept}, Access: terminalapp.Scoped(access.RightCommands),
+		},
+	}
+}
+
+const (
+	codeRescanStopped  errcode.Code = "kiro_rescan_stopped"
+	codePictureNotKept errcode.Code = "picture_not_kept"
+)
+
+// Rows are what the app adds to the calls of every terminal app. p is nil for the program that
+// writes the documents.
+func (a *App) rows(p *parts) terminalapp.Rows {
+	all := codes()
+	all[codeRescanStopped] = httpwire.Spec{Status: http.StatusServiceUnavailable, NoEffect: true, RetryAfter: time.Second, Remediation: "The look was given up before it had an answer. Ask again."}
+	all[codePictureNotKept] = httpwire.Spec{Status: http.StatusInternalServerError, Remediation: "The folder for pictures cannot be written to. The log of the server says why."}
+	return terminalapp.Rows{
+		Codes: all, Endpoints: endpoints(),
+		Areas: []httpwire.Area{
+			{Name: "kiro", Description: "The kiro-cli that runs in each tab."},
+			{Name: "pictures", Description: "Pictures for kiro-cli."},
+		},
+		Bindings: []httpwire.Binding{
+			httpwire.Bind("kiro.get", func(context.Context, httpwire.NoParts) (KiroState, error) { return p.state(), nil }),
+			httpwire.Bind("kiro.rescan", func(ctx context.Context, _ httpwire.NoParts) (KiroState, error) {
+				if _, done := p.kiro.Rescan(ctx); !done {
+					return KiroState{}, &httpwire.Error{Code: codeRescanStopped}
+				}
+				return p.state(), nil
+			}),
+			httpwire.Bind("pictures.add", func(ctx context.Context, c httpwire.NoParts) (Picture, error) {
+				return keepPicture(ctx, pictures, c.UploadType, c.Upload, time.Now())
+			}),
+		},
+	}
+}
+
+// Rows are those of the app for the program that writes the documents.
+func (a *App) Rows() terminalapp.Rows { return a.rows(nil) }
+
+func (p *parts) state() KiroState {
+	ok, why := p.kiro.Ready()
+	return KiroState{Version: p.kiro.Version(), Ready: ok, Reason: why}
+}
+
+// keepPicture writes picture into dir under a name of this server's own.
+func keepPicture(ctx context.Context, dir, kind string, picture io.Reader, now time.Time) (Picture, error) {
+	fail := func(err error) (Picture, error) {
+		slog.WarnContext(ctx, "pictures.add.failed", "error", err)
+		return Picture{}, &httpwire.Error{Code: codePictureNotKept}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fail(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fail(err)
+	}
+	defer func() { _ = root.Close() }()
+	for n := 1; ; n++ {
+		name := "pasted-" + now.UTC().Format("2006-01-02T15-04-05")
+		if n > 1 {
+			name += fmt.Sprintf("-%d", n)
+		}
+		name += endings[kind]
+		if _, err := root.Lstat(name); err == nil {
+			continue
+		}
+		if _, err := filesafe.WriteReaderInRoot(ctx, root, name, picture, filesafe.WithMaxBytes(maxPicture)); err != nil {
+			return fail(err)
+		}
+		slog.InfoContext(ctx, "pictures.add.done", "name", name)
+		return Picture{Path: filepath.Join(dir, name)}, nil
+	}
+}

@@ -42,3 +42,6 @@ static-src/test-results/
 
 # Agent workflow scratch
 .agents/
+
+# The page, which Vite writes.
+/dist/

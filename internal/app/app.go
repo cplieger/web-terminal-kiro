@@ -1,0 +1,200 @@
+// Package app is Web Terminal for Kiro: what web-terminal-engine/terminalapp serves, with a
+// kiro-cli chat in each tab, the tools it needs, and tabs that come back after a restart.
+package app
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync/atomic"
+	"syscall"
+
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/lifecycle"
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/web-terminal-engine/terminalapp"
+	"github.com/cplieger/web-terminal-engine/v6/terminal"
+	"github.com/cplieger/web-terminal-kiro/docs"
+	"github.com/cplieger/web-terminal-kiro/internal/kiro"
+	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
+	"github.com/cplieger/web-terminal-kiro/internal/toolset"
+)
+
+const program = "web-terminal-kiro"
+
+// App is the app before it runs.
+type App struct {
+	// Config is what terminalapp is told of it.
+	Config   *terminalapp.Config
+	settings *appSettings
+	// running is nil until the parts of the app have been started.
+	running atomic.Pointer[parts]
+}
+
+// parts are what runs beside the server.
+type parts struct {
+	kiro    *kiro.Install
+	tools   *toolset.Tools
+	sandbox *sandbox.Sandbox
+	watch   *kiro.Watch
+	fast    *kiro.Launcher
+	contain *terminal.Containment
+	tabs    *tabs
+	home    string // who else can reach the home folder, for /healthz
+}
+
+// New is the app of this version. page is the built one, nil for none.
+func New(version string, page fs.FS) *App {
+	a := &App{settings: newSettings()}
+	a.Config = &terminalapp.Config{
+		Program: program, ID: "senechal_kiro", Title: "Web Terminal for Kiro", Version: version,
+		Ports: terminalapp.Ports{Product: ":9848", Plain: ":9849", Ops: ":9850"},
+		Page:  page, PageStyle: "app",
+		Metrics: http.NotFoundHandler(), Health: a.health,
+		Schema: docs.OpenAPI, Reference: docs.Reference,
+		Parts:    []sqlitestore.Part{tabsPart},
+		Sections: a.settings.sections(), Rows: a.settings.rows(), Landed: a.settings.landed,
+		Gone: []string{
+			"WORK_DIR", "KIRO_CLI_CHAT_ARGS", "KIRO_CLI_HIGH_THROUGHPUT", "KIRO_CLI_SANDBOX", "MAX_SESSIONS", "SCROLLBACK",
+			"TOOL_CATALOG_REFRESH", "TOOL_CATALOG_URL", "TOOL_CATALOG_PATH", "BUNDLED_TOOLS_PATH",
+			"ALLOWED_HOSTS", "TRUSTED_PROXIES", "LOG_LEVEL",
+		},
+	}
+	return a
+}
+
+// Run runs the command that args name, or the server without one, and answers the exit code.
+func (a *App) Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == kiro.ResumeCheckArg {
+		return kiro.ResumeCheck()
+	}
+	if code, ok := terminalapp.Command(a.Config, args, stdout, stderr); ok {
+		return code
+	}
+	if len(args) > 0 {
+		_, _ = io.WriteString(stderr, "usage: "+program+" [health | admin | store | version]\n")
+		return 2
+	}
+	kiro.StripInheritedToken()
+	a.Config.Level = slogx.Setup(slogx.Options{Output: stderr})
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if err := a.serve(ctx); err != nil && !errors.Is(err, terminalapp.ErrStopped) {
+		slog.Error("app.service.failed", "error", err)
+		return 1
+	}
+	return 0
+}
+
+func (a *App) serve(ctx context.Context) error {
+	open, err := terminalapp.Open(ctx, a.Config)
+	if err != nil {
+		return err
+	}
+	p, err := a.start(ctx, open)
+	if err != nil {
+		return errors.Join(err, open.Close(ctx))
+	}
+	m := terminal.NewSessionManager(a.tab(open, p, nil), append(open.ManagerOptions(), a.managerOptions(p)...)...)
+	return open.Run(ctx, &terminalapp.Serving{
+		Manager: m, Rows: a.rows(p), Drain: p.tabs.drained,
+		Parts: []lifecycle.Part{
+			{Name: "kiro", Run: until(p.kiro.Stop)},
+			{Name: "tools", Run: until(p.tools.Stop)},
+			{Name: "sandbox", Run: func(ctx context.Context) error { p.sandbox.Watch(ctx); return nil }},
+			{Name: "watch", Run: func(ctx context.Context) error { p.watch.Run(ctx, m); return nil }},
+			{Name: "tabs", Run: func(ctx context.Context) error {
+				p.watch.SweepLocks(ctx)
+				p.tabs.restore(ctx, m, p.watch, string(a.settings.now.Load().Folder), func(r *kiro.Restored) func(terminal.SessionID) *terminal.Handler {
+					return a.tab(open, p, r)
+				}, func() bool { return p.waitsFor() == "" })
+				<-ctx.Done()
+				return nil
+			}},
+		},
+	})
+}
+
+// until runs end once the app stops.
+func until(end func()) func(context.Context) error {
+	return func(ctx context.Context) error {
+		<-ctx.Done()
+		end()
+		return nil
+	}
+}
+
+// start reads the settings and begins what a tab needs. The server answers meanwhile.
+func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) {
+	now, err := a.settings.follow(ctx, open.DB())
+	if err != nil {
+		return nil, err
+	}
+	err = now.Kiro.usable()
+	if err != nil {
+		return nil, err
+	}
+	kept, err := readTabs(ctx, open.DB())
+	if err != nil {
+		return nil, err
+	}
+	home := envx.String(envx.K("HOME"))
+	pins := kiro.PinsFromEnv()
+	p := &parts{
+		home: kiro.HomeState(home, filepath.Dir(pins.Root)), tabs: kept, contain: startContainment(),
+		sandbox: sandbox.New(now.sandbox(), home), watch: kiro.NewWatch(home, kept.pending.Load),
+		tools: toolset.Start(ctx, &toolset.Config{
+			Root: pins.Root, Catalog: "/app/tool-catalog.json", Bundled: []string{"/app/bundled-tools.json"}, Choice: now.tools(),
+		}),
+	}
+	p.kiro = kiro.Start(ctx, pins)
+	p.fast = kiro.NewLauncher(p.kiro)
+	a.running.Store(p)
+	a.settings.changed.Store(new(func(now *current) { a.apply(ctx, p, now) }))
+	return p, nil
+}
+
+// apply puts what the owner has saved in force. The folder and the flags hold for the next tab.
+func (a *App) apply(ctx context.Context, p *parts, now *current) {
+	p.sandbox.Set(now.sandbox())
+	if err := p.tools.SetToken(ctx, now.token); err != nil {
+		slog.ErrorContext(ctx, "tools.github_token.not_applied", "detail", "the reads of GitHub go on with the token from before", "error", err)
+	}
+}
+
+// waitsFor says why no tab can start yet, "" when one can. First comes kiro-cli, since a tab
+// that starts while it is being fetched ends at once. Then the tools, since kiro-cli looks for
+// language servers once, at its start.
+func (p *parts) waitsFor() string {
+	if ok, why := p.kiro.Ready(); !ok {
+		return cmp.Or(why, "kiro-cli unavailable")
+	}
+	if p.tools.Syncing() {
+		return "tools installing"
+	}
+	if !p.sandbox.Ready() {
+		return "checking the command sandbox"
+	}
+	return ""
+}
+
+func (a *App) managerOptions(p *parts) []terminal.ManagerOption {
+	return append(p.tabs.options(),
+		terminal.WithSessionActivity(p.watch.Activity),
+		terminal.WithReady(func() *terminal.NotReady {
+			pending := p.tabs.pending.Load()
+			why := p.waitsFor()
+			if why == "" && !pending {
+				return nil
+			}
+			return &terminal.NotReady{Message: why, Restoring: pending}
+		}))
+}
