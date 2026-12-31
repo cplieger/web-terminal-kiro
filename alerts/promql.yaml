@@ -29,7 +29,7 @@ groups:
           summary: "Kiro's sandbox does not work, so it runs no commands"
           description: "Load both security profiles again, or turn the sandbox off in the settings."
       - alert: WebTerminalKiroDataFailing
-        expr: senechal_kiro_condition{code=~"store_unavailable|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached"} == 1
+        expr: senechal_kiro_condition{code=~"store_unavailable|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached"} == 1
         for: 5m
         labels:
           severity: critical

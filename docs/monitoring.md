@@ -49,7 +49,7 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `sandbox_unavailable` | The sandbox is turned on and does not work, so Kiro cannot run commands |
 | `tools_missing` | A tool of your list is not installed |
 | `store_unavailable` | The data does not open, so nobody can sign in |
-| `store_saves_failing`, `store_limit_reached`, `store_damaged` | Something is wrong with the data |
+| `store_gone`, `store_saves_failing`, `store_limit_reached`, `store_damaged` | Something is wrong with the data |
 | `backup_failed`, `backup_late`, `backup_folder_gone` | The backups have stopped |
 | `tls_files_failing`, `tls_files_expiring` | Your own certificate does not work, or runs out soon |
 
