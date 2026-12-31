@@ -148,8 +148,9 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 	if err != nil {
 		return nil, err
 	}
-	err = now.usable()
-	if err != nil {
+	// Where the stored folder cannot be read, this one is nobody's choice: no tab starts in it,
+	// and the page where somebody repairs it has to open.
+	if err = now.usable(); err != nil && !now.guessed {
 		return nil, err
 	}
 	kept, err := readTabs(ctx, open.DB())

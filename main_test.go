@@ -118,6 +118,9 @@ func TestWhatRunsCommandsAsksForThatRight(t *testing.T) {
 	h.Refused(403, "right_missing", "PUT", "/settings/tools", some, tools("https://example.com/catalog.json", day), "If-Match", h.Tag("/settings/tools", some))
 	h.Call(200, "PUT", "/settings/tools", some, tools("", 2*day), nil, "If-Match", h.Tag("/settings/tools", some))
 	h.Call(200, "PUT", "/settings/tools", key, tools("https://example.com/catalog.json", day), nil, "If-Match", h.Tag("/settings/tools", key))
+	if status, answer := h.Try("PUT", "/settings/tools", key, tools("https://127.0.0.1/catalog.json", day), "If-Match", h.Tag("/settings/tools", key)); status != 400 || !strings.Contains(string(answer), `"code":"catalog_url_not_usable"`) {
+		t.Errorf("an address that the tools never ask answers %d %s", status, answer)
+	}
 	if _, answer := h.Try("GET", "/settings/tools", key, nil); !strings.Contains(string(answer), `"github_token":"usable"`) || strings.Contains(string(answer), "sentinel") {
 		t.Errorf("the section answers %s, want the token named and not told", answer)
 	}
@@ -172,10 +175,11 @@ func TestASettingThatNoLongerCountsStartsNoKiro(t *testing.T) {
 	secret := h.SetUp()
 	key := h.Key("everything", all...)
 	h.Save("/settings/kiro", key, kiroSettings(func(o kit.Object) { o["flags"] = "--effort high" }))
+	kept := h.Open(key)
 	h.Stop()
 	h.Spoil("senechal_kiro", `update settings_sections set body = replace(body, '"sandbox":false', '"sandbox":"later"') where name = 'kiro'`)
 	h.Start()
-	h.Refused(503, "terminal_not_ready", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+	h.Refused(503, "terminals_restoring", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
 	var status struct{ Conditions []struct{ Code, ID string } }
 	h.Call(200, "GET", "/status", key, nil, &status)
 	if !slices.Contains(status.Conditions, struct{ Code, ID string }{"settings_invalid", "kiro"}) {
@@ -183,18 +187,31 @@ func TestASettingThatNoLongerCountsStartsNoKiro(t *testing.T) {
 	}
 	h.Save("/settings/kiro", key, kiroSettings(func(kit.Object) {}))
 	// The flags and the sandbox were among it, so somebody also has to say that they are right.
-	h.Refused(503, "terminal_not_ready", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+	var list struct {
+		Terminals []struct{ ID string }
+		Why       string `json:"not_ready_reason"`
+	}
+	h.Call(200, "GET", "/terminals/all", key, nil, &list)
+	if len(list.Terminals) != 0 || list.Why != "settings" {
+		t.Errorf("before somebody has looked at the settings the list is %+v", list)
+	}
+	h.Refused(503, "terminals_restoring", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
 	h.SignIn(secret)
 	confirm(h)
 	h.Eventually(func() bool {
 		status, _ := h.Try("POST", "/terminals", key, kit.Object{"id": kit.NewID()})
 		return status == 201
 	})
+	h.Eventually(func() bool { return slices.Contains(h.Terminals(key), kept) })
 }
 
-// With the key file of another installation no secret is saved: it would open with that file alone.
-func TestAForeignKeyFileTakesNoSecret(t *testing.T) {
+// Without its key file, or with that of another installation, the app starts all the same, also
+// where a token is stored. It takes no new secret: that would open with the wrong file alone.
+func TestWithoutTheRightKeyFileNoSecretIsTaken(t *testing.T) {
 	h, key := opened(t)
+	value := kit.Object{"catalog_url": "", "refresh_every_ms": 0}
+	body := kit.Object{"value": value, "secrets": kit.Object{"github_token": "sentinel-made-up"}}
+	h.Call(200, "PUT", "/settings/tools", key, body, nil, "If-Match", h.Tag("/settings/tools", key))
 	h.Stop()
 	other := at(t, t.TempDir(), standIn)
 	other.Start()
@@ -203,17 +220,27 @@ func TestAForeignKeyFileTakesNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(h.Dir, "keys", "key"), foreign, 0o600); err != nil {
-		t.Fatal(err)
+	for name, content := range map[string][]byte{"none": nil, "another": foreign} {
+		file := filepath.Join(h.Dir, "keys", "key")
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if content != nil {
+			if err := os.WriteFile(file, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.StartUntil("msg=store.key_file.away ")
+		h.WaitFor("msg=app.service.ready ")
+		if status, answer := h.Try("PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key)); status < 400 {
+			t.Errorf("with %s the token was taken: %d %s", name, status, answer)
+		}
+		if _, answer := h.Try("GET", "/settings/tools", key, nil); strings.Contains(string(answer), `"github_token":"usable"`) {
+			t.Errorf("with %s the token is called usable: %s", name, answer)
+		}
+		h.Open(key)
+		h.Stop()
 	}
-	h.StartUntil("msg=store.key_file.away ")
-	h.WaitFor("msg=app.service.ready ")
-	value := kit.Object{"catalog_url": "", "refresh_every_ms": 0}
-	body := kit.Object{"value": value, "secrets": kit.Object{"github_token": "sentinel-made-up"}}
-	if status, answer := h.Try("PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key)); status < 400 {
-		t.Errorf("the token was saved: %d %s", status, answer)
-	}
-	h.Save("/settings/tools", key, value)
 }
 
 const conversation = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
