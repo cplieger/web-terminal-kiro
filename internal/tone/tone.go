@@ -1,3 +1,5 @@
+// Package tone plays the tones of kiro-cli through the terminal of its tab, in place of the sound
+// player that it looks for.
 package tone
 
 import (

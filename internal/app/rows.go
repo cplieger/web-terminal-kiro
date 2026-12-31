@@ -85,7 +85,7 @@ func (a *App) rows(p *parts) terminalapp.Rows {
 	return terminalapp.Rows{
 		Codes: all, Endpoints: endpoints(),
 		Areas: []httpwire.Area{
-			{Name: "kiro", Description: "The kiro-cli that runs in each tab."},
+			{Name: nameKiro, Description: "The kiro-cli that runs in each tab."},
 			{Name: "pictures", Description: "Pictures for kiro-cli."},
 		},
 		Bindings: []httpwire.Binding{

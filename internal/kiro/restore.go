@@ -43,6 +43,8 @@ type Restorer struct {
 	warned  bool // the store-unreadable Warn was emitted; restorer goroutine only
 }
 
+// NewRestorer is the Restorer of set, whose tabs start in workDir as build makes them. It clears
+// pending once they are back.
 func (p *Watch) NewRestorer(workDir string, set *terminal.SessionSet,
 	build func(*Restored) func(terminal.SessionID) *terminal.Handler,
 	pending *atomic.Bool,
@@ -174,7 +176,9 @@ func (r *Restorer) Run(ctx context.Context, mgr sessionRestorer, ready func() bo
 	if !waitReady(ctx, ready) {
 		return
 	}
-	res, err := mgr.RestoreSessionSet(ctx, &r.set, r.plan)
+	res, err := mgr.RestoreSessionSet(ctx, &r.set, func(ctx context.Context, i int, e terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
+		return r.plan(ctx, i, &e)
+	})
 	if ctx.Err() != nil || errors.Is(err, terminal.ErrManagerClosed) {
 		return
 	}
@@ -207,7 +211,7 @@ func waitReady(ctx context.Context, ready func() bool) bool {
 }
 
 // plan is the terminal.RestorePlan: what each stored tab comes back as.
-func (r *Restorer) plan(ctx context.Context, i int, e terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
+func (r *Restorer) plan(ctx context.Context, i int, e *terminal.SessionSetEntry) (terminal.CreateSpec, bool) {
 	// A fresh chat keeps its address unless that named a conversation it no longer holds.
 	fresh := terminal.CreateSpec{Build: r.build(&Restored{}), PinnedTitle: e.PinnedTitle}
 	if !validKiroCloudID(e.Alias) {

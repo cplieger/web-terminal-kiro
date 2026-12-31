@@ -15,14 +15,14 @@ const unproven = "unproven"
 // grants names who can reach a folder beside its owner, the widest first, in the words of
 // health.DataReachWide.
 var grants = []struct {
-	who  filesafe.PrincipalClass
 	name string
+	who  filesafe.PrincipalClass
 }{
-	{filesafe.PrincipalEveryone, "acl_everyone"},
-	{filesafe.PrincipalNamedGroup | filesafe.PrincipalOwningGroup, "acl_group"},
-	{filesafe.PrincipalNamedUser, "acl_user"},
-	{filesafe.PrincipalOtherBits, "other"},
-	{filesafe.PrincipalGroupBits, "group"},
+	{"acl_everyone", filesafe.PrincipalEveryone},
+	{"acl_group", filesafe.PrincipalNamedGroup | filesafe.PrincipalOwningGroup},
+	{"acl_user", filesafe.PrincipalNamedUser},
+	{"other", filesafe.PrincipalOtherBits},
+	{"group", filesafe.PrincipalGroupBits},
 }
 
 func grantOf(r *filesafe.Reach) string {

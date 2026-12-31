@@ -52,10 +52,10 @@ type Tools struct {
 	engine *toolbelt.Engine
 	github *github
 	status *toolsStatus
-	// off is the state without an engine: "" where there is meant to be none.
-	off string
 	// end stops the goroutines that Start has begun, and waits for them.
 	end func()
+	// off is the state without an engine: "" where there is meant to be none.
+	off string
 }
 
 // Engine is nil where there is none.

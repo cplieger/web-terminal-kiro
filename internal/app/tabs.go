@@ -23,12 +23,12 @@ const saveTabs = `insert into kept_tabs(name, tabs) values(?, ?) on conflict(nam
 
 // tabs are the ones that the store holds, from before anything can save over them.
 type tabs struct {
-	db   *sqlitestore.DB
-	kept *terminal.SessionSet // nil for none
+	db      *sqlitestore.DB
+	kept    *terminal.SessionSet // nil for none
+	settled chan struct{}        // closes once this app opens no tab by itself any more
 	// pending is true until the kept tabs are back. No other tab opens before that, since it
 	// could take the address of one of them.
 	pending atomic.Bool
-	settled chan struct{} // closes once this app opens no tab by itself any more
 }
 
 func readTabs(ctx context.Context, db *sqlitestore.DB) (*tabs, error) {
@@ -48,7 +48,8 @@ func readTabs(ctx context.Context, db *sqlitestore.DB) (*tabs, error) {
 	set, err := terminal.ParseSessionSet([]byte(text))
 	if err != nil {
 		slog.ErrorContext(ctx, "tabs.restore.unreadable", "detail", "no tab comes back; the list is kept in the store as \"unread\"", "error", err)
-		return t, t.write(ctx, "unread", text)
+		err = t.write(ctx, "unread", text)
+		return t, err
 	}
 	if len(set.Sessions) > 0 {
 		t.kept = &set

@@ -89,13 +89,13 @@ type ToolsSecrets struct {
 
 // current is what is in force.
 type current struct {
+	token masked.Secret
 	Kiro
 	Tools
-	token masked.Secret
 }
 
 func (c *current) sandbox() sandbox.Choice {
-	return sandbox.Choice{On: c.Kiro.Sandbox, Folder: string(c.Folder)}
+	return sandbox.Choice{On: c.Sandbox, Folder: string(c.Folder)}
 }
 
 func (c *current) tools() toolset.Choice {
@@ -114,7 +114,7 @@ type appSettings struct {
 
 func newSettings() *appSettings {
 	return &appSettings{
-		kiro: &settings.Section[Kiro]{Name: "kiro", Default: func() Kiro { return Kiro{Folder: Text(startFolder)} }},
+		kiro: &settings.Section[Kiro]{Name: nameKiro, Default: func() Kiro { return Kiro{Folder: Text(startFolder)} }},
 		tools: &settings.Section[Tools]{
 			Name: "tools", Default: func() Tools { return Tools{RefreshEvery: Millis(toolbelt.DefaultCatalogRefresh.Milliseconds())} },
 			Secrets: []settings.Secret{{Name: githubToken, For: settings.Always}},
@@ -127,48 +127,53 @@ func (s *appSettings) sections() []settings.Definition {
 }
 
 func (s *appSettings) rows() []settingsapi.Row {
-	return []settingsapi.Row{
-		&settingsapi.Section[Kiro, settingsapi.NoSecrets]{
-			Section: s.kiro, Title: "Kiro",
-			// Without the sandbox, or with a flag that asks nothing, Kiro does as it likes here.
-			Effects: []settingsapi.SectionEffect{{Effect: settingsapi.Trusts, Fields: []string{"flags", "sandbox"}}},
-			Codes:   []errcode.Code{codeFolderNotThere, codeFolderClosed, settingsapi.CodeRightMissing},
-			Rule: func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *Kiro, now Kiro) error {
-				if was == nil {
-					was = new(s.kiro.Default())
-				}
-				// A flag can allow every command without a question, and the sandbox holds them back.
-				if *was != now && !terminalapp.May(ctx, access.RightCommands) {
-					return missing(`a change of how Kiro starts needs the right "commands" too`)
-				}
-				switch err := now.usable(); {
-				case errors.Is(err, errFolderNotThere):
-					f.Refuse("folder", codeFolderNotThere, "folder")
-				case err != nil:
-					f.Refuse("folder", codeFolderClosed, "folder")
-				}
-				return nil
-			},
+	return []settingsapi.Row{s.kiroRow(), s.toolsRow()}
+}
+
+func (s *appSettings) kiroRow() settingsapi.Row {
+	return &settingsapi.Section[Kiro, settingsapi.NoSecrets]{
+		Section: s.kiro, Title: "Kiro",
+		// Without the sandbox, or with a flag that asks nothing, Kiro does as it likes here.
+		Effects: []settingsapi.SectionEffect{{Effect: settingsapi.Trusts, Fields: []string{"flags", nameSandbox}}},
+		Codes:   []errcode.Code{codeFolderNotThere, codeFolderClosed, settingsapi.CodeRightMissing},
+		Rule: func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *Kiro, now Kiro) error {
+			if was == nil {
+				was = new(s.kiro.Default())
+			}
+			// A flag can allow every command without a question, and the sandbox holds them back.
+			if *was != now && !terminalapp.May(ctx, access.RightCommands) {
+				return missing(`a change of how Kiro starts needs the right "commands" too`)
+			}
+			switch err := now.usable(); {
+			case errors.Is(err, errFolderNotThere):
+				f.Refuse("folder", codeFolderNotThere, "folder")
+			case err != nil:
+				f.Refuse("folder", codeFolderClosed, "folder")
+			}
+			return nil
 		},
-		&settingsapi.Section[Tools, ToolsSecrets]{
-			Section: s.tools, Title: "Tools",
-			Codes: []errcode.Code{codeAddressNotOpen, settingsapi.CodeRightMissing},
-			Rule: func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *Tools, now Tools) error {
-				if was == nil {
-					was = new(s.tools.Default())
-				}
-				// The catalog says what is downloaded and run for each tool.
-				if was.CatalogURL != now.CatalogURL && !terminalapp.May(ctx, access.RightCommands) {
-					return missing(`a change of where the catalog comes from needs the right "commands" too`)
-				}
-				if now.CatalogURL != "" && !strings.HasPrefix(string(now.CatalogURL), "https://") {
-					f.Refuse("catalog_url", codeAddressNotOpen, "catalog_url")
-				}
-				if e := time.Duration(now.RefreshEvery) * time.Millisecond; e != 0 && (e < toolbelt.MinCatalogRefresh || e > toolbelt.MaxCatalogRefresh) {
-					f.RefuseRange("refresh_every_ms", errcode.Range{Min: new(toolbelt.MinCatalogRefresh.Milliseconds()), Max: new(toolbelt.MaxCatalogRefresh.Milliseconds())}, "refresh_every_ms")
-				}
-				return nil
-			},
+	}
+}
+
+func (s *appSettings) toolsRow() settingsapi.Row {
+	return &settingsapi.Section[Tools, ToolsSecrets]{
+		Section: s.tools, Title: "Tools",
+		Codes: []errcode.Code{codeAddressNotOpen, settingsapi.CodeRightMissing},
+		Rule: func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *Tools, now Tools) error {
+			if was == nil {
+				was = new(s.tools.Default())
+			}
+			// The catalog says what is downloaded and run for each tool.
+			if was.CatalogURL != now.CatalogURL && !terminalapp.May(ctx, access.RightCommands) {
+				return missing(`a change of where the catalog comes from needs the right "commands" too`)
+			}
+			if now.CatalogURL != "" && !strings.HasPrefix(string(now.CatalogURL), "https://") {
+				f.Refuse("catalog_url", codeAddressNotOpen, "catalog_url")
+			}
+			if e := time.Duration(now.RefreshEvery) * time.Millisecond; e != 0 && (e < toolbelt.MinCatalogRefresh || e > toolbelt.MaxCatalogRefresh) {
+				f.RefuseRange("refresh_every_ms", errcode.Range{Min: new(toolbelt.MinCatalogRefresh.Milliseconds()), Max: new(toolbelt.MaxCatalogRefresh.Milliseconds())}, "refresh_every_ms")
+			}
+			return nil
 		},
 	}
 }

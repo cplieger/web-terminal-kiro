@@ -21,7 +21,7 @@ func (a *App) health() (checks []health.Check, more map[string]any) {
 	for _, reason := range kiro.Reasons() {
 		checks = append(checks, health.Check{Signal: health.SignalFunc(func() bool { return fault != reason }), Reason: reason})
 	}
-	more = map[string]any{"sandbox": p.sandbox.State()}
+	more = map[string]any{nameSandbox: p.sandbox.State()}
 	if p.home != "" {
 		more["home"] = "shared"
 	}

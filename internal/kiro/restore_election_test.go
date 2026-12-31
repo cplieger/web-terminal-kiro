@@ -179,7 +179,7 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 	r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
 
 	t.Run("the record is still there", func(t *testing.T) {
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if !ok || spec.Defer {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}
@@ -192,7 +192,7 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 	})
 
 	t.Run("the record is gone", func(t *testing.T) {
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if !ok || spec.Defer {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}
@@ -220,7 +220,7 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 
 	t.Run("the record is no longer a readable file", func(t *testing.T) {
 		dir := plantRecord(t, home, resumeA, resumeA, "t")
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if !ok || spec.Defer {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}
@@ -244,7 +244,7 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 		plantRecord(t, home, resumeA, resumeA, "t")
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if !ok || spec.Defer {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}
@@ -274,7 +274,7 @@ func TestTabRestorer_localRecordGoneBeforeLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			dir := plantRecord(t, home, resumeA, resumeA, "t")
-			spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+			spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 			if !ok || spec.Defer {
 				t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 			}
@@ -366,7 +366,7 @@ func TestTabRestorer_localAndCloudShareAnID(t *testing.T) {
 			"[<--agent-engine=v3><--resume-id><" + resumeA + ">|",
 			"[<--agent-engine=v3><--cloud><--resume-id><" + resumeA + ">|",
 		} {
-			spec, ok := r.plan(t.Context(), i, set.Sessions[i])
+			spec, ok := r.plan(t.Context(), i, &set.Sessions[i])
 			if !ok || spec.Defer {
 				t.Fatalf("plan(%d) = %+v, %v; want a resume", i, spec, ok)
 			}
@@ -565,7 +565,7 @@ func TestTabRestorer_cwdResolvesToWorkDir(t *testing.T) {
 			set := entrySet(tc.entries...)
 			r := newTabRestorer(newSessionTitleSync(t.TempDir()), workDir, &set, build, &pending)
 			for i, want := range tc.want {
-				spec, ok := r.plan(t.Context(), i, r.set.Sessions[i])
+				spec, ok := r.plan(t.Context(), i, &r.set.Sessions[i])
 				got := "skip"
 				if ok {
 					got = built(spec)
@@ -582,7 +582,7 @@ func TestTabRestorer_cwdResolvesToWorkDir(t *testing.T) {
 		gone := filepath.Join(t.TempDir(), "gone")
 		set := entrySet(at(resumeA, gone))
 		r := newTabRestorer(newSessionTitleSync(t.TempDir()), gone, &set, build, &pending)
-		if spec, ok := r.plan(t.Context(), 0, r.set.Sessions[0]); !ok || built(spec) != "" {
+		if spec, ok := r.plan(t.Context(), 0, &r.set.Sessions[0]); !ok || built(spec) != "" {
 			t.Errorf("plan = %+v, %v; want a fresh chat", spec, ok)
 		}
 	})
@@ -637,7 +637,7 @@ func TestTabRestorer_inheritedResumeRecord(t *testing.T) {
 		set := entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: &terminal.ProgramResume{Argv: kiroCloudArgv(resumeA)}})
 		var pending atomic.Bool
 		r := newTabRestorer(newSessionTitleSync(home), "/work", &set, newSessionBuilder(deps), &pending)
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if !ok || spec.Defer {
 			t.Fatalf("plan = %+v, %v; want a resume", spec, ok)
 		}

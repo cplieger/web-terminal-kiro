@@ -37,7 +37,7 @@ func TestTabRestorer_ownerCanResume(t *testing.T) {
 			set := entrySet(tc.entries...)
 			r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
 			for i, want := range tc.want {
-				spec, ok := r.plan(t.Context(), i, r.set.Sessions[i])
+				spec, ok := r.plan(t.Context(), i, &r.set.Sessions[i])
 				got := "skip"
 				if ok {
 					got = built(spec)
@@ -82,7 +82,7 @@ func TestTabRestorer_recordOutsideWorkDir(t *testing.T) {
 			set := entrySet(tc.entries...)
 			r := newTabRestorer(newSessionTitleSync(t.TempDir()), workDir, &set, build, &pending)
 			for i, want := range tc.want {
-				spec, ok := r.plan(t.Context(), i, r.set.Sessions[i])
+				spec, ok := r.plan(t.Context(), i, &r.set.Sessions[i])
 				got := "skip"
 				if ok {
 					got = built(spec)
@@ -130,7 +130,7 @@ func TestTabRestorer_expiringOwnerLeavesTheConversation(t *testing.T) {
 		set := entrySet(cloud("k3q7m2xa", time.Time{}), cloud(resumeA, time.Now().Add(time.Hour)))
 		var pending atomic.Bool
 		r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
-		spec, ok := r.plan(t.Context(), 0, set.Sessions[0])
+		spec, ok := r.plan(t.Context(), 0, &set.Sessions[0])
 		if ok {
 			if got := built(spec); got != "cloud:"+resumeA || spec.Alias != resumeA {
 				t.Errorf("plan(0) built %q under %q, want cloud:%s under its id", got, spec.Alias, resumeA)
@@ -140,7 +140,7 @@ func TestTabRestorer_expiringOwnerLeavesTheConversation(t *testing.T) {
 		}
 		ended := set.Sessions[1]
 		ended.ProgramResume = nil
-		if spec, ok := r.plan(t.Context(), 1, ended); !ok || built(spec) != "" {
+		if spec, ok := r.plan(t.Context(), 1, &ended); !ok || built(spec) != "" {
 			t.Errorf("plan(1) of the ended record = %v; want a fresh chat", ok)
 		}
 	})
@@ -164,7 +164,7 @@ func TestTabRestorer_recordEndingInThePlan(t *testing.T) {
 			set := entrySet(e)
 			var pending atomic.Bool
 			r := newTabRestorer(newSessionTitleSync(t.TempDir()), "/work", &set, build, &pending)
-			spec, ok := r.plan(t.Context(), 0, e)
+			spec, ok := r.plan(t.Context(), 0, &e)
 			got := "skip"
 			if ok {
 				got = built(spec)

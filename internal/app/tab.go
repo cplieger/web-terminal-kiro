@@ -28,7 +28,7 @@ func (a *App) tab(open *terminalapp.App, p *parts, restored *kiro.Restored) func
 		began := time.Now()
 		// The id opens the terminal of the tab, so the log has the engine's short form of it.
 		log := slog.Default().With("session", terminal.LogID(id))
-		options := slices.Concat(open.TerminalOptions(), restored.Options(p.sandbox.Env(p.kiro.Env(p.fast.Env(now.Kiro.Fast)...))), []terminal.Option{
+		options := slices.Concat(open.TerminalOptions(), restored.Options(p.sandbox.Env(p.kiro.Env(p.fast.Env(now.Fast)...))), []terminal.Option{
 			terminal.WithWorkDir(string(now.Folder)),
 			terminal.WithLogger(log),
 			// kiro-cli writes links in the palette's blue. 4.5 is what WCAG AA asks of text.
@@ -48,7 +48,7 @@ func (a *App) tab(open *terminalapp.App, p *parts, restored *kiro.Restored) func
 				log.Warn(earlyEnd, "error", err, "hint", installHint)
 			}),
 		})
-		return terminal.NewHandler(restored.Argv(p.kiro.Command(now.Kiro.flags()...)), options...)
+		return terminal.NewHandler(restored.Argv(p.kiro.Command(now.flags()...)), options...)
 	}
 }
 

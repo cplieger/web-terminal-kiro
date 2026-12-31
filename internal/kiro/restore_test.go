@@ -84,7 +84,7 @@ func TestTabRestorer_plan(t *testing.T) {
 	}
 	planOne := func(t *testing.T, r *Restorer, i int) (terminal.CreateSpec, bool) {
 		t.Helper()
-		return r.plan(t.Context(), i, r.set.Sessions[i])
+		return r.plan(t.Context(), i, &r.set.Sessions[i])
 	}
 
 	t.Run("an existing record resumes under its id", func(t *testing.T) {

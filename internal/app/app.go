@@ -39,6 +39,12 @@ type App struct {
 	running atomic.Pointer[parts]
 }
 
+// What the app calls these two wherever it names them: in the settings, the API and /healthz.
+const (
+	nameKiro    = "kiro"
+	nameSandbox = "sandbox"
+)
+
 // parts are what runs beside the server.
 type parts struct {
 	kiro    *kiro.Install
@@ -48,10 +54,10 @@ type parts struct {
 	fast    *kiro.Launcher
 	contain *terminal.Containment
 	tabs    *tabs
+	// trusts says that somebody has confirmed how Kiro starts.
+	trusts  func() bool
 	home    string // who else can reach the home folder, "" for nobody
 	inImage bool   // it runs in its image, whose root goes with the container
-	// trusts says that somebody has confirmed how Kiro starts.
-	trusts func() bool
 }
 
 // New is the app of this version. page is the built one, nil for none.
@@ -111,9 +117,9 @@ func (a *App) serve(ctx context.Context) error {
 	return open.Run(ctx, &terminalapp.Serving{
 		Manager: m, Rows: a.rows(p), Drain: p.tabs.drained,
 		Parts: []lifecycle.Part{
-			{Name: "kiro", Run: until(p.kiro.Stop)},
+			{Name: nameKiro, Run: until(p.kiro.Stop)},
 			{Name: "tools", Run: until(p.tools.Stop)},
-			{Name: "sandbox", Run: func(ctx context.Context) error { p.sandbox.Watch(ctx); return nil }},
+			{Name: nameSandbox, Run: func(ctx context.Context) error { p.sandbox.Watch(ctx); return nil }},
 			{Name: "watch", Run: func(ctx context.Context) error { p.watch.Run(ctx, m); return nil }},
 			{Name: "tabs", Run: func(ctx context.Context) error {
 				p.watch.SweepLocks(ctx)
@@ -142,7 +148,7 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 	if err != nil {
 		return nil, err
 	}
-	err = now.Kiro.usable()
+	err = now.usable()
 	if err != nil {
 		return nil, err
 	}

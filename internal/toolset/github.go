@@ -15,10 +15,10 @@ import (
 // github answers the engine's reads of github.com (a tool's releases, their files and tags; never
 // a download) with the token of the owner's settings, which can change while the engine runs.
 type github struct {
-	mu  sync.Mutex // held while a client is opened
 	now atomic.Pointer[githubClient]
 	// opts are for a test, so that it can answer without a network.
 	opts []forgeapi.Option
+	mu   sync.Mutex // held while a client is opened
 }
 
 type githubClient struct {

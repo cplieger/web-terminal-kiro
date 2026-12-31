@@ -50,7 +50,7 @@ exit 1
 func at(t *testing.T, dir, script string, env ...string) *kit.Home {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "kiro-cli"), []byte(script), 0o755); err != nil { //nolint:gosec // G306: a program
+	if err := os.WriteFile(filepath.Join(bin, "kiro-cli"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return kit.New(t, binary, append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + dir, "KIRO_CLI_TOOLS_DIR=", "KIRO_CLI_VERSION="}, env...)...)

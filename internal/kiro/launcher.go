@@ -22,12 +22,11 @@ const reportKey = "WT_LAUNCH_REPORT"
 // program for its Node.js, and Exec becomes that Node.js, with the flags.
 type Launcher struct {
 	install *Install
-	report  string // the file of reportKey, "" where none can be made
-
-	mu   sync.Mutex
-	seen os.FileInfo // the kiro-cli that hash is of
-	hash string
-	off  bool // its engine does not start through this program
+	seen    os.FileInfo // the kiro-cli that hash is of
+	hash    string
+	report  string     // the file of reportKey, "" where none can be made
+	mu      sync.Mutex // guards seen, hash and off
+	off     bool       // its engine does not start through this program
 }
 
 // NewLauncher is the one for the kiro-cli of i.
@@ -129,7 +128,7 @@ func Launch(stderr io.Writer) int {
 	err := launch.Exec(environ, os.Args, func(f launch.Fallback) {
 		_, _ = io.WriteString(stderr, f.String()+"\n")
 		if report != "" {
-			_ = os.WriteFile(report, []byte(f.String()), 0o600)
+			_ = os.WriteFile(report, []byte(f.String()), 0o600) //nolint:gosec,nolintlint // G703: the file that NewLauncher made
 		}
 	})
 	_, _ = io.WriteString(stderr, "kiro-cli's engine did not start: "+err.Error()+"\n")

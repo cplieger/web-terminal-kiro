@@ -252,9 +252,9 @@ const (
 
 // Choice is what the owner wants.
 type Choice struct {
-	On bool
 	// Folder is where a tab starts, which a sandboxed command may write to.
 	Folder string
+	On     bool
 }
 
 // Sandbox is the command sandbox of kiro-cli: what the owner wants, and what the last check on
@@ -263,9 +263,9 @@ type Sandbox struct {
 	deps   *host
 	choice atomic.Pointer[Choice]
 	last   atomic.Pointer[outcome]
+	turned chan struct{}
 	// checked is false from the moment it is turned on until a check has answered.
 	checked atomic.Bool
-	turned  chan struct{}
 }
 
 // State is off, available or unavailable, for /healthz.
@@ -297,8 +297,7 @@ func (s *Sandbox) Set(c Choice) {
 }
 
 // Watch checks until ctx ends: at once after a new choice, and then again and again, since the
-// host can take away what the sandbox needs. Two checks in a row have to fail before an
-// available sandbox counts as gone, since a busy machine can fail one.
+// host can take away what the sandbox needs.
 func (s *Sandbox) Watch(ctx context.Context) {
 	doubted := false
 	for {
@@ -307,26 +306,32 @@ func (s *Sandbox) Watch(ctx context.Context) {
 		default:
 		}
 		if c := s.choice.Load(); c.On {
-			first := !s.checked.Load()
-			look := s.deps.probe
-			look.workDir = c.Folder
-			v := look.check(ctx)
-			if ctx.Err() != nil {
-				return
-			}
-			if s.choice.Load() != c {
-				continue // the answer is about an older choice
-			}
-			doubted = !first && v.state != Available && s.State() == Available && !doubted
-			if !doubted && (first || v.state != s.State()) {
-				s.last.Store(new(s.deps.follow(&v)))
-				s.checked.Store(true)
-			}
+			doubted = s.look(ctx, c, doubted)
 		}
 		if !s.wait(ctx, doubted) {
 			return
 		}
 	}
+}
+
+// look checks once for c and reports whether the answer is in doubt: two checks in a row have to
+// fail before an available sandbox counts as gone, since a busy machine can fail one.
+func (s *Sandbox) look(ctx context.Context, c *Choice, doubted bool) bool {
+	first := !s.checked.Load()
+	from := s.deps.probe
+	from.workDir = c.Folder
+	v := from.check(ctx)
+	if ctx.Err() != nil || s.choice.Load() != c {
+		return doubted // about an older choice, whose successor has turned the wait
+	}
+	if !first && !doubted && v.state != Available && s.State() == Available {
+		return true
+	}
+	if first || v.state != s.State() {
+		s.last.Store(new(s.deps.follow(&v)))
+		s.checked.Store(true)
+	}
+	return false
 }
 
 // wait is until the next check is due, and false once ctx has ended.

@@ -53,7 +53,7 @@ func OpenPTY(t testing.TB) (master, slave *os.File) {
 	var unlock int32
 	var ptn uint32
 	var errno syscall.Errno
-	if err := conn.Control(func(fd uintptr) {
+	if err = conn.Control(func(fd uintptr) {
 		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock)))
 		if errno == 0 {
 			_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCGPTN, uintptr(unsafe.Pointer(&ptn)))
