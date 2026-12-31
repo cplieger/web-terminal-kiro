@@ -304,7 +304,7 @@ func TestTabRestorer_localRecordGoneDuringSignIn(t *testing.T) {
 	if err := os.WriteFile(signIn, []byte(script), 0o755); err != nil { // #nosec G306 -- test stub must be executable
 		t.Fatal(err)
 	}
-	store := newTabStore(t.TempDir(), tabsFileName)
+	store := newTabStore(t.TempDir(), tabsFileName, nil)
 	if err := os.WriteFile(store.path, encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: resumeA, ProgramResume: localRecord(resumeA)})), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func TestTabRestorer_unreadableStoreDefers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".kiro", "sessions"), []byte("not a dir"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := newTabStore(t.TempDir(), tabsFileName)
+	store := newTabStore(t.TempDir(), tabsFileName, nil)
 	saved := encodeSet(t, entrySet(
 		terminal.SessionSetEntry{Alias: resumeA, PinnedTitle: "pin", ProgramResume: localRecord(resumeA)},
 		terminal.SessionSetEntry{Alias: "q2w3e4r5"},
@@ -479,7 +479,7 @@ func TestTabRestorer_undecodableRecordKeptUntilRepaired(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(`{"id":"`+resumeA+`","ti`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := newTabStore(stateDir, tabsFileName)
+	store := newTabStore(stateDir, tabsFileName, nil)
 	if err := os.WriteFile(store.path, encodeSet(t, entrySet(
 		terminal.SessionSetEntry{Alias: resumeA, PinnedTitle: "pin", ProgramResume: localRecord(resumeA)},
 		terminal.SessionSetEntry{Alias: "q2w3e4r5"},
@@ -488,7 +488,7 @@ func TestTabRestorer_undecodableRecordKeptUntilRepaired(t *testing.T) {
 	}
 	boot := func(t *testing.T) *terminal.SessionManager {
 		t.Helper()
-		store := newTabStore(stateDir, tabsFileName)
+		store := newTabStore(stateDir, tabsFileName, nil)
 		set, ok := store.load(t.Context())
 		if !ok {
 			t.Fatal("load = not ok")

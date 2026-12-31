@@ -8,34 +8,47 @@ import (
 )
 
 func TestHoldTabs(t *testing.T) {
-	dir := t.TempDir()
-	start := func(workspace string, wait time.Duration, want string) (end func()) {
+	const soon = 10 * time.Millisecond
+	type server struct{ end func() }
+	begin := func(t *testing.T, dir, workspace string, wait time.Duration, want string) server {
 		t.Helper()
-		name, release := holdTabs(t.Context(), dir, workspace, wait)
+		name, lease := holdTabs(t.Context(), dir, workspace, wait)
 		if name != want {
 			t.Errorf("the server on %s keeps its tabs in %q, want %q", workspace, name, want)
 		}
-		if name != "" {
-			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+		end := func() { _ = lease.Close() }
+		t.Cleanup(end) // which also keeps the lease until then
+		return server{end}
+	}
+	t.Run("each finds its own again in any order", func(t *testing.T) {
+		dir := t.TempDir()
+		a, b := begin(t, dir, "a", soon, "tabs.json"), begin(t, dir, "b", soon, "tabs-2.json")
+		c := begin(t, dir, "c", soon, "tabs-3.json")
+		for _, s := range []server{a, b, c} {
+			s.end()
 		}
-		return release
-	}
-	const soon = 10 * time.Millisecond
-	a := start("a", time.Second, "tabs.json")
-	b := start("b", soon, "tabs-b.json")
-	a()
-	b()
-	b = start("b", soon, "tabs-b.json") // first this time, and still its own
-	a = start("a", soon, "tabs.json")
-	time.AfterFunc(100*time.Millisecond, a)
-	a = start("a", 5*time.Second, "tabs.json") // as the server before it ends
-	twin := start("a", soon, "tabs-a.json")
-	start("a", soon, "")()
-	for _, end := range []func(){a, b, twin} {
-		end()
-	}
+		begin(t, dir, "c", soon, "tabs-3.json")
+		begin(t, dir, "b", soon, "tabs-2.json")
+		begin(t, dir, "a", soon, "tabs.json")
+	})
+	t.Run("one alone always has tabs.json", func(t *testing.T) {
+		dir := t.TempDir()
+		begin(t, dir, "a", soon, "tabs.json").end()
+		begin(t, dir, "another disk", soon, "tabs.json").end()
+		begin(t, dir, "", soon, "tabs.json").end()
+	})
+	t.Run("the next one waits for the one before", func(t *testing.T) {
+		dir := t.TempDir()
+		time.AfterFunc(100*time.Millisecond, begin(t, dir, "a", soon, "tabs.json").end)
+		begin(t, dir, "a", 5*time.Second, "tabs.json")
+	})
+	t.Run("after one that ended late the tabs are there again", func(t *testing.T) {
+		dir := t.TempDir()
+		late, next := begin(t, dir, "a", soon, "tabs.json"), begin(t, dir, "a", soon, "tabs-2.json")
+		late.end()
+		next.end()
+		begin(t, dir, "a", soon, "tabs.json")
+	})
 }
 
 func TestHoldTabs_withoutALock(t *testing.T) {
@@ -44,10 +57,8 @@ func TestHoldTabs_withoutALock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for dir, want := range map[string]string{filepath.Join(odd, "none"): "", odd: tabsFileName} {
-		name, release := holdTabs(t.Context(), dir, "a", time.Second)
-		release()
-		if name != want {
-			t.Errorf("in %s the server keeps its tabs in %q, want %q", dir, name, want)
+		if name, lease := holdTabs(t.Context(), dir, "a", time.Second); name != want || lease != nil {
+			t.Errorf("in %s the server keeps its tabs in %q under %v, want %q and no lease", dir, name, lease, want)
 		}
 	}
 }

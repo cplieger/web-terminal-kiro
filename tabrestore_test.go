@@ -577,7 +577,7 @@ func TestTabRestorer_pollDuringRestoreKeepsTheElectedAlias(t *testing.T) {
 }
 
 func TestTabRestorer_keepsTheFileWhenNothingStarts(t *testing.T) {
-	store := newTabStore(t.TempDir(), tabsFileName)
+	store := newTabStore(t.TempDir(), tabsFileName, nil)
 	saved := encodeSet(t, entrySet(terminal.SessionSetEntry{Alias: "k3q7m2xa"}, terminal.SessionSetEntry{Alias: "q2w3e4r5"}))
 	if err := os.WriteFile(store.path, saved, 0o600); err != nil {
 		t.Fatal(err)
@@ -632,7 +632,7 @@ func TestTabRestorer_restoreKeepsAPendingTrim(t *testing.T) {
 	pad := terminal.MaxSessionSetBytes - 10 - len(encodeSet(t, entrySet(entries...)))
 	entries[last].ProgramResume = big(1 + pad)
 
-	store := newTabStore(t.TempDir(), tabsFileName)
+	store := newTabStore(t.TempDir(), tabsFileName, nil)
 	if err := os.WriteFile(store.path, encodeSet(t, entrySet(entries...)), 0o600); err != nil {
 		t.Fatal(err)
 	}
