@@ -26,11 +26,11 @@ PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 TOOLS="/config/tools"
 
-# Log a fatal boot error, then throttle the restart:unless-stopped crash loop
-# before failing. $2 carries any extra structured fields, already formatted.
+# Log a fatal boot error and end at once: Docker makes the pause before each new
+# start longer, and begins anew once one has run for ten seconds. $2 carries any
+# extra structured fields, already formatted.
 fatal() {
   printf 'level=error msg="%s" %scomponent=entrypoint\n' "$1" "${2:+$2 }" >&2
-  sleep 10
   exit 1
 }
 
