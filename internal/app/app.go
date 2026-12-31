@@ -67,7 +67,7 @@ func New(version string, page fs.FS) *App {
 		Program: program, ID: "senechal_kiro", Title: "Web Terminal for Kiro", Version: version,
 		Ports: terminalapp.Ports{Product: ":9848", Plain: ":9849", Ops: ":9850"},
 		Page:  page, PageStyle: "app",
-		Health: a.health, Codes: Codes, Conditions: a.conditions, HasData: usedBefore,
+		Health: a.health, Codes: Codes, Conditions: a.conditions, Status: terminalapp.StatusAs[ConditionCode](), HasData: usedBefore,
 		Schema: docs.OpenAPI, Reference: docs.Reference,
 		Parts:    []sqlitestore.Part{tabsPart},
 		Sections: a.settings.sections(), Rows: a.settings.rows(), Landed: a.settings.landed,

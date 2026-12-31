@@ -155,26 +155,6 @@
     {
       "go": {
         "package": "github.com/cplieger/go/health/v2",
-        "name": "Condition"
-      },
-      "ts": {
-        "file": "decoders.gen.ts",
-        "export": "decodeCondition"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/go/health/v2",
-        "name": "Condition"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "Condition"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/go/health/v2",
         "name": "FactInstant"
       },
       "ts": {
@@ -360,6 +340,26 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "ClosedValue"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCondition"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/httpwire",
+        "name": "Condition"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Condition"
       }
     },
     {
@@ -2200,6 +2200,26 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "TerminalStatus"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "name": "ConditionCode"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ConditionCode"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "name": "ConditionCode"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ConditionCodeListed"
       }
     },
     {

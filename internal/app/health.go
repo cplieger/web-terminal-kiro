@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
 	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
 	"github.com/cplieger/web-terminal-kiro/internal/toolset"
@@ -49,6 +50,18 @@ const (
 var kiroFaults = map[string]string{
 	kiro.Retrying: "retrying", kiro.Unavailable: "unavailable", kiro.SettingsNotEnforced: "settings_not_enforced",
 }
+
+// ConditionCode is all that can be wrong with this app.
+type ConditionCode string
+
+// Values lists it.
+func (ConditionCode) Values() []string { return terminalapp.Codes(Codes).Names() }
+
+// Open says that the list grows.
+func (ConditionCode) Open() bool { return true }
+
+// Bytes bounds a code.
+func (ConditionCode) Bytes() (lo, hi int) { return 1, 64 }
 
 // Codes are what can be wrong with this app alone.
 var Codes = health.Codes{

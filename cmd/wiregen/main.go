@@ -24,7 +24,7 @@ func main() {
 // write writes them all below root.
 func write(ctx context.Context, root string) error {
 	own := app.New("", nil)
-	r, err := wirespec.Registry(ctx, own.Config, wirespec.Own{
+	r, err := wirespec.Registry[app.ConditionCode](ctx, own.Config, wirespec.Own{
 		Description: "The API of Web Terminal for Kiro: everything a person can do has a call, and a program does the same with an API key.",
 		Rows: func(*terminalapp.App) *terminalapp.Rows {
 			rows := own.Rows()
