@@ -26,7 +26,7 @@ require (
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31 // indirect
 	github.com/cplieger/go/textfold v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/unpack v1.0.0-dev.4 // indirect
-	github.com/creack/pty v1.1.24 // indirect
+	github.com/creack/pty v1.1.25 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
