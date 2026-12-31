@@ -192,6 +192,30 @@ func TestASettingThatNoLongerCountsStartsNoKiro(t *testing.T) {
 	})
 }
 
+// With the key file of another installation no secret is saved: it would open with that file alone.
+func TestAForeignKeyFileTakesNoSecret(t *testing.T) {
+	h, key := opened(t)
+	h.Stop()
+	other := at(t, t.TempDir(), standIn)
+	other.Start()
+	other.Stop()
+	foreign, err := os.ReadFile(filepath.Join(other.Dir, "keys", "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.Dir, "keys", "key"), foreign, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.StartUntil("msg=store.key_file.away ")
+	h.WaitFor("msg=app.service.ready ")
+	value := kit.Object{"catalog_url": "", "refresh_every_ms": 0}
+	body := kit.Object{"value": value, "secrets": kit.Object{"github_token": "sentinel-made-up"}}
+	if status, answer := h.Try("PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key)); status < 400 {
+		t.Errorf("the token was saved: %d %s", status, answer)
+	}
+	h.Save("/settings/tools", key, value)
+}
+
 const conversation = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 
 // report has a stand-in say which conversation it holds, as kiro-cli does (OSC 7577,

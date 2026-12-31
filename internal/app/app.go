@@ -168,16 +168,18 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 	p.kiro = kiro.Start(ctx, pins)
 	p.fast = kiro.NewLauncher(p.kiro)
 	a.running.Store(p)
-	a.settings.changed.Store(new(func(now *current) { a.apply(ctx, p, now) }))
+	a.settings.changed.Store(new(func(now *current) error { return a.apply(ctx, p, now) }))
 	return p, nil
 }
 
 // apply puts what the owner has saved in force. The folder and the flags hold for the next tab.
-func (a *App) apply(ctx context.Context, p *parts, now *current) {
+func (a *App) apply(ctx context.Context, p *parts, now *current) error {
 	p.sandbox.Set(now.sandbox())
 	if err := p.tools.Set(ctx, now.tools()); err != nil {
 		slog.ErrorContext(ctx, "tools.settings.not_applied", "detail", "The tools go on with what was set before.", "error", err)
+		return err
 	}
+	return nil
 }
 
 // waitsFor says why no tab can start yet, "" when one can. First comes kiro-cli, since a tab

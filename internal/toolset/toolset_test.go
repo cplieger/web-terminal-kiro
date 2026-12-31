@@ -1005,6 +1005,7 @@ func TestSet_theCatalog(t *testing.T) {
 		{name: "another address", choice: Choice{CatalogURL: "https://catalog.invalid/catalog.json", Refresh: 48 * time.Hour}, asks: 1},
 		{name: "the same again", choice: Choice{CatalogURL: "https://catalog.invalid/catalog.json", Refresh: 48 * time.Hour}, asks: 1},
 		{name: "one at home", choice: Choice{CatalogURL: "https://127.0.0.1/catalog.json", Refresh: 48 * time.Hour}, asks: 1, bad: true},
+		{name: "nobody can tell", choice: Choice{Unsure: true}, asks: 1},
 		{name: "the published one", choice: Choice{Refresh: 48 * time.Hour}, asks: 2},
 	} {
 		if err := rt.Set(t.Context(), step.choice); (err != nil) != step.bad {
@@ -1013,6 +1014,24 @@ func TestSet_theCatalog(t *testing.T) {
 		if got := asked() - was; got != step.asks {
 			t.Errorf("%s: the catalog was asked for %d times, want %d", step.name, got, step.asks)
 		}
+	}
+}
+
+// The catalog says what is downloaded and run. While nobody can tell where the owner wants it
+// from, none is fetched.
+func TestStart_withoutADecision(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tools")
+	rt := Start(t.Context(), &Config{Root: root, Catalog: filepath.Join(root, "absent-catalog.json"), Choice: Choice{Unsure: true}})
+	t.Cleanup(rt.Stop)
+	asked := func() bool {
+		active, waiting, recent := rt.engine.Jobs()
+		return slices.ContainsFunc(append(append(waiting, recent...), active), func(j *toolbelt.Job) bool { return j != nil && j.Kind == toolbelt.JobKindCatalogRefresh })
+	}
+	if asked() {
+		t.Error("a catalog is fetched that nobody has chosen")
+	}
+	if err := rt.Set(t.Context(), Choice{}); err != nil || !asked() {
+		t.Errorf("after the decision: %v, asked for the catalog: %v", err, asked())
 	}
 }
 

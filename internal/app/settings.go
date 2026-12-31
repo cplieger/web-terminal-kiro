@@ -93,6 +93,7 @@ type current struct {
 	Kiro
 	Tools
 	guessed bool // the stored Kiro does not count, so this one is what it began with
+	unsure  bool // the same of the stored Tools
 }
 
 func (c *current) sandbox() sandbox.Choice {
@@ -100,7 +101,7 @@ func (c *current) sandbox() sandbox.Choice {
 }
 
 func (c *current) tools() toolset.Choice {
-	return toolset.Choice{Token: c.token, CatalogURL: string(c.CatalogURL), Refresh: time.Duration(c.RefreshEvery) * time.Millisecond}
+	return toolset.Choice{Token: c.token, CatalogURL: string(c.CatalogURL), Refresh: time.Duration(c.RefreshEvery) * time.Millisecond, Unsure: c.unsure}
 }
 
 // appSettings are the settings that only this app has.
@@ -109,8 +110,9 @@ type appSettings struct {
 	tools *settings.Section[Tools]
 	now   atomic.Pointer[current]
 	db    *sqlitestore.DB
-	// changed is called with what is in force now, nil until the app has started.
-	changed atomic.Pointer[func(*current)]
+	// changed is called with what is in force now, nil until the app has started. With an error
+	// the save stays, and the page hears that the app does not go by all of it.
+	changed atomic.Pointer[func(*current) error]
 }
 
 func newSettings() *appSettings {
@@ -212,7 +214,7 @@ func (s *appSettings) landed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tools, _, err := terminalapp.InForce(ctx, t, s.tools)
+		tools, known, err := terminalapp.InForce(ctx, t, s.tools)
 		if err != nil {
 			return err
 		}
@@ -220,10 +222,10 @@ func (s *appSettings) landed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		now := &current{Kiro: k, Tools: tools, token: token, guessed: !sound}
+		now := &current{Kiro: k, Tools: tools, token: token, guessed: !sound, unsure: !known}
 		s.now.Store(now)
 		if changed := s.changed.Load(); changed != nil {
-			(*changed)(now)
+			return (*changed)(now)
 		}
 		return nil
 	})

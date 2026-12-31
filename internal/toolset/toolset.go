@@ -40,6 +40,22 @@ type Choice struct {
 	// often it is looked for, 0 for never by itself.
 	CatalogURL string
 	Refresh    time.Duration
+	// Unsure says that nobody can tell what the owner has decided. No catalog is fetched then,
+	// since it says what is downloaded and run; the one that is there stays.
+	Unsure bool
+}
+
+// source is where the catalog comes from, and how often.
+type source struct {
+	url   string // as CatalogURL
+	every time.Duration
+}
+
+func (c *Choice) source(before string) source {
+	if c.Unsure {
+		return source{url: before}
+	}
+	return source{url: c.CatalogURL, every: c.Refresh}
 }
 
 // requiredToolsList is the same required-tools.txt the image build verifies the
@@ -59,10 +75,10 @@ type Tools struct {
 	end func()
 	// off is the state without an engine: "" where there is meant to be none.
 	off string
-	// catalogURL and refresh are the ones in force, held by mu.
-	catalogURL string
-	refresh    time.Duration
-	mu         sync.Mutex
+	// source is the one in force, and asked says that a first fetch from it is on its way.
+	source source
+	asked  bool
+	mu     sync.Mutex // guards both
 }
 
 // Engine is nil where there is none.
@@ -94,22 +110,23 @@ func (t *Tools) Set(ctx context.Context, c Choice) error {
 	if err := t.github.set(ctx, c.Token); err != nil {
 		token = fmt.Errorf("the GitHub token: %w", err)
 	}
-	return errors.Join(token, t.setCatalog(c.CatalogURL, c.Refresh))
+	return errors.Join(token, t.setCatalog(&c))
 }
 
-func (t *Tools) setCatalog(from string, every time.Duration) error {
-	if from == t.catalogURL && every == t.refresh {
-		return nil
+func (t *Tools) setCatalog(c *Choice) error {
+	next := c.source(t.source.url)
+	if next != t.source {
+		if err := t.engine.SetRefresh(catalogFrom(next.url), next.every); err != nil {
+			return err
+		}
+		t.asked = t.asked && next.url == t.source.url
+		t.source = next
 	}
-	if err := t.engine.SetRefresh(catalogFrom(from), every); err != nil {
-		return err
-	}
-	moved := from != t.catalogURL
-	t.catalogURL, t.refresh = from, every
-	if !moved {
+	if t.asked || c.Unsure {
 		return nil
 	}
 	_, err := t.engine.RefreshCatalog()
+	t.asked = err == nil // else the same choice once more tries it again
 	return err
 }
 
@@ -201,6 +218,7 @@ func findingDir(toolsRoot, path string) string {
 // onJob is the engine's OnJobChanged callback: the engine calls it one change
 // at a time, so a slow one delays every later change.
 func toolsConfig(cfg *Config, github toolbelt.ForgeReader, onJob func(*toolbelt.Job)) *toolbelt.Config {
+	from := cfg.source("")
 	return &toolbelt.Config{
 		ConfigDir:   cfg.Root,
 		ToolsDir:    cfg.Root,
@@ -209,9 +227,9 @@ func toolsConfig(cfg *Config, github toolbelt.ForgeReader, onJob func(*toolbelt.
 		// so without this overlay the seeded templates resolve to nothing.
 		CatalogOverlays: cfg.Bundled,
 		Refresh: &toolbelt.CatalogRefresh{
-			URL:      catalogFrom(cfg.CatalogURL),
+			URL:      catalogFrom(from.url),
 			Require:  toolbelt.ParseRequireList(requiredToolsList),
-			Interval: cfg.Refresh,
+			Interval: from.every,
 		},
 		Seed:         toolbelt.DefaultSeed(),
 		System:       []string{"git", "jq", "curl", "unzip", "xz", "ssh", "tar", "bash", "socat"},
@@ -281,8 +299,12 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	}
 	// After the reconcile enqueue, so the single-flight queue runs the boot-critical
 	// reconcile first. A failure is routine before the publisher is reachable.
-	if _, rerr := eng.RefreshCatalog(); rerr != nil {
-		slog.Warn("tools.first_refresh.not_queued", "detail", "The list of what can be installed stays as it is until the next look.", "error", rerr)
+	asked := cfg.Unsure
+	if !asked {
+		_, err := eng.RefreshCatalog()
+		if asked = err == nil; !asked {
+			slog.Warn("tools.first_refresh.not_queued", "detail", "The list of what can be installed stays as it is until the next look.", "error", err)
+		}
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
@@ -290,7 +312,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 
 	return &Tools{
 		engine: eng, github: reader, status: status, end: func() { cancel(); wg.Wait() },
-		catalogURL: cfg.CatalogURL, refresh: cfg.Refresh,
+		source: cfg.source(""), asked: asked && !cfg.Unsure,
 	}
 }
 
