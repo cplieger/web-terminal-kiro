@@ -167,9 +167,9 @@ func TestResolveScrollback(t *testing.T) {
 // never carries the value, for anything else. Serial: swaps the default logger.
 func TestResolveMaxSessions(t *testing.T) {
 	for _, tc := range []struct {
-		raw   string
-		want  int
-		warns int
+		raw    string
+		want   int
+		errors int
 	}{
 		{"", 50, 0},
 		{"3", 3, 0},
@@ -184,10 +184,10 @@ func TestResolveMaxSessions(t *testing.T) {
 			if got := resolveMaxSessions(); got != tc.want {
 				t.Errorf("resolveMaxSessions() with %q = %d, want %d", tc.raw, got, tc.want)
 			}
-			if got := records.CountLevel(slog.LevelWarn, ""); got != tc.warns {
-				t.Errorf("log = %q, want %d warnings (got %d)", records.Messages(), tc.warns, got)
+			if got := records.CountLevel(slog.LevelError, ""); got != tc.errors {
+				t.Errorf("log = %q, want %d errors (got %d)", records.Messages(), tc.errors, got)
 			}
-			if tc.warns > 0 && logContains(records, tc.raw) {
+			if tc.errors > 0 && logContains(records, tc.raw) {
 				t.Errorf("log = %q carries the value", records.Messages())
 			}
 		})

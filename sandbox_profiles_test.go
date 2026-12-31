@@ -102,7 +102,7 @@ func TestSandboxProfiles_apparmorAllowsOnlyTheMeasuredNeed(t *testing.T) {
 		}
 		rules = append(rules, rule)
 	}
-	t.Run("declares the profile name the docs and the startup check use", func(t *testing.T) {
+	t.Run("declares the profile name the docs and the check use", func(t *testing.T) {
 		name, ok := strings.CutSuffix(sandboxAppArmorLabel, " (enforce)")
 		if !ok || name != "web-terminal-kiro-sandbox" {
 			t.Fatalf("sandboxAppArmorLabel = %q, want profile web-terminal-kiro-sandbox in enforce mode", sandboxAppArmorLabel)

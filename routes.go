@@ -96,8 +96,8 @@ type routeDeps struct {
 	workDir     string
 	// uploadDir is where pasted images are written; empty leaves uploadsPath unmounted.
 	uploadDir string
-	// sandbox is the startup check's /healthz state; "" omits the field.
-	sandbox string
+	// sandbox is the last check's state for /healthz; nil omits the field.
+	sandbox func() string
 	// home is homeState's answer for /healthz; "" omits the field.
 	home string
 	// managerOptions are added to the session manager's, tabStore.managerOptions among them.
@@ -457,7 +457,10 @@ func handleHealth(deps *routeDeps) http.HandlerFunc {
 		answer := capturedResponse{header: http.Header{}}
 		health.CheckHandler(healthChecks(deps)...).ServeHTTP(&answer, r)
 		maps.Copy(w.Header(), answer.header)
-		body := healthBody{Sandbox: deps.sandbox, Home: deps.home}
+		body := healthBody{Home: deps.home}
+		if deps.sandbox != nil {
+			body.Sandbox = deps.sandbox()
+		}
 		n, counted := deps.toolsMissing()
 		if counted {
 			body.ToolsMissing = &n
