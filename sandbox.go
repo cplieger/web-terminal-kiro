@@ -162,7 +162,7 @@ type sandboxProbe struct {
 	run     sandboxRunner
 	shim    string
 	workDir string
-	// kiroDir is bound like kiro-cli binds ~/.kiro; "" when it does not exist.
+	// kiroDir is bound like kiro-cli binds ~/.kiro, while it exists; "" for none.
 	kiroDir       string
 	appArmorAttrs []string
 }
@@ -207,7 +207,11 @@ func (p *sandboxProbe) check(ctx context.Context) sandboxVerdict {
 	}
 	_, probeErr := p.runOne(ctx, nil, kasProbeArgs)
 	procSupported := probeErr == nil
-	out, err := p.runOne(ctx, sandboxSeccompFilter, sandboxShapeArgs(p.workDir, p.kiroDir, procSupported))
+	kiroDir := p.kiroDir
+	if fi, err := os.Stat(kiroDir); err != nil || !fi.IsDir() {
+		kiroDir = ""
+	}
+	out, err := p.runOne(ctx, sandboxSeccompFilter, sandboxShapeArgs(p.workDir, kiroDir, procSupported))
 	if err != nil {
 		return sandboxVerdict{state: sandboxUnavailable, err: err, output: capSandboxOutput(out)}
 	}
@@ -315,9 +319,7 @@ type sandboxRuntime struct {
 func startSandbox(ctx context.Context, optIn bool, workDir, home string) *sandbox {
 	kiroDir := ""
 	if home != "" {
-		if fi, err := os.Stat(filepath.Join(home, ".kiro")); err == nil && fi.IsDir() {
-			kiroDir = filepath.Join(home, ".kiro")
-		}
+		kiroDir = filepath.Join(home, ".kiro")
 	}
 	s := &sandbox{deps: &sandboxDeps{
 		probe: sandboxProbe{

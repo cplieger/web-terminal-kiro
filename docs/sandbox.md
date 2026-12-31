@@ -61,11 +61,11 @@ With `KIRO_CLI_SANDBOX=true`, the server checks the sandbox at each container st
 1. It reads the container's AppArmor confinement from `/proc/self/attr/apparmor/current`, or `/proc/self/attr/current` on kernels older than 5.8. Unless it names the `web-terminal-kiro-sandbox` profile in enforce mode, the sandbox is unavailable and no command runs. Docker ignores `apparmor=web-terminal-kiro-sandbox` on a host without AppArmor, and the seccomp profile's `mount` rules are then limited by nothing.
 2. It runs kiro-cli's own bubblewrap probe, which asks for a fresh `/proc`. The image adds a PID namespace to every `bwrap` call, as kiro-cli's commands already have, so the probe tests the same `/proc` mount those commands need.
 3. It runs `/bin/true` with the seccomp, namespace and mount arguments kiro-cli uses for a command in "block all" mode. Like kiro-cli, it asks for a fresh `/proc` if the probe worked and an empty one if it did not. In place of kiro-cli's filter it hands bubblewrap one that allows every call, so a host where bubblewrap cannot load a seccomp filter fails here instead of failing every command later.
-4. If that command ran, the sandbox is available. If it failed or took more than 5 seconds, the sandbox is unavailable.
+4. If that command ran, the sandbox is available. If it failed or took more than 5 seconds, the sandbox is unavailable, at the start at once and later when the next try fails too.
 
 The image keeps bubblewrap off `PATH`. With the setting on, the server puts a folder holding only a `bwrap` first on each tab's `PATH`, so kiro-cli finds that one before any other. When the check passed, that `bwrap` is bubblewrap. When it failed, that `bwrap` refuses every command, and kiro-cli reports its sandbox as unavailable.
 
-kiro-cli then says the system `bwrap` could not be loaded and suggests reinstalling it. In this image that message means the last check failed, and the server log says why. This matters because kiro-cli reports its sandbox as on when its `bwrap` fails in most other ways, so a sandbox that cannot start would look on. That is [kirodotdev/Kiro#11941](https://github.com/kirodotdev/Kiro/issues/11941).
+kiro-cli then says the system `bwrap` could not be loaded and suggests reinstalling it. In this image that message means that the sandbox could not run when the tab was opened, and the server log says why. This matters because kiro-cli reports its sandbox as on when its `bwrap` fails in most other ways, so a sandbox that cannot start would look on. That is [kirodotdev/Kiro#11941](https://github.com/kirodotdev/Kiro/issues/11941).
 
 `/healthz` carries the result in its `sandbox` field, on both 200 and 503 answers. It never decides whether the instance is healthy.
 

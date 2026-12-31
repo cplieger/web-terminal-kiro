@@ -142,12 +142,12 @@ func TestCheckAppArmorConfinement(t *testing.T) {
 }
 
 func TestSandboxProbe_check(t *testing.T) {
-	shim := fakeShim(t)
+	shim, kiroDir := fakeShim(t), t.TempDir()
 	probeArgv := []string{shim, "--ro-bind", "/", "/", "--proc", "/proc", "--", "/bin/true"}
 	shapeArgv := func(proc ...string) []string {
 		argv := []string{
 			shim, "--seccomp", "9", "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--bind", "/ws", "/ws",
-			"--bind", "/home/.kiro", "/home/.kiro", "--dev", "/dev",
+			"--bind", kiroDir, kiroDir, "--dev", "/dev",
 		}
 		argv = append(argv, proc...)
 		return append(argv, "--unshare-pid", "--die-with-parent", "--new-session",
@@ -197,7 +197,7 @@ func TestSandboxProbe_check(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeSandboxRun{results: tc.results}
-			p := sandboxProbe{run: f.run, shim: shim, workDir: "/ws", kiroDir: "/home/.kiro", appArmorAttrs: shippedConfinement(t)}
+			p := sandboxProbe{run: f.run, shim: shim, workDir: "/ws", kiroDir: kiroDir, appArmorAttrs: shippedConfinement(t)}
 			v := p.check(t.Context())
 			if v.state != tc.wantState {
 				t.Errorf("state = %q, want %q", v.state, tc.wantState)
@@ -272,13 +272,14 @@ func TestSandboxProbe_check(t *testing.T) {
 			t.Errorf("err = %v, want no timeout wording for a cancelled parent", v.err)
 		}
 	})
-	t.Run("no kiro dir means no bind for it", func(t *testing.T) {
+	t.Run("a kiro dir that is gone means no bind for it", func(t *testing.T) {
 		f := &fakeSandboxRun{results: []fakeSandboxResult{{}, {}}}
-		(&sandboxProbe{run: f.run, shim: shim, workDir: "/ws", appArmorAttrs: shippedConfinement(t)}).check(t.Context())
+		gone := filepath.Join(t.TempDir(), ".kiro")
+		(&sandboxProbe{run: f.run, shim: shim, workDir: "/ws", kiroDir: gone, appArmorAttrs: shippedConfinement(t)}).check(t.Context())
 		if len(f.calls) != 2 {
 			t.Fatalf("runner calls = %d, want 2", len(f.calls))
 		}
-		if slices.Contains(f.calls[1], "/home/.kiro") || slices.Contains(f.calls[1], "") {
+		if slices.Contains(f.calls[1], gone) || slices.Contains(f.calls[1], "") {
 			t.Errorf("shape argv = %q, want no kiro bind and no empty argument", f.calls[1])
 		}
 	})
@@ -438,14 +439,17 @@ func TestSandbox_staysAsItIs(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			runs := 0
 			s := watchedSandbox(ctx, t, true, func(ctx context.Context, _ []byte, _ string, _ ...string) ([]byte, error) {
-				if runs++; runs > 2 { // those of the start
+				switch runs++; {
+				case runs <= 2: // the start
+					return nil, nil
+				case runs > 4: // the second check, whose failure would count
 					stop()
 				}
-				return nil, ctx.Err()
+				return nil, errBwrap
 			}, shim, root, attrs)
-			time.Sleep(sandboxCheckEvery)
+			time.Sleep(sandboxCheckEvery + sandboxCheckSoon)
 			synctest.Wait()
-			if runs < 3 || s.state() != sandboxAvailable || records.CountExact(sandboxUnavailableMsg) != 0 {
+			if runs < 5 || s.state() != sandboxAvailable || records.CountExact(sandboxUnavailableMsg) != 0 {
 				t.Errorf("the state is %q and the log %q, want no answer from half a check", s.state(), records.Messages())
 			}
 		})
