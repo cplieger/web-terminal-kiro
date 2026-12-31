@@ -50,24 +50,24 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateSyncing,
 		},
 		"boot failure then a successful install heals": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindInstall, toolbelt.JobDone)},
 			want: toolsStateOK,
 		},
 		"boot failure then a successful reconcile heals": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindReconcile, toolbelt.JobDone)},
 			want: toolsStateOK,
 		},
 		"failed install degrades": {
 			boot: toolsStateOK,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindInstall, toolbelt.JobFailed)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"failed reconcile degrades": {
 			boot: toolsStateOK,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindReconcile, toolbelt.JobFailed)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"failed catalog refresh does not degrade": {
 			boot: toolsStateOK,
@@ -75,9 +75,9 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"successful catalog refresh does not heal": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindCatalogRefresh, toolbelt.JobDone)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"failed update does not degrade": {
 			boot: toolsStateOK,
@@ -85,9 +85,9 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"successful update does not heal": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindUpdate, toolbelt.JobDone)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"failed uninstall does not degrade": {
 			boot: toolsStateOK,
@@ -95,9 +95,9 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"successful uninstall does not whitewash": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindUninstall, toolbelt.JobDone)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"failed disable does not degrade": {
 			boot: toolsStateOK,
@@ -105,9 +105,9 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"successful disable does not whitewash": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindDisable, toolbelt.JobDone)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"an unrecognized future job kind is ignored": {
 			boot: toolsStateOK,
@@ -128,9 +128,9 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"cancellation does not heal either": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{jobEvent(toolbelt.JobKindInstall, toolbelt.JobCancelled)},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 		"the last counted job wins": {
 			boot: toolsStateOK,
@@ -142,12 +142,12 @@ func TestToolsStatus_reducerTransitions(t *testing.T) {
 			want: toolsStateOK,
 		},
 		"a repair followed by a regression degrades again": {
-			boot: toolsStateDegraded,
+			boot: Degraded,
 			jobs: []*toolbelt.Job{
 				jobEvent(toolbelt.JobKindInstall, toolbelt.JobDone),
 				jobEvent(toolbelt.JobKindReconcile, toolbelt.JobFailed),
 			},
-			want: toolsStateDegraded,
+			want: Degraded,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 	t.Parallel()
 
 	s := newToolsStatus()
-	s.recordBoot(toolsStateDegraded)
+	s.recordBoot(Degraded)
 
 	const rounds = 200
 	var wg sync.WaitGroup
@@ -207,7 +207,7 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 			for range rounds {
 				s.missingCount()
 				switch got := s.get(); got {
-				case toolsStateOK, toolsStateDegraded:
+				case toolsStateOK, Degraded:
 				default:
 					t.Errorf("state read = %q, want ok or degraded (syncing is never re-entered after the boot verdict)", got)
 					return

@@ -197,7 +197,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	reader := &github{}
 	if err := reader.set(ctx, cfg.Token); err != nil {
 		slog.Error("tools engine failed to start: its GitHub client could not be opened; continuing without it", "error", err)
-		return &Tools{off: toolsStateDegraded}
+		return &Tools{off: Degraded}
 	}
 	eng, err := toolbelt.New(toolsConfig(cfg, reader, func(j *toolbelt.Job) {
 		status.observeJob(j)
@@ -207,7 +207,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 		reader.close()
 		slog.Error("tools engine failed to start; continuing without it", "error", err)
 		logRootIntegrityFindings(err, cfg.Root)
-		return &Tools{off: toolsStateDegraded}
+		return &Tools{off: Degraded}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -219,7 +219,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	switch {
 	case rerr != nil:
 		slog.Warn("tools: boot reconcile not enqueued", "error", rerr)
-		verdict := toolsStateDegraded
+		verdict := Degraded
 		if eng.ManifestProblem() != nil {
 			// No job failed. The count does until the list is right again, and
 			// toolsHealth reports degraded for as long.
@@ -267,11 +267,11 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		// the process drains.
 		slog.Info("tools: boot convergence abandoned at shutdown; not a tool failure",
 			"cause", context.Cause(ctx))
-		finish(toolsStateDegraded)
+		finish(Degraded)
 		return
 	case werr != nil:
 		slog.Warn("tools: boot reconcile wait failed", "error", werr)
-		finish(toolsStateDegraded)
+		finish(Degraded)
 	case final.State == toolbelt.JobCancelled:
 		// Cancellation comes from Engine.Shutdown or an operator CancelJob, not a fault, so
 		// Info. The verdict still degrades, and the tail is skipped: a cancel stops the boot
@@ -279,12 +279,12 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		slog.Info("tools: boot convergence cancelled; not a tool failure",
 			"cause", final.CancelCause.String(),
 			"hint", "expected during shutdown (the engine cancels the running job when it stops) or after an explicit tools-API job cancel")
-		finish(toolsStateDegraded)
+		finish(Degraded)
 		return
 	case final.State != toolbelt.JobDone:
 		slog.Warn("tools: boot reconcile finished degraded",
 			"state", final.State, "error", final.Error)
-		finish(toolsStateDegraded)
+		finish(Degraded)
 	default:
 		slog.Info("tools: boot reconcile converged")
 		finish(toolsStateOK)

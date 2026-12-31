@@ -189,7 +189,7 @@ EXPOSE 9848 9849 9850
 # never restarts the container, so a slow first boot only shows unhealthy until it
 # converges. tests/image-smoke.conf sizes SMOKE_TIMEOUT from it and carries the
 # derivation.
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=20m \
+HEALTHCHECK --interval=30s --timeout=6s --retries=3 --start-period=20m \
     CMD ["/app/web-terminal-kiro", "health"]
 
 # tini collects what a session leaves behind: a process whose parent ended goes to the

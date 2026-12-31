@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -48,7 +47,7 @@ type parts struct {
 	fast    *kiro.Launcher
 	contain *terminal.Containment
 	tabs    *tabs
-	home    string // who else can reach the home folder, for /healthz
+	home    string // who else can reach the home folder, "" for nobody
 }
 
 // New is the app of this version. page is the built one, nil for none.
@@ -58,7 +57,7 @@ func New(version string, page fs.FS) *App {
 		Program: program, ID: "senechal_kiro", Title: "Web Terminal for Kiro", Version: version,
 		Ports: terminalapp.Ports{Product: ":9848", Plain: ":9849", Ops: ":9850"},
 		Page:  page, PageStyle: "app",
-		Metrics: http.NotFoundHandler(), Health: a.health,
+		Health: a.health, Codes: Codes, Conditions: a.conditions,
 		Schema: docs.OpenAPI, Reference: docs.Reference,
 		Parts:    []sqlitestore.Part{tabsPart},
 		Sections: a.settings.sections(), Rows: a.settings.rows(), Landed: a.settings.landed,
@@ -149,7 +148,7 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 	home := envx.String(envx.K("HOME"))
 	pins := kiro.PinsFromEnv()
 	p := &parts{
-		home: kiro.HomeState(home, filepath.Dir(pins.Root)), tabs: kept, contain: startContainment(),
+		home: kiro.HomeReach(home, filepath.Dir(pins.Root)), tabs: kept, contain: startContainment(),
 		sandbox: sandbox.New(now.sandbox(), home), watch: kiro.NewWatch(home, kept.pending.Load),
 		tools: toolset.Start(ctx, &toolset.Config{
 			Root: pins.Root, Catalog: "/app/tool-catalog.json", Bundled: []string{"/app/bundled-tools.json"}, Choice: now.tools(),

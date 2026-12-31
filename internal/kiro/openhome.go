@@ -9,16 +9,38 @@ import (
 	"github.com/cplieger/go/core/filesafe"
 )
 
-// HomeShared is the health answer's home value while another account can reach
-// HOME, or while that could not be found out.
-const HomeShared = "shared"
+// unproven is a reach that could not be found out.
+const unproven = "unproven"
 
-// HomeState says whether another account can reach home, the folder on the /config
-// volume that holds the sign-ins and keys, and warns once when one can. The server
+// grants names who can reach a folder beside its owner, the widest first, in the words of
+// health.DataReachWide.
+var grants = []struct {
+	who  filesafe.PrincipalClass
+	name string
+}{
+	{filesafe.PrincipalEveryone, "acl_everyone"},
+	{filesafe.PrincipalNamedGroup | filesafe.PrincipalOwningGroup, "acl_group"},
+	{filesafe.PrincipalNamedUser, "acl_user"},
+	{filesafe.PrincipalOtherBits, "other"},
+	{filesafe.PrincipalGroupBits, "group"},
+}
+
+func grantOf(r *filesafe.Reach) string {
+	for _, g := range grants {
+		if r.Kind != filesafe.ReachUnproven && r.Principals&g.who != 0 {
+			return g.name
+		}
+	}
+	return unproven
+}
+
+// HomeReach says who beside this program can reach home, the folder on the /config
+// volume that holds the sign-ins and keys, and warns once when somebody can: "" for
+// nobody, else the grant of health.DataReachWide. The server
 // starts all the same: who may use the disk is its owner's decision. entrypoint.sh
 // made the folder private where the disk let it. A home that does not lead to the
 // volume mounted at mount, as outside the container, is not judged.
-func HomeState(home, mount string) string {
+func HomeReach(home, mount string) string {
 	folder, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		folder = filepath.Clean(home)
@@ -35,16 +57,17 @@ func judgeHome(home string) string {
 	case errors.Is(err, filesafe.ErrNotOwned):
 		slog.Warn("another account can reach the folder with your sign-ins and keys",
 			"dir", home, "reach", "directory owned by another account", "hint", homeHint)
+		return unproven
 	case err != nil:
 		slog.Warn("who can reach the folder with your sign-ins and keys could not be found out",
 			"dir", home, "error", err, "hint", homeHint)
+		return unproven
 	case reach != nil:
 		slog.Warn("another account can reach the folder with your sign-ins and keys",
 			"dir", home, "reach", reach.String(), "hint", homeHint)
-	default:
-		return ""
+		return grantOf(reach)
 	}
-	return HomeShared
+	return ""
 }
 
 const homeHint = "give the folder to the user this container runs as, and to nobody else. On an SMB share, mount it with dir_mode=0700,file_mode=0700, since programs run from it. Or keep /config on a disk of its own"

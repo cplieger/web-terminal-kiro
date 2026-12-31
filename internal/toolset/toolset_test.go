@@ -123,8 +123,8 @@ func TestStart_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *testing.T
 				missing, counted := rt.missing()
 				return toolsHealth(rt.state(), missing, counted)
 			}
-			if got := health(); got != toolsStateDegraded {
-				t.Errorf("tools on /healthz = %q, want %q", got, toolsStateDegraded)
+			if got := health(); got != Degraded {
+				t.Errorf("tools on /healthz = %q, want %q", got, Degraded)
 			}
 			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
@@ -188,7 +188,7 @@ func TestStart_manifestBrokenWhileRunning(t *testing.T) {
 	)
 	for n := 1; n <= 2; n++ {
 		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
-		await("degraded over the broken list", func() bool { return rt.state() == toolsStateDegraded })
+		await("degraded over the broken list", func() bool { return rt.state() == Degraded })
 		time.Sleep(4 * recountRetry) // several more looks at the same broken file
 		if got := records.CountLevel(slog.LevelError, broken); got != n {
 			t.Errorf("Errors after break %d = %d, want one for each", n, got)
@@ -287,8 +287,8 @@ func TestStart_unusableFolderDegrades(t *testing.T) {
 			if rt.Syncing() {
 				t.Error("syncing reports true after a refusal; sessions must remain ungated (degraded-not-dead)")
 			}
-			if got := rt.state(); got != toolsStateDegraded {
-				t.Errorf("state = %q, want %q so /healthz reports the failed subsystem instead of omitting the field", got, toolsStateDegraded)
+			if got := rt.state(); got != Degraded {
+				t.Errorf("state = %q, want %q so /healthz reports the failed subsystem instead of omitting the field", got, Degraded)
 			}
 			// The check runs before anything is written: no seeded manifest, no
 			// bin/ inside the tree it refused.
@@ -604,7 +604,7 @@ func TestStart_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	assertStage("after a failed boot reconcile", toolsStateDegraded, toolsStateDegraded, 1)
+	assertStage("after a failed boot reconcile", Degraded, Degraded, 1)
 
 	runJob := func(stage string, enqueue func() (*toolbelt.Job, error), wantState string) {
 		t.Helper()
@@ -626,17 +626,17 @@ func TestStart_toolsFieldRecoversLiveWithoutTouchingGates(t *testing.T) {
 	// A repair through the loopback tools API enqueues exactly this install job:
 	// the verdict heals with no restart, but the other entry is still missing.
 	runJob("repair install", func() (*toolbelt.Job, error) { return rt.engine.Install("faketool") }, toolbelt.JobDone)
-	assertStage("after a successful repair install", toolsStateOK, toolsStateDegraded, 1)
+	assertStage("after a successful repair install", toolsStateOK, Degraded, 1)
 
 	runJob("failing install", func() (*toolbelt.Job, error) { return rt.engine.Install("no-such-tool-xyz") }, toolbelt.JobFailed)
-	assertStage("after a failed install", toolsStateDegraded, toolsStateDegraded, 1)
+	assertStage("after a failed install", Degraded, Degraded, 1)
 
 	// A removal is not a counted job, so the failed verdict stands with nothing missing.
 	runJob("remove the failing entry", func() (*toolbelt.Job, error) {
 		j, _, err := rt.engine.Remove("no-such-tool-xyz")
 		return j, err
 	}, toolbelt.JobDone)
-	assertStage("after removing the failing entry", toolsStateDegraded, toolsStateDegraded, 0)
+	assertStage("after removing the failing entry", Degraded, Degraded, 0)
 
 	runJob("converging install", func() (*toolbelt.Job, error) { return rt.engine.Install("faketool") }, toolbelt.JobDone)
 	assertStage("after a converging install", toolsStateOK, toolsStateOK, 0)
@@ -685,9 +685,9 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 	var verdicts []string
 	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
 
-	if !slices.Equal(verdicts, []string{toolsStateDegraded}) {
+	if !slices.Equal(verdicts, []string{Degraded}) {
 		t.Fatalf("verdicts = %v, want exactly one %q; the syncing gate must lift on a cancelled boot pass too",
-			verdicts, toolsStateDegraded)
+			verdicts, Degraded)
 	}
 	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
 		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
@@ -738,8 +738,8 @@ func TestAwaitBootConvergence_anOperatorCancelSkipsTheTail(t *testing.T) {
 	var verdicts []string
 	awaitBootConvergence(t.Context(), eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
 
-	if !slices.Equal(verdicts, []string{toolsStateDegraded}) {
-		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateDegraded)
+	if !slices.Equal(verdicts, []string{Degraded}) {
+		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, Degraded)
 	}
 	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
 		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
@@ -846,8 +846,8 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	var verdicts []string
 	awaitBootConvergence(ctx, eng, job.ID, func(v string) { verdicts = append(verdicts, v) }, filepath.Join(dir, "tools.json"))
 
-	if !slices.Equal(verdicts, []string{toolsStateDegraded}) {
-		t.Fatalf("verdicts = %v, want exactly one %q; the syncing gate must lift at shutdown too", verdicts, toolsStateDegraded)
+	if !slices.Equal(verdicts, []string{Degraded}) {
+		t.Fatalf("verdicts = %v, want exactly one %q; the syncing gate must lift at shutdown too", verdicts, Degraded)
 	}
 	if got := records.CountLevel(slog.LevelInfo, "boot convergence abandoned at shutdown"); got != 1 {
 		t.Errorf("log = %q, want exactly one shutdown Info (got %d)", records.Messages(), got)

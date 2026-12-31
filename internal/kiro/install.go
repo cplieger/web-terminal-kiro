@@ -79,6 +79,18 @@ func (i *Install) Env(env ...string) []string {
 // Ready says whether a tab can start, and why not.
 func (i *Install) Ready() (ok bool, reason string) { return i.ready() }
 
+// Fault is why no tab can start, one of [Reasons], and "" while one can.
+func (i *Install) Fault() string {
+	ok, why := i.ready()
+	switch {
+	case ok:
+		return ""
+	case slices.Contains(Reasons(), why):
+		return why
+	}
+	return Unavailable
+}
+
 // Rescan looks again at what is on the disk and downloads nothing. It is for a repair by hand.
 // done is false where the call was given up before there was a verdict.
 func (i *Install) Rescan(ctx context.Context) (ok, done bool) {
@@ -114,21 +126,21 @@ func (i *Install) Stop() { i.stop() }
 const (
 	// reasonInstalling also covers the first activation's data dir cleanup.
 	reasonInstalling = "kiro-cli installing"
-	reasonRetrying   = "kiro-cli install retrying"
+	Retrying         = "kiro-cli install retrying"
 	// Unavailable is also the fallback for a rescan with no verdict to read,
 	// and for a reason a future library version adds: a state we cannot name still
 	// blocks sessions.
 	Unavailable = "kiro-cli unavailable"
-	// reasonSettings is pin.ReasonAssertion in this app's terms. The only
+	// SettingsNotEnforced is pin.ReasonAssertion in this app's terms. The only
 	// REQUIRED assertion here is app.disableAutoupdates, so
 	// a withheld verdict means exactly that the binary may replace itself and
 	// invalidate the verified digest.
-	reasonSettings = "kiro-cli required settings not enforced"
+	SettingsNotEnforced = "kiro-cli required settings not enforced"
 )
 
 // Reasons are why no tab can start, in the words of /healthz.
 func Reasons() []string {
-	return []string{reasonInstalling, reasonRetrying, Unavailable, reasonSettings}
+	return []string{reasonInstalling, Retrying, Unavailable, SettingsNotEnforced}
 }
 
 // kiroReasonText renders the install manager's typed reason as the reason
@@ -141,11 +153,11 @@ func kiroReasonText(why pin.Reason) string {
 	case pin.ReasonInstalling:
 		return reasonInstalling
 	case pin.ReasonRetrying:
-		return reasonRetrying
+		return Retrying
 	case pin.ReasonUnavailable:
 		return Unavailable
 	case pin.ReasonAssertion:
-		return reasonSettings
+		return SettingsNotEnforced
 	}
 	return Unavailable
 }

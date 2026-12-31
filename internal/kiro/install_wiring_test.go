@@ -264,12 +264,12 @@ func TestStartKiroCLI_readinessReasonIsThisAppsWording(t *testing.T) {
 			t.Fatal("readiness was granted while the required settings assertion fails")
 		}
 		reason = r
-		if reason == reasonSettings {
+		if reason == SettingsNotEnforced {
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the managed runtime reported %q, want this app's own wording %q -- the reason an operator and the monitoring probe read is no longer produced by kiroReasonText",
-				reason, reasonSettings)
+				reason, SettingsNotEnforced)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -292,7 +292,7 @@ func TestInstall_Rescan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			i := &Install{
 				rescan: func(context.Context) (bool, error) { return tc.ok, tc.err },
-				ready:  func() (bool, string) { return tc.ok, reasonRetrying },
+				ready:  func() (bool, string) { return tc.ok, Retrying },
 			}
 			if ok, done := i.Rescan(t.Context()); ok != tc.ok || done != tc.done {
 				t.Errorf("Rescan = (%v, %v), want (%v, %v)", ok, done, tc.ok, tc.done)

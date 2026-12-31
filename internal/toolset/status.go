@@ -18,10 +18,10 @@ const (
 	// window in which a new tab waits).
 	toolsStateSyncing = "syncing"
 	toolsStateOK      = "ok"
-	// toolsStateDegraded is the verdict for a tools subsystem or job that FAILED,
+	// Degraded is the verdict for a tools subsystem or job that FAILED,
 	// or a tree with tools missing, as opposed to one deliberately absent (which
 	// omits the field entirely).
-	toolsStateDegraded = "degraded"
+	Degraded = "degraded"
 )
 
 // toolsHealth is /healthz's tools value for one read of the reducer's state and
@@ -29,7 +29,7 @@ const (
 // so the field never contradicts the tools_missing written beside it.
 func toolsHealth(state string, missing int, counted bool) string {
 	if state == toolsStateOK && (!counted || missing > 0) {
-		return toolsStateDegraded
+		return Degraded
 	}
 	return state
 }
@@ -169,7 +169,7 @@ func (s *toolsStatus) shown() string {
 	if state := s.get(); state != toolsStateOK || !s.broken.Load() {
 		return state
 	}
-	return toolsStateDegraded
+	return Degraded
 }
 
 // recountRetry is a variable so that a test can shorten it.
@@ -235,7 +235,7 @@ func (s *toolsStatus) observeJob(j *toolbelt.Job) {
 	case toolbelt.JobDone:
 		s.state.Store(toolsStateOK)
 	case toolbelt.JobFailed:
-		s.state.Store(toolsStateDegraded)
+		s.state.Store(Degraded)
 	}
 	// JobQueued/JobRunning are in-flight, and JobCancelled is not a fault
 	// (Engine.Shutdown cancels the active job on every shutdown); both leave the last

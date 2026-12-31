@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -124,19 +125,31 @@ func keepPicture(ctx context.Context, dir, kind string, picture io.Reader, now t
 		return fail(err)
 	}
 	defer func() { _ = root.Close() }()
+	name, err := freeName(root, "pasted-"+now.UTC().Format("2006-01-02T15-04-05"), endings[kind])
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := filesafe.WriteReaderInRoot(ctx, root, name, picture, filesafe.WithMaxBytes(maxPicture)); err != nil {
+		return fail(errors.Join(err, root.Remove(name)))
+	}
+	slog.InfoContext(ctx, "pictures.add.done", "name", name)
+	return Picture{Path: filepath.Join(dir, name)}, nil
+}
+
+// freeName takes a name that no picture has, by making an empty file of it: two pictures can
+// come in one second, from two devices at once too.
+func freeName(root *os.Root, stem, ending string) (string, error) {
 	for n := 1; ; n++ {
-		name := "pasted-" + now.UTC().Format("2006-01-02T15-04-05")
+		name := stem + ending
 		if n > 1 {
-			name += fmt.Sprintf("-%d", n)
+			name = fmt.Sprintf("%s-%d%s", stem, n, ending)
 		}
-		name += endings[kind]
-		if _, err := root.Lstat(name); err == nil {
-			continue
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			return name, f.Close()
 		}
-		if _, err := filesafe.WriteReaderInRoot(ctx, root, name, picture, filesafe.WithMaxBytes(maxPicture)); err != nil {
-			return fail(err)
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
 		}
-		slog.InfoContext(ctx, "pictures.add.done", "name", name)
-		return Picture{Path: filepath.Join(dir, name)}, nil
 	}
 }

@@ -1,10 +1,12 @@
 package app
 
 import (
-	"slices"
+	"context"
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
+	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
+	"github.com/cplieger/web-terminal-kiro/internal/toolset"
 )
 
 // health is what /healthz has beside the server's own checks: kiro-cli, without which no tab
@@ -14,19 +16,13 @@ func (a *App) health() (checks []health.Check, more map[string]any) {
 	if p == nil {
 		return nil, nil
 	}
-	fault := ""
-	if ok, why := p.kiro.Ready(); !ok {
-		fault = kiro.Unavailable
-		if slices.Contains(kiro.Reasons(), why) {
-			fault = why
-		}
-	}
+	fault := p.kiro.Fault()
 	for _, reason := range kiro.Reasons() {
 		checks = append(checks, health.Check{Signal: health.SignalFunc(func() bool { return fault != reason }), Reason: reason})
 	}
 	more = map[string]any{"sandbox": p.sandbox.State()}
 	if p.home != "" {
-		more["home"] = p.home
+		more["home"] = "shared"
 	}
 	state, missing, counted := p.tools.Health()
 	if state != "" {
@@ -36,4 +32,67 @@ func (a *App) health() (checks []health.Check, more map[string]any) {
 		more["tools_missing"] = missing
 	}
 	return checks, more
+}
+
+const (
+	codeKiroUnavailable    = "kiro_unavailable"
+	codeSandboxUnavailable = "sandbox_unavailable"
+	codeToolsMissing       = "tools_missing"
+	factMissing            = "missing_count"
+	factReason             = "reason"
+)
+
+// kiroFaults are why no tab can start, by the words of /healthz. An installation under way is
+// no fault.
+var kiroFaults = map[string]string{
+	kiro.Retrying: "retrying", kiro.Unavailable: "unavailable", kiro.SettingsNotEnforced: "settings_not_enforced",
+}
+
+// Codes are what can be wrong with this app alone.
+var Codes = health.Codes{
+	{
+		Name: codeKiroUnavailable, Level: health.LevelProblem, Urgent: true,
+		Facts:   []health.FactSpec{{Name: factReason, Kind: health.FactText, Values: []string{"retrying", "unavailable", "settings_not_enforced"}, Meaning: "Why: its installation failed and is tried again, there is none that can run, or the setting that stops it from replacing itself does not hold."}},
+		Meaning: "No tab can start, because kiro-cli cannot run.",
+	},
+	{
+		Name: codeSandboxUnavailable, Level: health.LevelProblem,
+		Meaning: "The sandbox for Kiro's commands is turned on and does not work on this host, so Kiro cannot run commands. The log says why.",
+	},
+	{
+		Name: codeToolsMissing, Level: health.LevelWarning,
+		Facts:   []health.FactSpec{{Name: factMissing, Kind: health.FactNumber, Optional: true, Reading: true, Meaning: "How many, absent while nobody knows."}},
+		Meaning: "Tools that are turned on are not installed.",
+	},
+	health.DataReachWide(),
+}
+
+// conditions are what of Codes is wrong now.
+func (a *App) conditions(context.Context) (all []health.Condition) {
+	p := a.running.Load()
+	if p == nil {
+		return nil
+	}
+	if reason := kiroFaults[p.kiro.Fault()]; reason != "" {
+		c := health.Condition{Code: codeKiroUnavailable, Level: health.LevelProblem}
+		c.Facts.SetText(factReason, health.Text(reason))
+		all = append(all, c)
+	}
+	if p.sandbox.Ready() && p.sandbox.State() == sandbox.Unavailable {
+		all = append(all, health.Condition{Code: codeSandboxUnavailable, Level: health.LevelProblem})
+	}
+	if state, missing, counted := p.tools.Health(); state == toolset.Degraded {
+		c := health.Condition{Code: codeToolsMissing, Level: health.LevelWarning}
+		if counted {
+			c.Facts.SetNumber(factMissing, float64(missing))
+		}
+		all = append(all, c)
+	}
+	if p.home != "" {
+		c := health.Condition{Code: "data_reach_wide", ID: "home:folder", Level: health.LevelWarning}
+		c.Facts.SetText("path_kind", "folder")
+		c.Facts.SetText("grant", health.Text(p.home))
+		all = append(all, c)
+	}
+	return all
 }

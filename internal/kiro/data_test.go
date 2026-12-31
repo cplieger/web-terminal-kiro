@@ -323,8 +323,8 @@ func TestManagedReadyWaitsForTheCleanup(t *testing.T) {
 		t.Errorf("after the cleanup ran: ready() = %v, %q, want true, \"\"", ok, why)
 	}
 	retrying := managedReady(func() (bool, pin.Reason) { return false, pin.ReasonRetrying }, c)
-	if ok, why := retrying(); ok || why != reasonRetrying {
-		t.Errorf("manager retrying: ready() = %v, %q, want false, %q", ok, why, reasonRetrying)
+	if ok, why := retrying(); ok || why != Retrying {
+		t.Errorf("manager retrying: ready() = %v, %q, want false, %q", ok, why, Retrying)
 	}
 }
 
