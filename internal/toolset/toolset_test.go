@@ -1021,7 +1021,7 @@ func TestSet_theCatalog(t *testing.T) {
 // from, none is fetched.
 func TestStart_withoutADecision(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "tools")
-	rt := Start(t.Context(), &Config{Root: root, Catalog: filepath.Join(root, "absent-catalog.json"), Choice: Choice{Unsure: true}})
+	rt := Start(t.Context(), &Config{Root: root, Catalog: filepath.Join(root, "absent-catalog.json"), Unsure: true})
 	t.Cleanup(rt.Stop)
 	asked := func() bool {
 		active, waiting, recent := rt.engine.Jobs()
