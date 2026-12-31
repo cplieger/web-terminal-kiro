@@ -2,7 +2,7 @@
 
 This page says how to know that Web Terminal for Kiro is up, what it measures and what its log records. It is for whoever runs the server.
 
-A person sees what is wrong in the sign at the top of the page. This page is for the time when nobody is there.
+A person sees what is wrong in the sign at the top of the page, and at `/needs`, where whoever knows one already can mute it. A mute changes no figure and no alert. This page is for the time when nobody is there.
 
 ## What you get
 
