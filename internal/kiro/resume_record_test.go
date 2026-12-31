@@ -79,7 +79,7 @@ func TestTabResumeRecord(t *testing.T) {
 		id := reportingTab(t, f, osc7577WrongMac(kiroLocalArgv(resumeA)...))
 
 		deadline := time.Now().Add(10 * time.Second)
-		for !records.HasAttr("program resume report not accepted", "reason", "mac mismatch") {
+		for !records.HasAttr("terminal.program_resume.refused", "reason", "mac mismatch") {
 			if time.Now().After(deadline) {
 				t.Fatalf("no mac mismatch logged; messages %v", records.Messages())
 			}

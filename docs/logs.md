@@ -2,7 +2,7 @@
 
 This page lists the lines that Web Terminal for Kiro writes itself, for whoever searches its log or alerts on it. Each line has a fixed name in `msg` and a sentence for a person in `detail`. The names stay the same whatever happens, and the rest of a line can change.
 
-The parts that this server is made of have lists of their own: the [tools engine](https://github.com/cplieger/toolbelt/blob/dev/docs/logs.md) with `tools.` and `pin.`, and the [web server](https://github.com/cplieger/go/blob/dev/httpserver/docs/logs.md) with `httpserver.`, such as `httpserver.request.answered` for each call.
+The parts that this server is made of have lists of their own: the [terminals and the server around them](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/logs.md) with `terminal.`, `app.`, `store.` and `backup.`, the [tools engine](https://github.com/cplieger/toolbelt/blob/dev/docs/logs.md) with `tools.` and `pin.`, and the [web server](https://github.com/cplieger/go/blob/dev/httpserver/docs/logs.md) with `httpserver.`, such as `httpserver.request.answered` for each call.
 
 ## Kiro
 
