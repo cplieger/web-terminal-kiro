@@ -7,6 +7,7 @@ import (
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
 	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
 	"github.com/cplieger/web-terminal-kiro/internal/toolset"
+	"golang.org/x/sys/unix"
 )
 
 // health is what /healthz has beside the server's own checks: kiro-cli, without which no tab
@@ -38,6 +39,7 @@ const (
 	codeKiroUnavailable    = "kiro_unavailable"
 	codeSandboxUnavailable = "sandbox_unavailable"
 	codeToolsMissing       = "tools_missing"
+	codeFolderNotKept      = "folder_not_kept"
 	factMissing            = "missing_count"
 	factReason             = "reason"
 )
@@ -64,6 +66,10 @@ var Codes = health.Codes{
 		Facts:   []health.FactSpec{{Name: factMissing, Kind: health.FactNumber, Optional: true, Reading: true, Meaning: "How many, absent while nobody knows."}},
 		Meaning: "Tools that are turned on are not installed.",
 	},
+	{
+		Name: codeFolderNotKept, Level: health.LevelWarning,
+		Meaning: "The folder where each new tab starts lies in the container itself, so what is written there is gone when the container is made anew.",
+	},
 	health.DataReachWide(),
 }
 
@@ -88,6 +94,9 @@ func (a *App) conditions(context.Context) (all []health.Condition) {
 		}
 		all = append(all, c)
 	}
+	if p.inImage && !kept(string(a.settings.now.Load().Folder)) {
+		all = append(all, health.Condition{Code: codeFolderNotKept, Level: health.LevelWarning})
+	}
 	if p.home != "" {
 		c := health.Condition{Code: "data_reach_wide", ID: "home:folder", Level: health.LevelWarning}
 		c.Facts.SetText("path_kind", "folder")
@@ -95,4 +104,18 @@ func (a *App) conditions(context.Context) (all []health.Condition) {
 		all = append(all, c)
 	}
 	return all
+}
+
+// kept says whether folder outlives the container: it lies on another disk than the
+// container's own root. A folder that nobody can look at counts as kept.
+func kept(folder string) bool {
+	root, err1 := device("/")
+	at, err2 := device(folder)
+	return err1 != nil || err2 != nil || root != at
+}
+
+func device(path string) (uint64, error) {
+	var at unix.Stat_t
+	err := unix.Stat(path, &at)
+	return at.Dev, err
 }

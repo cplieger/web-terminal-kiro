@@ -49,6 +49,7 @@ type parts struct {
 	contain *terminal.Containment
 	tabs    *tabs
 	home    string // who else can reach the home folder, "" for nobody
+	inImage bool   // it runs in its image, whose root goes with the container
 	// trusts says that somebody has confirmed how Kiro starts.
 	trusts func() bool
 }
@@ -152,7 +153,7 @@ func (a *App) start(ctx context.Context, open *terminalapp.App) (*parts, error) 
 	home := envx.String(envx.K("HOME"))
 	pins := kiro.PinsFromEnv()
 	p := &parts{
-		home: kiro.HomeReach(home, filepath.Dir(pins.Root)), tabs: kept, contain: startContainment(),
+		home: kiro.HomeReach(home, filepath.Dir(pins.Root)), inImage: pins.Root != "", tabs: kept, contain: startContainment(),
 		sandbox: sandbox.New(now.sandbox(), home), watch: kiro.NewWatch(home, kept.pending.Load),
 		tools: toolset.Start(ctx, &toolset.Config{
 			Root: pins.Root, Catalog: "/app/tool-catalog.json", Bundled: []string{"/app/bundled-tools.json"}, Choice: now.tools(),

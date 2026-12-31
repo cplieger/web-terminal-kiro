@@ -31,6 +31,7 @@
   },
   "conditions": {
     "kiro_unavailable": { "urgent": true },
+    "folder_not_kept": { "go": { "page": "settings", "with": { "section": { "is": "kiro" }, "item": { "is": "folder" } } } },
     "sandbox_unavailable": { "go": { "page": "settings", "with": { "section": { "is": "kiro" }, "item": { "is": "sandbox" } } } }
   },
   "menu": []

@@ -70,3 +70,12 @@ func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
 		t.Errorf("only %d codes were read from the rules", seen)
 	}
 }
+
+func TestKept(t *testing.T) {
+	if kept("/") {
+		t.Error("the root of the container counts as a mount")
+	}
+	if !kept("/proc") || !kept(t.TempDir()+"/absent") {
+		t.Error("another disk, or a folder nobody can look at, counts as lost with the container")
+	}
+}

@@ -35,6 +35,7 @@
     "kiro_unavailable": "Kiro cannot start, so no tab opens. The log says why.",
     "sandbox_unavailable": "The sandbox does not work on this host, so Kiro cannot run commands. Turn it off, or allow it in the compose file.",
     "tools_missing": "Some tools are not installed: {missing_count}.",
+    "folder_not_kept": "The folder where tabs start is not mounted, so what Kiro writes there is gone with the container. Mount it, or choose another one.",
     "data_reach_wide": "Another account can reach the folder with your sign-ins and keys.",
     "settings_unconfirmed": "Nobody has confirmed the settings yet, so some things wait: {effects}.",
     "store_unavailable": "The app's data does not open. The log says what to do.",
