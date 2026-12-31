@@ -237,7 +237,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 		// which job to correlate with toolbelt's own job warnings.
 		slog.Info("tools: boot convergence started; session creation is gated until it finishes",
 			"job", job.ID,
-			"hint", "POST /api/sessions answers 503 \"tools installing\" (Retry-After 5) and /healthz reports tools=syncing until this converges")
+			"hint", "a new tab waits until this has converged, and /healthz reports tools=syncing meanwhile")
 		wg.Go(func() { awaitBootConvergence(ctx, eng, job.ID, status.recordBoot, manifestPath) })
 	}
 	// After the reconcile enqueue, so the single-flight queue runs the boot-critical

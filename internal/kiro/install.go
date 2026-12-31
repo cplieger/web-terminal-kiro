@@ -109,7 +109,7 @@ func (i *Install) Stop() { i.stop() }
 // The install manager reports a TYPED reason because the wording a consumer shows
 // its users is the consumer's. These four literals ARE that wording, and they are a
 // published contract: an operator reads them from `docker inspect` and a monitoring
-// probe, they are the 503 body of POST /api/sessions, and they are the reason text
+// probe, they are what a new tab is refused with, and they are the reason text
 // /healthz serves. kiroReasonText is the single place they are produced.
 const (
 	// reasonInstalling also covers the first activation's data dir cleanup.

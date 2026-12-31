@@ -15,7 +15,7 @@ import (
 // and a health consumer keys on the literal.
 const (
 	// toolsStateSyncing is the verdict while the boot convergence pass runs (the
-	// window in which POST /api/sessions answers 503 "tools installing").
+	// window in which a new tab waits).
 	toolsStateSyncing = "syncing"
 	toolsStateOK      = "ok"
 	// toolsStateDegraded is the verdict for a tools subsystem or job that FAILED,
@@ -35,7 +35,7 @@ func toolsHealth(state string, missing int, counted bool) string {
 }
 
 // toolsStatus is the reducer behind /healthz's informational tools field: the boot
-// verdict once, then OnJobChanged, so a repair through the loopback API heals it live.
+// verdict once, then OnJobChanged, so a repair heals it live.
 //
 // `syncing` is the initial state and the only one never re-entered, which is what makes
 // it safe for the session-create gate to be derived from this same cell. `booted`

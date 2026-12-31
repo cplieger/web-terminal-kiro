@@ -64,7 +64,7 @@ func New(version string, page fs.FS) *App {
 		Sections: a.settings.sections(), Rows: a.settings.rows(), Landed: a.settings.landed,
 		Gone: []string{
 			"WORK_DIR", "KIRO_CLI_CHAT_ARGS", "KIRO_CLI_HIGH_THROUGHPUT", "KIRO_CLI_SANDBOX", "MAX_SESSIONS", "SCROLLBACK",
-			"TOOL_CATALOG_REFRESH", "TOOL_CATALOG_URL", "TOOL_CATALOG_PATH", "BUNDLED_TOOLS_PATH",
+			"TOOL_CATALOG_REFRESH", "TOOL_CATALOG_URL", "TOOL_CATALOG_PATH", "BUNDLED_TOOLS_PATH", "GH_TOKEN_FILE", "GITHUB_TOKEN_FILE",
 			"ALLOWED_HOSTS", "TRUSTED_PROXIES", "LOG_LEVEL",
 		},
 	}
