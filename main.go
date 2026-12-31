@@ -469,8 +469,8 @@ func run() error {
 
 	// The saved tab set, read before anything can save over it.
 	tabsFile, held := holdTabs(baseCtx, configMountDir, tabsLockWait)
-	defer runtime.KeepAlive(held) // a lease that is collected gives its lock back
-	store := newTabStore(configMountDir, tabsFile, held)
+	defer runtime.KeepAlive(held) // a lease that is collected gives its lock back; this one ends with the process
+	store := newTabStore(configMountDir, tabsFile)
 	if store == nil {
 		slog.Info("tab restore off: no folder to keep the tabs in", "path", configMountDir)
 	}

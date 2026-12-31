@@ -84,7 +84,7 @@ func bootWith(t *testing.T, configDir, home, argvDir string, prepare func(*tabSt
 	f := &bootFixture{pending: new(atomic.Bool)}
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
-	f.store = newTabStore(configDir, tabsFileName, nil)
+	f.store = newTabStore(configDir, tabsFileName)
 	if prepare != nil {
 		prepare(f.store)
 	}

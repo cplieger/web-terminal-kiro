@@ -42,9 +42,6 @@ type tabStore struct {
 	write     func(ctx context.Context, path string, data []byte) error
 	rename    func(from, to string) error
 	dir, path string
-	// held is the lock on path. Nobody gives it back: it ends with the process, after the
-	// last save, also one that overran the shutdown.
-	held *filesafe.Lease
 	// last is the bytes last written or read, nil after a failed write, so a save writes
 	// only on change. The engine calls save one at a time, and load runs before the
 	// manager exists.
@@ -57,11 +54,11 @@ type tabStore struct {
 }
 
 // newTabStore returns the store in the file name of configDir, or nil without one.
-func newTabStore(configDir, name string, held *filesafe.Lease) *tabStore {
+func newTabStore(configDir, name string) *tabStore {
 	if name == "" {
 		return nil
 	}
-	s := &tabStore{dir: configDir, path: filepath.Join(configDir, name), held: held, rename: renameNoReplace}
+	s := &tabStore{dir: configDir, path: filepath.Join(configDir, name), rename: renameNoReplace}
 	s.write = s.writeFile
 	return s
 }

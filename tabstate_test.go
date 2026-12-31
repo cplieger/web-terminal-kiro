@@ -83,7 +83,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 		t.Fatal("seed the tabs' alias and pin")
 	}
 	dir := t.TempDir()
-	store := newTabStore(dir, tabsFileName, nil)
+	store := newTabStore(dir, tabsFileName)
 	mustPersist(t, store, mgr)
 
 	fi, err := os.Stat(store.path)
@@ -93,7 +93,7 @@ func TestTabStore_roundTrip(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Errorf("tabs.json mode = %#o, want 0600", fi.Mode().Perm())
 	}
-	got, ok := newTabStore(dir, tabsFileName, nil).load(t.Context())
+	got, ok := newTabStore(dir, tabsFileName).load(t.Context())
 	if !ok {
 		t.Fatal("load after persist = not ok, want the saved set")
 	}
@@ -183,7 +183,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := capturedLog(t)
-			store := newTabStore(t.TempDir(), tabsFileName, nil)
+			store := newTabStore(t.TempDir(), tabsFileName)
 			tt.plant(t, store.path)
 			var planted []byte
 			if tt.check == nil {
@@ -220,7 +220,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 
 	t.Run("the unreadable file cannot be moved aside", func(t *testing.T) {
 		logs := capturedLog(t)
-		store := newTabStore(t.TempDir(), tabsFileName, nil)
+		store := newTabStore(t.TempDir(), tabsFileName)
 		corrupt := []byte(`{"version":2}`)
 		if err := os.WriteFile(store.path, corrupt, 0o600); err != nil {
 			t.Fatalf("plant tabs.json: %v", err)
@@ -240,7 +240,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 
 	t.Run("the unreadable file is gone before it is moved", func(t *testing.T) {
 		logs := capturedLog(t)
-		store := newTabStore(t.TempDir(), tabsFileName, nil)
+		store := newTabStore(t.TempDir(), tabsFileName)
 		if err := os.WriteFile(store.path, []byte("{not json"), 0o600); err != nil {
 			t.Fatalf("plant tabs.json: %v", err)
 		}
@@ -269,7 +269,7 @@ func TestTabStore_refusesHostileFiles(t *testing.T) {
 // A second bad boot moves its file to the next free name, so the first one's copy stays.
 func TestTabStore_moveAsideKeepsEarlierCopies(t *testing.T) {
 	logs := capturedLog(t)
-	store := newTabStore(t.TempDir(), tabsFileName, nil)
+	store := newTabStore(t.TempDir(), tabsFileName)
 	first, second := []byte("first boot"), []byte("{second boot")
 	if err := os.WriteFile(store.path+".unreadable", first, 0o600); err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func TestTabStore_noRenameNoReplaceKeepsTheFile(t *testing.T) {
 	renameat2 = func(int, string, int, string, uint) error { return unix.EINVAL }
 	t.Cleanup(func() { renameat2 = unix.Renameat2 })
 	logs := capturedLog(t)
-	store := newTabStore(t.TempDir(), tabsFileName, nil)
+	store := newTabStore(t.TempDir(), tabsFileName)
 	planted := []byte("{bad boot")
 	if err := os.WriteFile(store.path, planted, 0o600); err != nil {
 		t.Fatal(err)
@@ -341,7 +341,7 @@ func TestTabStore_sweepsStaleTemps(t *testing.T) {
 	if err := os.Chtimes(stale, old, old); err != nil {
 		t.Fatalf("backdate: %v", err)
 	}
-	newTabStore(dir, tabsFileName, nil).load(t.Context())
+	newTabStore(dir, tabsFileName).load(t.Context())
 	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
 		t.Errorf("a two-hour-old temp survived load (%v), want it reclaimed", err)
 	}
@@ -362,7 +362,7 @@ func logLines(logs *strings.Builder, level, msg string) int {
 }
 
 func TestTabStore_aFailedWriteIsReturned(t *testing.T) {
-	store := newTabStore(t.TempDir(), tabsFileName, nil)
+	store := newTabStore(t.TempDir(), tabsFileName)
 	// A non-empty directory where tabs.json belongs makes the rename fail, as root too.
 	if err := os.MkdirAll(filepath.Join(store.path, "keep"), 0o700); err != nil {
 		t.Fatalf("plant the blocking directory: %v", err)
@@ -383,7 +383,7 @@ func TestTabStore_userCloseRemovesTheEntry(t *testing.T) {
 	mgr := catManager(t)
 	a := createTab(t, mgr)
 	b := createTab(t, mgr)
-	store := newTabStore(t.TempDir(), tabsFileName, nil)
+	store := newTabStore(t.TempDir(), tabsFileName)
 	mustPersist(t, store, mgr)
 	if !mgr.Close(a) {
 		t.Fatal("Close = false")
@@ -414,7 +414,7 @@ func TestTabStore_persistSavesTheRecord(t *testing.T) {
 		t.Fatal("alias the silent tab")
 	}
 
-	store := newTabStore(t.TempDir(), tabsFileName, nil)
+	store := newTabStore(t.TempDir(), tabsFileName)
 	mustPersist(t, store, mgr)
 
 	got := readSavedSet(t, store.path).Sessions

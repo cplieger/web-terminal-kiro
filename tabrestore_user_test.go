@@ -202,7 +202,7 @@ func TestTabStore_mismatchedUIDsScrubTheRecords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := newTabStore(dir, tabsFileName, nil).load(context.Background()); !ok {
+		if _, ok := newTabStore(dir, tabsFileName).load(context.Background()); !ok {
 			t.Fatal("load found nothing to restore")
 		}
 		return
