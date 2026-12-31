@@ -232,14 +232,22 @@ func TestWithoutTheRightKeyFileNoSecretIsTaken(t *testing.T) {
 		}
 		h.StartUntil("msg=store.key_file.away ")
 		h.WaitFor("msg=app.service.ready ")
-		if status, answer := h.Try("PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key)); status < 400 {
-			t.Errorf("with %s the token was taken: %d %s", name, status, answer)
-		}
+		h.Refused(503, "secret_without_key", "PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key))
 		if _, answer := h.Try("GET", "/settings/tools", key, nil); strings.Contains(string(answer), `"github_token":"usable"`) {
 			t.Errorf("with %s the token is called usable: %s", name, answer)
 		}
 		h.Open(key)
 		h.Stop()
+	}
+}
+
+func TestTheCommandLineTakesABackupBack(t *testing.T) {
+	h, key := opened(t)
+	body := kit.Object{"value": kit.Object{"catalog_url": "", "refresh_every_ms": 0}, "secrets": kit.Object{"github_token": "sentinel-made-up"}}
+	h.Call(200, "PUT", "/settings/tools", key, body, nil, "If-Match", h.Tag("/settings/tools", key))
+	h.TakesABackupBack(key)
+	if _, answer := h.Try("GET", "/settings/tools", key, nil); !strings.Contains(string(answer), `"github_token":"usable"`) {
+		t.Errorf("the token did not come through the restore: %s", answer)
 	}
 }
 
