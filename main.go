@@ -247,16 +247,28 @@ func main() {
 	if slices.Contains(toneStandinNames, filepath.Base(os.Args[0])) {
 		os.Exit(toneMain(os.Args[1:], openControllingTTY, os.Stderr))
 	}
-	if len(os.Args) == 2 && os.Args[1] == resumeCheckArg {
-		os.Exit(resumeCheckMain())
-	}
-	if len(os.Args) == 2 && os.Args[1] == "health" {
-		os.Exit(healthMain(os.Stderr))
+	if len(os.Args) > 1 {
+		os.Exit(command(os.Args[1:], os.Stderr))
 	}
 	if err := run(); err != nil {
 		reportStartupFailure(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// command runs the verb args names. Any other word would have started a second server on the
+// same folder. It is not repeated in the answer, since it can be a secret.
+func command(args []string, stderr io.Writer) int {
+	if len(args) == 1 {
+		switch args[0] {
+		case resumeCheckArg:
+			return resumeCheckMain()
+		case "health":
+			return healthMain(stderr)
+		}
+	}
+	fmt.Fprintln(stderr, "usage: web-terminal-kiro [health]\nWithout a word it starts the server.")
+	return 2
 }
 
 // logFormat is the encoding of both the app's handler and the failure record.
