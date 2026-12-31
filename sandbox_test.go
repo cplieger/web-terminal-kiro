@@ -357,41 +357,99 @@ func (f fakeLookPath) look(string) (string, error) {
 }
 
 // Serial: capture.Default swaps the process-global logger.
-// The host takes the profile away while the server runs, and gives it back.
+// watchedSandbox is one that has started and is watched until ctx ends.
+func watchedSandbox(ctx context.Context, t *testing.T, optIn bool, run sandboxRunner, shim, root string, attrs []string) *sandbox {
+	t.Helper()
+	s := &sandbox{deps: &sandboxDeps{
+		probe:       sandboxProbe{run: run, shim: shim, workDir: "/ws", appArmorAttrs: attrs},
+		runUserRoot: root, refuseDir: "/refuse", lookPath: fakeLookPath("").look, uid: 4242,
+	}}
+	s.last.Store(new(startSandboxWith(ctx, optIn, s.deps)))
+	go s.watch(ctx)
+	return s
+}
+
+// bubblewrap stops working while the server runs, and works again.
 func TestSandbox_followsWhatTheHostAllows(t *testing.T) {
 	records := capture.Default(t)
-	bad := fakeSandboxResult{err: errBwrap}
-	f := &fakeSandboxRun{results: []fakeSandboxResult{{}, {}, {}, {}, bad, bad, bad, bad, {}, {}}}
-	shim, attrs := fakeShim(t), shippedConfinement(t)
-	root := t.TempDir()
+	good, bad := []fakeSandboxResult{{}, {}}, []fakeSandboxResult{{err: errBwrap}, {err: errBwrap}}
+	steps := []struct {
+		after time.Duration
+		check []fakeSandboxResult
+		want  string
+	}{
+		{0, good, sandboxAvailable},
+		{sandboxCheckEvery, good, sandboxAvailable},
+		{sandboxCheckEvery, bad, sandboxAvailable}, // it may have been a busy moment
+		{sandboxCheckSoon, good, sandboxAvailable},
+		{sandboxCheckEvery, bad, sandboxAvailable},
+		{sandboxCheckSoon, bad, sandboxUnavailable},
+		{sandboxCheckSoon, bad, sandboxUnavailable},
+		{sandboxCheckSoon, good, sandboxAvailable},
+		{sandboxCheckEvery, good, sandboxAvailable},
+	}
+	f := &fakeSandboxRun{}
+	for _, step := range steps {
+		f.results = append(f.results, step.check...)
+	}
+	shim, root, attrs := fakeShim(t), t.TempDir(), shippedConfinement(t)
 	synctest.Test(t, func(t *testing.T) {
-		s := &sandbox{deps: &sandboxDeps{
-			probe:       sandboxProbe{run: f.run, shim: shim, workDir: "/ws", appArmorAttrs: attrs},
-			runUserRoot: root, refuseDir: "/refuse", uid: 4242,
-		}}
-		s.last.Store(new(startSandboxWith(t.Context(), true, s.deps)))
-		env := s.sessionEnv(func() []string { return []string{"PATH=/v"} })
 		ctx, stop := context.WithCancel(t.Context())
-		defer synctest.Wait()
-		defer stop()
-		go s.watch(ctx)
-		for hour, want := range []string{sandboxAvailable, sandboxAvailable, sandboxUnavailable, sandboxUnavailable, sandboxAvailable} {
-			if hour > 0 {
-				time.Sleep(sandboxCheckEvery)
-			}
+		s := watchedSandbox(ctx, t, true, f.run, shim, root, attrs)
+		env := s.sessionEnv(func() []string { return []string{"PATH=/v"} })
+		for i, step := range steps {
+			time.Sleep(step.after)
 			synctest.Wait()
 			dir := filepath.Dir(shim)
-			if want == sandboxUnavailable {
+			if step.want == sandboxUnavailable {
 				dir = "/refuse"
 			}
-			if got := env(); s.state() != want || !slices.Equal(got, []string{"PATH=" + dir + ":/v"}) {
-				t.Errorf("after %d hours: %s, a new tab has %q, want %s and %s first", hour, s.state(), got, want, dir)
+			if got := env(); s.state() != step.want || !slices.Equal(got, []string{"PATH=" + dir + ":/v"}) {
+				t.Errorf("step %d: %s, and a new tab has %q, want %s and %s first", i, s.state(), got, step.want, dir)
 			}
 		}
+		stop()
+		synctest.Wait()
 	})
+	if len(f.calls) != len(f.results) {
+		t.Errorf("%d runs in all, want %d", len(f.calls), len(f.results))
+	}
 	if up, down := records.CountExact(sandboxAvailableMsg), records.CountExact(sandboxUnavailableMsg); up != 2 || down != 1 {
 		t.Errorf("the log says %d times that it is available and %d times that it is not, want each change once: %q", up, down, records.Messages())
 	}
+}
+
+func TestSandbox_staysAsItIs(t *testing.T) {
+	shim, root, attrs := fakeShim(t), t.TempDir(), shippedConfinement(t)
+	t.Run("while it is off", func(t *testing.T) {
+		f := &fakeSandboxRun{}
+		synctest.Test(t, func(t *testing.T) {
+			s := watchedSandbox(t.Context(), t, false, f.run, shim, root, attrs)
+			time.Sleep(3 * sandboxCheckEvery)
+			synctest.Wait()
+			if len(f.calls) != 0 || s.state() != sandboxOff {
+				t.Errorf("%d runs and the state %q, want none and off", len(f.calls), s.state())
+			}
+		})
+	})
+	t.Run("when the server stops in the middle of a check", func(t *testing.T) {
+		records := capture.Default(t)
+		synctest.Test(t, func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			runs := 0
+			s := watchedSandbox(ctx, t, true, func(ctx context.Context, _ []byte, _ string, _ ...string) ([]byte, error) {
+				if runs++; runs > 2 { // those of the start
+					stop()
+				}
+				return nil, ctx.Err()
+			}, shim, root, attrs)
+			time.Sleep(sandboxCheckEvery)
+			synctest.Wait()
+			if runs < 3 || s.state() != sandboxAvailable || records.CountExact(sandboxUnavailableMsg) != 0 {
+				t.Errorf("the state is %q and the log %q, want no answer from half a check", s.state(), records.Messages())
+			}
+		})
+	})
 }
 
 func TestStartSandboxWith(t *testing.T) {

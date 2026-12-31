@@ -254,9 +254,12 @@ type sandboxDeps struct {
 	uid       int
 }
 
-// sandboxCheckEvery is the time between two checks: the host can take away what the sandbox
-// needs while the server runs.
-const sandboxCheckEvery = time.Hour
+// The host can take away what the sandbox needs while the server runs. While it is not
+// available, or once a check has failed, the next look comes sooner.
+const (
+	sandboxCheckEvery = time.Hour
+	sandboxCheckSoon  = time.Minute
+)
 
 // sandbox holds the answer of the last check, by which each new tab goes.
 type sandbox struct {
@@ -270,20 +273,29 @@ func (s *sandbox) sessionEnv(base func() []string) func() []string {
 	return func() []string { return s.last.Load().sessionEnv(base)() }
 }
 
-// watch checks again until ctx ends and logs an answer that is another one than before.
+// watch checks again until ctx ends. Two checks in a row have to fail before an available
+// sandbox counts as gone, since a busy machine can fail one.
 func (s *sandbox) watch(ctx context.Context) {
 	if s.state() == sandboxOff {
 		return
 	}
-	tick := time.NewTicker(sandboxCheckEvery)
-	defer tick.Stop()
+	doubted := false
 	for {
+		wait := sandboxCheckEvery
+		if doubted || s.state() != sandboxAvailable {
+			wait = sandboxCheckSoon
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(wait):
 		}
-		if v := s.deps.probe.check(ctx); ctx.Err() == nil && v.state != s.state() {
+		v := s.deps.probe.check(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		doubted = v.state != sandboxAvailable && s.state() == sandboxAvailable && !doubted
+		if !doubted && v.state != s.state() {
 			s.last.Store(new(s.deps.follow(&v)))
 		}
 	}
@@ -338,7 +350,7 @@ func (deps *sandboxDeps) follow(v *sandboxVerdict) sandboxRuntime {
 		slog.Warn(sandboxUnavailableMsg,
 			"error", v.err,
 			"output", v.output,
-			"hint", "every bwrap kiro-cli finds refuses to run, so it reports its sandbox as unavailable; the container usually lacks the seccomp and AppArmor profiles in the README section \"Turning on the command sandbox\"")
+			"hint", "in a new tab, every bwrap kiro-cli finds refuses to run, so it reports its sandbox as unavailable; the container usually lacks the seccomp and AppArmor profiles in the README section \"Turning on the command sandbox\"")
 		return sandboxRuntime{state: sandboxUnavailable, bwrapDir: deps.refuseDir}
 	}
 	slog.Info(sandboxAvailableMsg, "proc", v.proc)

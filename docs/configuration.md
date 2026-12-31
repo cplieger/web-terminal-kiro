@@ -4,7 +4,7 @@ This page lists every setting of Web Terminal for Kiro and what each one changes
 
 ## Where settings live
 
-Settings are environment variables on the container, under `environment:` in `compose.yaml`. The server reads them once at start, so recreate the container after a change. The image ships working defaults, and every setting except `ALLOWED_HOSTS` is optional: without it the server refuses every browser. A malformed value logs a warning that names the variable, never the value, and the server falls back to the default. Where the setting guards something, it is an `ERROR` line. `ALLOWED_HOSTS` is the exception, described below.
+Settings are environment variables on the container, under `environment:` in `compose.yaml`. The server reads them once at start, so recreate the container after a change. The image ships working defaults, and every setting except `ALLOWED_HOSTS` is optional: without it the server refuses every browser. A malformed value logs a warning that names the variable, never the value, and the server falls back to the default. For `KIRO_CLI_SANDBOX` and `MAX_SESSIONS`, which guard something, it is an `ERROR` line. `ALLOWED_HOSTS` is the exception, described below.
 
 Telemetry is kiro-cli's own setting, and kiro-cli has it on: it sends usage data to its makers. To turn it off, type `!kiro-cli settings telemetry.enabled false` in a tab. The `!` makes kiro-cli run the line as a command. Kiro's page on [data protection](https://kiro.dev/docs/privacy-and-security/data-protection/) says what is collected, and what differs for a company account.
 
@@ -106,7 +106,7 @@ Every tab inherits the server's environment, so `gh` and other programs in a ter
 
 ## KIRO_CLI_SANDBOX
 
-Set it to `true` once the container runs with both the seccomp and AppArmor profiles from [Command sandbox](sandbox.md), which needs a host with AppArmor. At each start, and once an hour after it, the server then checks that the container runs under that AppArmor profile, runs one command in kiro-cli's sandbox, and logs whether both worked. Only when it worked does kiro-cli get a working bubblewrap, so `/sandbox` does not report a sandbox that cannot run.
+Set it to `true` once the container runs with both the seccomp and AppArmor profiles from [Command sandbox](sandbox.md), which needs a host with AppArmor. At each start, and once an hour after it, the server then checks that the container runs under that AppArmor profile, and runs one command in kiro-cli's sandbox. It logs whether both worked at the start, and each change after it. Only when it worked does kiro-cli get a working bubblewrap, so `/sandbox` does not report a sandbox that cannot run.
 
 `true`, `yes`, `on` and `1` turn it on, in any letter case, and `false`, `no`, `off` and `0` leave it off. Any other value also leaves it off, with an `ERROR` line in the log. `/healthz` reports the result in its `sandbox` field.
 
