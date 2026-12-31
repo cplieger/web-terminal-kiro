@@ -468,11 +468,7 @@ func run() error {
 	var ready atomic.Bool
 
 	// The saved tab set, read before anything can save over it.
-	mounts, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		slog.Warn("the mounts cannot be read, so two servers on this folder may find each other's tabs", "error", err)
-	}
-	tabsFile, held := holdTabs(baseCtx, configMountDir, workspaceName(string(mounts), workDir), tabsLockWait, tabsDeadWait)
+	tabsFile, held := holdTabs(baseCtx, configMountDir, tabsLockWait)
 	defer runtime.KeepAlive(held) // a lease that is collected gives its lock back
 	store := newTabStore(configMountDir, tabsFile, held)
 	if store == nil {
