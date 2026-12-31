@@ -408,11 +408,11 @@ func TestStartTools_invalidManifestNamesTheProblemAndKeepsInstalledTools(t *test
 			if got := health(); got != toolsStateDegraded {
 				t.Errorf("tools on /healthz = %q, want %q", got, toolsStateDegraded)
 			}
-			const failedMsg = "toolbelt: tools.json cannot be used, so nothing is installed, changed or removed until it is repaired"
+			const failedMsg = "tools.list.unusable"
 			if got := records.CountLevel(slog.LevelError, failedMsg); got != 1 {
 				t.Fatalf("log = %q, want exactly one Error that names the problem (got %d)", records.Messages(), got)
 			}
-			got, _ := records.AttrValueExact(failedMsg, "error")
+			got, _ := records.AttrValueExact(failedMsg, "reason")
 			if !strings.Contains(got, tc.want) {
 				t.Errorf("error = %q, want it to contain %q", got, tc.want)
 			}
@@ -465,8 +465,8 @@ func TestStartTools_manifestBrokenWhileRunning(t *testing.T) {
 	await("ok after the start", func() bool { return rt.state() == toolsStateOK })
 
 	const (
-		broken = "toolbelt: tools.json cannot be used, so the last good one counts until it is repaired"
-		over   = "toolbelt: tools.json can be used again"
+		broken = "tools.list.edit_unusable"
+		over   = "tools.list.usable"
 	)
 	for n := 1; n <= 2; n++ {
 		writeToolsManifest(t, dir, `{"version":2,"tools":{`)
@@ -481,7 +481,7 @@ func TestStartTools_manifestBrokenWhileRunning(t *testing.T) {
 			t.Errorf("Infos after repair %d = %d, want one for each", n, got)
 		}
 	}
-	if got, _ := records.AttrValueExact(broken, "error"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
+	if got, _ := records.AttrValueExact(broken, "reason"); !strings.Contains(got, "parse:") || strings.Contains(got, dir) {
 		t.Errorf("error = %q, want it to contain %q and not the path %q", got, "parse:", dir)
 	}
 }
@@ -670,7 +670,7 @@ func TestStartTools_openFolderStarts(t *testing.T) {
 	if rt.engine == nil {
 		t.Fatalf("the engine did not start over an open folder; log = %q", records.Messages())
 	}
-	if got := records.CountLevel(slog.LevelWarn, "another account can write to this directory"); got != 1 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.folder.writable_by_others"); got != 1 {
 		t.Errorf("log = %q, want one warning that names who can write (got %d)", records.Messages(), got)
 	}
 }
@@ -1559,7 +1559,7 @@ func TestToolsStatus_callbackAndHealthReadAreRaceClean(t *testing.T) {
 // Serial: capture.Default mutates the process-global default logger.
 func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	const token = "s3cr3t-token-abc123"
-	const unparseable = "cannot parse interval, using default"
+	const unparseable = "scheduler.interval.unreadable"
 	fellBack := map[string]attrCheck{
 		"name": wantString(catalogRefreshKey), "default": wantString(toolbelt.DefaultCatalogRefresh.String()),
 	}
@@ -1569,23 +1569,24 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 	cases := map[string]struct {
 		raw  string
 		want time.Duration
-		// msg is the one Warn's message, and schema its attributes; an empty msg
-		// means the value is silent.
+		// msg is the one record's message, and schema its attributes; an empty msg
+		// means the value is silent. A clamped value is a Warn, and one that is no
+		// interval an Error.
 		msg    string
 		schema map[string]attrCheck
 	}{
 		"token-shaped value falls back and warns by name": {token, toolbelt.DefaultCatalogRefresh, unparseable, fellBack},
 		"negative duration falls back and warns by name": {
-			"-5m", toolbelt.DefaultCatalogRefresh, "interval is negative, using default", fellBack,
+			"-5m", toolbelt.DefaultCatalogRefresh, "scheduler.interval.negative", fellBack,
 		},
 		// Go duration units are case-sensitive, so a case-varied unit is rejected
 		// even though "OFF" is accepted.
 		"a case-varied unit is rejected": {"24H", toolbelt.DefaultCatalogRefresh, unparseable, fellBack},
 		"below the minimum is clamped with a warn": {
-			"30m", toolbelt.MinCatalogRefresh, "interval clamped", clampedTo(toolbelt.MinCatalogRefresh),
+			"30m", toolbelt.MinCatalogRefresh, "scheduler.interval.clamped", clampedTo(toolbelt.MinCatalogRefresh),
 		},
 		"above the maximum is clamped with a warn": {
-			"721h", toolbelt.MaxCatalogRefresh, "interval clamped", clampedTo(toolbelt.MaxCatalogRefresh),
+			"721h", toolbelt.MaxCatalogRefresh, "scheduler.interval.clamped", clampedTo(toolbelt.MaxCatalogRefresh),
 		},
 		"unset is the silent default":            {raw: "", want: toolbelt.DefaultCatalogRefresh},
 		"off disables the schedule silently":     {raw: "off", want: 0},
@@ -1599,18 +1600,19 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 			if got := parseCatalogRefresh(tc.raw); got != tc.want {
 				t.Errorf("parseCatalogRefresh(%q) = %v, want %v", tc.raw, got, tc.want)
 			}
-			wantWarns := 0
-			if tc.msg != "" {
-				wantWarns = 1
-			}
-			if got := records.CountLevel(slog.LevelWarn, ""); got != wantWarns {
-				t.Errorf("log = %q, want exactly %d Warn (got %d)", records.Messages(), wantWarns, got)
-			}
-			if tc.msg != "" {
+			if tc.msg == "" {
+				if got := records.Messages(); len(got) != 0 {
+					t.Errorf("log = %q, want nothing", got)
+				}
+			} else {
 				if got := records.Messages(); len(got) != 1 || got[0] != tc.msg {
 					t.Errorf("log = %q, want the single message %q", got, tc.msg)
 				}
-				assertAttrSchema(t, records, slog.LevelWarn, tc.msg, tc.schema)
+				level := slog.LevelError
+				if tc.msg == "scheduler.interval.clamped" {
+					level = slog.LevelWarn
+				}
+				assertAttrSchema(t, records, level, tc.msg, tc.schema)
 			}
 			if tc.raw != "" && logContains(records, tc.raw) {
 				t.Errorf("log = %q carries the raw TOOL_CATALOG_REFRESH value; a compose expansion mistake can put a credential on this key, so a rejected or clamped value must be warned about by NAME only",
@@ -1625,13 +1627,13 @@ func TestParseCatalogRefresh_warnsByNameOnly(t *testing.T) {
 // recorded path — needed for requests under the /api/sessions/ subtree, whose
 // recorded path is the route template (or the "(unmatched)" marker) rather than
 // the raw one, because WithTemplatePathsUnder keeps session tokens out of the
-// log. The access line's message is httpserver's "http", so every other record the
-// server emits (the engine's session and attach lines) is filtered out.
+// log. Every other record the server emits (the engine's session and attach lines) is
+// filtered out by its message.
 // capture.Recorder is concurrency-safe, so it works while an httptest server serves.
 func accessLinesFor(rec *capture.Recorder, path string) []map[string]string {
 	var out []map[string]string
 	for _, r := range rec.Records() {
-		if r.Message != "http" {
+		if r.Message != "httpserver.request.answered" {
 			continue
 		}
 		attrs := make(map[string]string, r.NumAttrs())

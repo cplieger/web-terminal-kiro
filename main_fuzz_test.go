@@ -65,9 +65,9 @@ func FuzzParseCatalogRefresh(f *testing.F) {
 	// Every record the parser may write, message and attribute values alike, is
 	// fixed text, so a record outside this set is one a supplied value reached.
 	allowed := map[string]bool{
-		"cannot parse interval, using default":  true,
-		"interval is negative, using default":   true,
-		"interval clamped":                      true,
+		"scheduler.interval.unreadable":         true,
+		"scheduler.interval.negative":           true,
+		"scheduler.interval.clamped":            true,
 		catalogRefreshKey:                       true,
 		toolbelt.DefaultCatalogRefresh.String(): true,
 		toolbelt.MinCatalogRefresh.String():     true,

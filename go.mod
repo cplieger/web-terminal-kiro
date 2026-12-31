@@ -5,13 +5,13 @@ go 1.27.5
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/cplieger/forgeapi/v3 v3.0.0-dev.136
-	github.com/cplieger/go/core v1.0.0-dev.20
-	github.com/cplieger/go/health/v2 v2.1.0-dev.21
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.96
+	github.com/cplieger/go/core v1.0.0-dev.21
+	github.com/cplieger/go/health/v2 v2.1.0-dev.24
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.97
 	github.com/cplieger/go/httpwire v1.0.0-dev.121
 	github.com/cplieger/go/kirocli v1.0.0-dev.9
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.35
-	github.com/cplieger/toolbelt/v3 v3.16.0-dev.234
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.39
+	github.com/cplieger/toolbelt/v3 v3.16.0-dev.251
 	github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.147
 	golang.org/x/sys v0.51.0
 )
@@ -19,11 +19,12 @@ require (
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/cplieger/go/httpcache/v2 v2.0.0-dev.3 // indirect
-	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.54 // indirect
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.55 // indirect
 	github.com/cplieger/go/keyenc v1.4.0-dev.4 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.5 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.54 // indirect
-	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.30 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31 // indirect
+	github.com/cplieger/go/textfold v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/unpack v1.0.0-dev.4 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect
