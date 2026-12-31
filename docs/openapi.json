@@ -200,6 +200,18 @@
         ],
         "type": "object"
       },
+      "AddressCodeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "AddressInput": {
         "additionalProperties": false,
         "properties": {
@@ -225,6 +237,54 @@
         "required": [
           "address",
           "aliases"
+        ],
+        "type": "object"
+      },
+      "AddressRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
+      "AddressWaitingView": {
+        "additionalProperties": true,
+        "properties": {
+          "again_at": {
+            "format": "date-time",
+            "maxLength": 35,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "maxLength": 35,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+            "type": "string"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "tries_left": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ends_at",
+          "again_at",
+          "username",
+          "tries_left",
+          "failed"
         ],
         "type": "object"
       },
@@ -745,6 +805,10 @@
           "store_unavailable",
           "settings_unconfirmed",
           "settings_invalid",
+          "second_factor_off",
+          "second_factor_off_outside",
+          "key_file_missing",
+          "key_file_foreign",
           "store_end_unknown",
           "store_gone",
           "store_damaged",
@@ -1063,13 +1127,17 @@
           "owner_passwords_only": {
             "type": "boolean"
           },
+          "refuse_breached": {
+            "type": "boolean"
+          },
           "second_factor": {
             "type": "boolean"
           }
         },
         "required": [
           "second_factor",
-          "owner_passwords_only"
+          "owner_passwords_only",
+          "refuse_breached"
         ],
         "type": "object"
       },
@@ -1079,13 +1147,17 @@
           "owner_passwords_only": {
             "type": "boolean"
           },
+          "refuse_breached": {
+            "type": "boolean"
+          },
           "second_factor": {
             "type": "boolean"
           }
         },
         "required": [
           "second_factor",
-          "owner_passwords_only"
+          "owner_passwords_only",
+          "refuse_breached"
         ],
         "type": "object"
       },
@@ -1101,10 +1173,22 @@
             "minimum": 0,
             "type": "integer"
           },
+          "last_at": {
+            "format": "date-time",
+            "maxLength": 35,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+            "type": "string"
+          },
           "locked": {
             "type": "boolean"
           },
           "method": {
+            "type": "string"
+          },
+          "wait_until": {
+            "format": "date-time",
+            "maxLength": 35,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
             "type": "string"
           }
         },
@@ -1780,6 +1864,9 @@
           "password": {
             "type": "string"
           },
+          "solved_task": {
+            "type": "string"
+          },
           "username": {
             "type": "string"
           }
@@ -1787,6 +1874,18 @@
         "required": [
           "username",
           "password"
+        ],
+        "type": "object"
+      },
+      "LoginTaskResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
         ],
         "type": "object"
       },
@@ -1820,7 +1919,13 @@
       "MeResponse": {
         "additionalProperties": true,
         "properties": {
+          "address_waiting": {
+            "$ref": "#/components/schemas/AddressWaitingView"
+          },
           "can_link_oidc": {
+            "type": "boolean"
+          },
+          "mail": {
             "type": "boolean"
           },
           "methods": {
@@ -1849,7 +1954,8 @@
           "can_link_oidc",
           "sso_only",
           "owner",
-          "single_user"
+          "single_user",
+          "mail"
         ],
         "type": "object"
       },
@@ -2392,6 +2498,18 @@
         ],
         "type": "object"
       },
+      "PasswordForgotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
       "PasswordLengthView": {
         "additionalProperties": true,
         "properties": {
@@ -2488,6 +2606,9 @@
       "Pending": {
         "additionalProperties": true,
         "properties": {
+          "by_link": {
+            "$ref": "#/components/schemas/PendingByLink"
+          },
           "methods": {
             "items": {
               "type": "string"
@@ -2511,6 +2632,30 @@
           "ticket",
           "next",
           "methods"
+        ],
+        "type": "object"
+      },
+      "PendingByLink": {
+        "additionalProperties": true,
+        "properties": {
+          "api_keys": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "invites": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "api_keys",
+          "invites"
         ],
         "type": "object"
       },
@@ -3535,9 +3680,27 @@
         ],
         "type": "object"
       },
+      "SetPasskeyBeginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_keys": {
+            "type": "boolean"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
       "SetPasswordRequest": {
         "additionalProperties": false,
         "properties": {
+          "keep_keys": {
+            "type": "boolean"
+          },
           "password": {
             "type": "string"
           },
@@ -3791,7 +3954,13 @@
               "null"
             ]
           },
+          "login_task": {
+            "type": "boolean"
+          },
           "oidc_provider": {
+            "type": "string"
+          },
+          "oidc_unreachable": {
             "type": "string"
           },
           "owner_passwords_only": {
@@ -3806,6 +3975,9 @@
           "password_length": {
             "$ref": "#/components/schemas/PasswordLengthView"
           },
+          "password_link": {
+            "type": "boolean"
+          },
           "registration": {
             "type": "string"
           },
@@ -3819,6 +3991,9 @@
             "type": "boolean"
           },
           "setup_token_required": {
+            "type": "boolean"
+          },
+          "single_user": {
             "type": "boolean"
           },
           "sso": {
@@ -3839,6 +4014,9 @@
           "setup_token_required",
           "restored",
           "owner_passwords_only",
+          "single_user",
+          "password_link",
+          "login_task",
           "passkeys",
           "passkey_login",
           "secure",
@@ -4335,6 +4513,18 @@
         },
         "required": [
           "ticket"
+        ],
+        "type": "object"
+      },
+      "TokenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -5608,7 +5798,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -5623,7 +5812,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -5811,6 +5999,801 @@
         }
       }
     },
+    "/api/auth/address/begin": {
+      "post": {
+        "description": "Sends six digits to the address the signed-in account wants to have, or confirms with them the one it has; without mail the new address is the account's at once.",
+        "operationId": "auth.address.begin",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_mixed_credentials",
+                        "bad_body",
+                        "invalid_body",
+                        "auth_username_invalid",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "auth_mixed_credentials",
+              "bad_body",
+              "invalid_body",
+              "auth_username_invalid",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required",
+                        "auth_session_expired",
+                        "auth_key_invalid"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-error-codes": [
+              "auth_required",
+              "auth_session_expired",
+              "auth_key_invalid"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_recent_auth_required",
+                        "person_required",
+                        "auth_https_required",
+                        "auth_cross_origin",
+                        "auth_sso_only",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_recent_auth_required",
+              "person_required",
+              "auth_https_required",
+              "auth_cross_origin",
+              "auth_sso_only",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_username_taken",
+                        "account_mismatch",
+                        "wire_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "auth_username_taken",
+              "account_mismatch",
+              "wire_mismatch"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "body_too_large"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-error-codes": [
+              "body_too_large"
+            ]
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "x-error-codes": [
+              "unsupported_media_type"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "mail_busy",
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "mail_busy",
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Sends six digits to the address the signed-in account wants to have, or confirms with them the one it has; without mail the new address is the account's at once",
+        "tags": [
+          "auth"
+        ],
+        "x-access": {
+          "class": "session",
+          "person_only": true,
+          "recent_auth": "step_up"
+        },
+        "x-adapter": "access",
+        "x-admitted-by": "access",
+        "x-person-only": {
+          "actions": [],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
+        "x-reasons": {
+          "auth_session_expired": {
+            "listed": [
+              "old_cookie",
+              "session_gone"
+            ]
+          },
+          "auth_username_invalid": {
+            "listed": [
+              "disallowed_character",
+              "empty",
+              "not_an_address",
+              "too_long"
+            ]
+          },
+          "bad_body": {
+            "listed": [
+              "body",
+              "malformed_json",
+              "trailing_data"
+            ]
+          },
+          "invalid_body": {
+            "listed": [
+              "body",
+              "unknown_field"
+            ]
+          },
+          "unsupported_media_type": {
+            "listed": [
+              "content_type"
+            ]
+          }
+        },
+        "x-resend": {
+          "by": "never"
+        }
+      }
+    },
+    "/api/auth/address/finish": {
+      "post": {
+        "description": "Takes the six digits and gives the signed-in account the address they were sent to, confirmed.",
+        "operationId": "auth.address.finish",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_mixed_credentials",
+                        "bad_body",
+                        "invalid_body",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "auth_mixed_credentials",
+              "bad_body",
+              "invalid_body",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required",
+                        "auth_session_expired",
+                        "auth_key_invalid"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-error-codes": [
+              "auth_required",
+              "auth_session_expired",
+              "auth_key_invalid"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_recent_auth_required",
+                        "person_required",
+                        "auth_https_required",
+                        "auth_code_invalid",
+                        "auth_cross_origin",
+                        "auth_sso_only",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_recent_auth_required",
+              "person_required",
+              "auth_https_required",
+              "auth_code_invalid",
+              "auth_cross_origin",
+              "auth_sso_only",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_username_taken",
+                        "account_mismatch",
+                        "wire_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "auth_username_taken",
+              "account_mismatch",
+              "wire_mismatch"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "body_too_large"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-error-codes": [
+              "body_too_large"
+            ]
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "x-error-codes": [
+              "unsupported_media_type"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Takes the six digits and gives the signed-in account the address they were sent to, confirmed",
+        "tags": [
+          "auth"
+        ],
+        "x-access": {
+          "class": "session",
+          "person_only": true,
+          "recent_auth": "step_up"
+        },
+        "x-adapter": "access",
+        "x-admitted-by": "access",
+        "x-person-only": {
+          "actions": [],
+          "description": "Reachable only by a person's own session, stepped up where the row requires recent authentication, or by the owner's admin principal; never by an API key."
+        },
+        "x-reasons": {
+          "auth_code_invalid": {
+            "listed": [
+              "code_expired",
+              "code_invalid"
+            ]
+          },
+          "auth_session_expired": {
+            "listed": [
+              "old_cookie",
+              "session_gone"
+            ]
+          },
+          "bad_body": {
+            "listed": [
+              "body",
+              "malformed_json",
+              "trailing_data"
+            ]
+          },
+          "invalid_body": {
+            "listed": [
+              "body",
+              "unknown_field"
+            ]
+          },
+          "unsupported_media_type": {
+            "listed": [
+              "content_type"
+            ]
+          }
+        },
+        "x-resend": {
+          "by": "never"
+        }
+      }
+    },
     "/api/auth/apikeys": {
       "get": {
         "description": "Lists the account's API keys, which a person needs no permission for and an API key needs api_keys for.",
@@ -5882,7 +6865,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -5897,7 +6879,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -6217,7 +7198,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -6232,7 +7212,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -6608,7 +7587,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -6623,7 +7601,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -6814,6 +7791,11 @@
         "x-adapter": "access",
         "x-admitted-by": "access",
         "x-reasons": {
+          "auth_https_required": {
+            "listed": [
+              "key_manages"
+            ]
+          },
           "auth_session_expired": {
             "listed": [
               "old_cookie"
@@ -6914,7 +7896,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -6929,7 +7910,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -7246,7 +8226,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -7261,7 +8240,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -7556,7 +8534,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -7571,7 +8548,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -7957,7 +8933,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -7972,7 +8947,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -8285,7 +9259,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -8300,7 +9273,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -8671,7 +9643,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -8686,7 +9657,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -8965,7 +9935,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -8980,7 +9949,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -9243,7 +10211,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -9258,7 +10225,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -9543,7 +10509,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -9558,7 +10523,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -9749,7 +10713,7 @@
     },
     "/api/auth/login/code": {
       "post": {
-        "description": "Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential.",
+        "description": "Completes a pending sign-in with an authenticator app code or, after a temporary password or a link by mail, answers the step that sets a new credential.",
         "operationId": "auth.login.code",
         "parameters": [
           {
@@ -9848,31 +10812,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_code_invalid",
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_code_invalid",
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -9882,7 +10821,9 @@
                     "code": {
                       "enum": [
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -9899,7 +10840,9 @@
             "description": "Forbidden",
             "x-error-codes": [
               "auth_https_required",
+              "auth_code_invalid",
               "auth_totp_disabled",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -10096,7 +11039,7 @@
           }
         },
         "security": [],
-        "summary": "Completes a pending sign-in with an authenticator app code or, after a temporary password, answers the step that sets a new credential",
+        "summary": "Completes a pending sign-in with an authenticator app code or, after a temporary password or a link by mail, answers the step that sets a new credential",
         "tags": [
           "auth"
         ],
@@ -10118,6 +11061,369 @@
               "body",
               "malformed_json",
               "trailing_data"
+            ]
+          },
+          "invalid_body": {
+            "listed": [
+              "body",
+              "unknown_field"
+            ]
+          },
+          "unsupported_media_type": {
+            "listed": [
+              "content_type"
+            ]
+          }
+        },
+        "x-resend": {
+          "by": "never"
+        },
+        "x-shown-once": true
+      }
+    },
+    "/api/auth/login/link": {
+      "post": {
+        "description": "Opens a link for a new password and answers the step that asks for the second factor or for the new password; the old one stays in force until the last step.",
+        "operationId": "auth.login.link",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOutcome"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_mixed_credentials",
+                        "bad_body",
+                        "invalid_body",
+                        "bad_query",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "auth_mixed_credentials",
+              "bad_body",
+              "invalid_body",
+              "bad_query",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_https_required",
+                        "auth_forbidden",
+                        "auth_token_invalid",
+                        "auth_cross_origin",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_https_required",
+              "auth_forbidden",
+              "auth_token_invalid",
+              "auth_cross_origin",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "wire_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "wire_mismatch"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "body_too_large"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-error-codes": [
+              "body_too_large"
+            ]
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "x-error-codes": [
+              "unsupported_media_type"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [],
+        "summary": "Opens a link for a new password and answers the step that asks for the second factor or for the new password; the old one stays in force until the last step",
+        "tags": [
+          "auth"
+        ],
+        "x-access": {
+          "class": "public"
+        },
+        "x-adapter": "access",
+        "x-admitted-by": "access",
+        "x-reasons": {
+          "auth_forbidden": {
+            "listed": [
+              "no_usable_method"
+            ]
+          },
+          "bad_body": {
+            "listed": [
+              "body",
+              "malformed_json",
+              "trailing_data"
+            ]
+          },
+          "bad_query": {
+            "listed": [
+              "token_in_query"
             ]
           },
           "invalid_body": {
@@ -10512,6 +11818,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -10529,37 +11836,9 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_invalid_credentials",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_invalid_credentials",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
             ]
           },
           "403": {
@@ -10570,8 +11849,11 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "auth_invalid_credentials",
                         "auth_https_required",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -10586,8 +11868,11 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "auth_invalid_credentials",
               "auth_https_required",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -10917,29 +12202,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_invalid_credentials"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_invalid_credentials"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -10948,8 +12210,10 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "auth_invalid_credentials",
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_task_required",
                         "auth_second_factor_required",
                         "auth_cross_origin",
                         "host_not_allowed",
@@ -10966,8 +12230,10 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "auth_invalid_credentials",
               "auth_https_required",
               "auth_forbidden",
+              "auth_task_required",
               "auth_second_factor_required",
               "auth_cross_origin",
               "host_not_allowed",
@@ -11219,7 +12485,7 @@
     },
     "/api/auth/login/recovery-code": {
       "post": {
-        "description": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential.",
+        "description": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password or a link by mail, setting a new credential.",
         "operationId": "auth.login.recovery_code",
         "parameters": [
           {
@@ -11310,31 +12576,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_code_invalid",
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_code_invalid",
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -11345,6 +12586,8 @@
                       "enum": [
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_code_invalid",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -11362,6 +12605,8 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_forbidden",
+              "auth_code_invalid",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -11558,7 +12803,7 @@
           }
         },
         "security": [],
-        "summary": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password, setting a new credential",
+        "summary": "Checks a recovery code on a pending sign-in and answers the next step: enrolling a new second factor or, after a temporary password or a link by mail, setting a new credential",
         "tags": [
           "auth"
         ],
@@ -11701,29 +12946,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -11733,6 +12955,7 @@
                     "code": {
                       "enum": [
                         "auth_https_required",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -11749,6 +12972,7 @@
             "description": "Forbidden",
             "x-error-codes": [
               "auth_https_required",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -11988,7 +13212,7 @@
     },
     "/api/auth/login/second-passkey/finish": {
       "post": {
-        "description": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential.",
+        "description": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password or a link by mail, answers the step that sets a new credential.",
         "operationId": "auth.login.second_passkey.finish",
         "parameters": [
           {
@@ -12079,6 +13303,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -12096,37 +13321,9 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
             ]
           },
           "403": {
@@ -12139,7 +13336,10 @@
                       "enum": [
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_token_invalid",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -12156,7 +13356,10 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_forbidden",
+              "auth_token_invalid",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -12350,7 +13553,7 @@
           }
         },
         "security": [],
-        "summary": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password, answers the step that sets a new credential",
+        "summary": "Finishes the passkey assertion that completes a pending sign-in or, after a temporary password or a link by mail, answers the step that sets a new credential",
         "tags": [
           "auth"
         ],
@@ -12390,7 +13593,7 @@
     },
     "/api/auth/login/set-passkey/begin": {
       "post": {
-        "description": "Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page.",
+        "description": "Starts the passkey registration that replaces a temporary password, or the password a link by mail is for, unless the request's Origin header names another page.",
         "operationId": "auth.login.set_passkey.begin",
         "parameters": [
           {
@@ -12420,7 +13623,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TicketRequest"
+                "$ref": "#/components/schemas/SetPasskeyBeginRequest"
               }
             }
           },
@@ -12485,29 +13688,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -12517,6 +13697,7 @@
                     "code": {
                       "enum": [
                         "auth_https_required",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -12533,6 +13714,7 @@
             "description": "Forbidden",
             "x-error-codes": [
               "auth_https_required",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -12727,7 +13909,7 @@
           }
         },
         "security": [],
-        "summary": "Starts the passkey registration that replaces a temporary password, unless the request's Origin header names another page",
+        "summary": "Starts the passkey registration that replaces a temporary password, or the password a link by mail is for, unless the request's Origin header names another page",
         "tags": [
           "auth"
         ],
@@ -12772,7 +13954,7 @@
     },
     "/api/auth/login/set-passkey/finish": {
       "post": {
-        "description": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.",
+        "description": "Finishes the passkey registration that replaces a temporary password, or the password a link by mail is for, and answers the credential set, with no session.",
         "operationId": "auth.login.set_passkey.finish",
         "parameters": [
           {
@@ -12855,6 +14037,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "auth_not_discoverable",
                         "auth_registration_failed",
                         "non_canonical_path",
@@ -12874,35 +14057,11 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "auth_not_discoverable",
               "auth_registration_failed",
               "non_canonical_path",
               "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid",
-                        "auth_ceremony_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid",
-              "auth_ceremony_invalid"
             ]
           },
           "403": {
@@ -12914,6 +14073,7 @@
                     "code": {
                       "enum": [
                         "auth_https_required",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -12930,6 +14090,7 @@
             "description": "Forbidden",
             "x-error-codes": [
               "auth_https_required",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -13126,7 +14287,7 @@
           }
         },
         "security": [],
-        "summary": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session",
+        "summary": "Finishes the passkey registration that replaces a temporary password, or the password a link by mail is for, and answers the credential set, with no session",
         "tags": [
           "auth"
         ],
@@ -13162,7 +14323,7 @@
     },
     "/api/auth/login/set-password": {
       "post": {
-        "description": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.",
+        "description": "Sets the password chosen after a temporary password or a link by mail and answers the credential set, with no session, or a pending sign-in.",
         "operationId": "auth.login.set_password",
         "parameters": [
           {
@@ -13255,29 +14416,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -13289,6 +14427,7 @@
                         "auth_https_required",
                         "auth_forbidden",
                         "auth_password_owner_only",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -13307,6 +14446,7 @@
               "auth_https_required",
               "auth_forbidden",
               "auth_password_owner_only",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -13505,7 +14645,7 @@
           }
         },
         "security": [],
-        "summary": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in",
+        "summary": "Sets the password chosen after a temporary password or a link by mail and answers the credential set, with no session, or a pending sign-in",
         "tags": [
           "auth"
         ],
@@ -13554,6 +14694,274 @@
           "by": "never"
         },
         "x-shown-once": true
+      }
+    },
+    "/api/auth/login/task": {
+      "post": {
+        "description": "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody, counts once, and is there only in an app that asks for such proofs.",
+        "operationId": "auth.login.task",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginTaskResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_mixed_credentials",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "auth_mixed_credentials",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_https_required",
+                        "auth_cross_origin",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_https_required",
+              "auth_cross_origin",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "wire_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "wire_mismatch"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_busy",
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "auth_busy",
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [],
+        "summary": "Answers a task whose proof a password sign-in brings when it is asked for one; it names nobody, counts once, and is there only in an app that asks for such proofs",
+        "tags": [
+          "auth"
+        ],
+        "x-access": {
+          "class": "public"
+        },
+        "x-adapter": "access",
+        "x-admitted-by": "access",
+        "x-resend": {
+          "by": "never"
+        }
       }
     },
     "/api/auth/logout": {
@@ -13859,7 +15267,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -13874,7 +15281,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -14128,7 +15534,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -14143,7 +15548,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -14400,6 +15804,7 @@
                         "invalid_body",
                         "auth_passkeys_unavailable",
                         "auth_origin_refused",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -14418,6 +15823,7 @@
               "invalid_body",
               "auth_passkeys_unavailable",
               "auth_origin_refused",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
             ]
@@ -14432,12 +15838,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -14451,12 +15852,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -14470,8 +15866,11 @@
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "auth_sso_only",
                         "host_not_allowed",
                         "loopback_only",
@@ -14490,8 +15889,11 @@
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
+              "auth_code_invalid",
               "auth_totp_disabled",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "auth_sso_only",
               "host_not_allowed",
               "loopback_only",
@@ -14842,6 +16244,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "auth_not_discoverable",
                         "auth_registration_failed",
                         "non_canonical_path",
@@ -14861,6 +16264,7 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "auth_not_discoverable",
               "auth_registration_failed",
               "non_canonical_path",
@@ -14877,9 +16281,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_ceremony_invalid"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -14893,9 +16295,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_ceremony_invalid"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -15234,6 +16634,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -15251,6 +16652,7 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
             ]
@@ -15265,12 +16667,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -15284,12 +16681,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -15303,8 +16695,11 @@
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -15322,8 +16717,11 @@
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
+              "auth_code_invalid",
               "auth_totp_disabled",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -15692,7 +17090,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -15707,7 +17104,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -15962,6 +17358,345 @@
         }
       }
     },
+    "/api/auth/password/forgot": {
+      "post": {
+        "description": "Sends a link for a new password by mail to the address, when an account has it that may use one; the answer is the same for every address.",
+        "operationId": "auth.password.forgot",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 13,
+              "minLength": 3,
+              "pattern": "^[1-9][0-9]{0,5}\\.(?:0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. The adapter access reads it where this row acts on the session or the API key of the request: a write by a signed-in session must name its account, a key none, and another account is refused account_mismatch. Where nobody is known yet, such as at a sign-in, it is ignored.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordForgotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_mixed_credentials",
+                        "bad_body",
+                        "invalid_body",
+                        "non_canonical_path",
+                        "forwarded_proto_required"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-error-codes": [
+              "auth_mixed_credentials",
+              "bad_body",
+              "invalid_body",
+              "non_canonical_path",
+              "forwarded_proto_required"
+            ]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_https_required",
+                        "auth_cross_origin",
+                        "host_not_allowed",
+                        "loopback_only",
+                        "cross_origin_refused"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-error-codes": [
+              "auth_https_required",
+              "auth_cross_origin",
+              "host_not_allowed",
+              "loopback_only",
+              "cross_origin_refused"
+            ]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Method Not Allowed",
+            "x-error-codes": [
+              "method_not_allowed"
+            ]
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "wire_mismatch"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Conflict",
+            "x-error-codes": [
+              "wire_mismatch"
+            ]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "body_too_large"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-error-codes": [
+              "body_too_large"
+            ]
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "x-error-codes": [
+              "unsupported_media_type"
+            ]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "x-error-codes": [
+              "rate_limited"
+            ]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-error-codes": [
+              "internal_error",
+              "internal_not_run"
+            ]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope",
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "accounts_unavailable"
+                      ]
+                    },
+                    "detail": {
+                      "not": {}
+                    }
+                  }
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-error-codes": [
+              "accounts_unavailable"
+            ]
+          }
+        },
+        "security": [],
+        "summary": "Sends a link for a new password by mail to the address, when an account has it that may use one; the answer is the same for every address",
+        "tags": [
+          "auth"
+        ],
+        "x-access": {
+          "class": "public"
+        },
+        "x-adapter": "access",
+        "x-admitted-by": "access",
+        "x-reasons": {
+          "bad_body": {
+            "listed": [
+              "body",
+              "malformed_json",
+              "trailing_data"
+            ]
+          },
+          "invalid_body": {
+            "listed": [
+              "body",
+              "unknown_field"
+            ]
+          },
+          "unsupported_media_type": {
+            "listed": [
+              "content_type"
+            ]
+          }
+        },
+        "x-resend": {
+          "by": "never"
+        }
+      }
+    },
     "/api/auth/password/remove": {
       "post": {
         "description": "Removes the account's password.",
@@ -16058,7 +17793,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -16073,7 +17807,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -16085,6 +17818,7 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "auth_invalid_credentials",
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
@@ -16103,6 +17837,7 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "auth_invalid_credentials",
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
@@ -16466,7 +18201,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -16481,7 +18215,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -16493,6 +18226,7 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "auth_invalid_credentials",
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
@@ -16513,6 +18247,7 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "auth_invalid_credentials",
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
@@ -16878,29 +18613,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -16910,6 +18622,7 @@
                     "code": {
                       "enum": [
                         "auth_https_required",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -16926,6 +18639,7 @@
             "description": "Forbidden",
             "x-error-codes": [
               "auth_https_required",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -17256,6 +18970,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "auth_not_discoverable",
                         "auth_registration_failed",
                         "non_canonical_path",
@@ -17275,37 +18990,11 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "auth_not_discoverable",
               "auth_registration_failed",
               "non_canonical_path",
               "forwarded_proto_required"
-            ]
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_setup_token_required",
-                        "auth_token_invalid",
-                        "auth_ceremony_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_setup_token_required",
-              "auth_token_invalid",
-              "auth_ceremony_invalid"
             ]
           },
           "403": {
@@ -17318,7 +19007,9 @@
                       "enum": [
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_setup_token_required",
                         "auth_registration_closed",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "auth_sso_only",
                         "host_not_allowed",
@@ -17337,7 +19028,9 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_forbidden",
+              "auth_setup_token_required",
               "auth_registration_closed",
+              "auth_token_invalid",
               "auth_cross_origin",
               "auth_sso_only",
               "host_not_allowed",
@@ -17679,29 +19372,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -17712,6 +19382,7 @@
                       "enum": [
                         "auth_https_required",
                         "auth_totp_disabled",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -17729,6 +19400,7 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_totp_disabled",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -18059,33 +19731,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_code_invalid",
-                        "auth_setup_token_required",
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_code_invalid",
-              "auth_setup_token_required",
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -18096,8 +19741,11 @@
                       "enum": [
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
+                        "auth_setup_token_required",
                         "auth_registration_closed",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "auth_sso_only",
                         "host_not_allowed",
@@ -18116,8 +19764,11 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_forbidden",
+              "auth_code_invalid",
               "auth_totp_disabled",
+              "auth_setup_token_required",
               "auth_registration_closed",
+              "auth_token_invalid",
               "auth_cross_origin",
               "auth_sso_only",
               "host_not_allowed",
@@ -18473,7 +20124,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -18488,7 +20138,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -18817,6 +20466,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -18834,6 +20484,7 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
             ]
@@ -18848,12 +20499,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -18867,12 +20513,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -18886,8 +20527,11 @@
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "auth_sso_only",
                         "host_not_allowed",
                         "loopback_only",
@@ -18906,8 +20550,11 @@
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
+              "auth_code_invalid",
               "auth_totp_disabled",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "auth_sso_only",
               "host_not_allowed",
               "loopback_only",
@@ -19238,7 +20885,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -19253,7 +20899,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -19589,7 +21234,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -19604,7 +21248,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -19909,7 +21552,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -19924,7 +21566,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -20201,7 +21842,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -20216,7 +21856,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -20476,7 +22115,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -20491,7 +22129,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -20754,7 +22391,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -20769,7 +22405,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -21054,7 +22689,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -21069,7 +22703,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -21365,7 +22998,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -21380,7 +23012,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -21742,31 +23373,6 @@
               "forwarded_proto_required"
             ]
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope",
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "auth_setup_token_required",
-                        "auth_token_invalid"
-                      ]
-                    },
-                    "detail": {
-                      "not": {}
-                    }
-                  }
-                }
-              }
-            },
-            "description": "Unauthorized",
-            "x-error-codes": [
-              "auth_setup_token_required",
-              "auth_token_invalid"
-            ]
-          },
           "403": {
             "content": {
               "application/json": {
@@ -21777,6 +23383,8 @@
                       "enum": [
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_setup_token_required",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "host_not_allowed",
                         "loopback_only",
@@ -21794,6 +23402,8 @@
             "x-error-codes": [
               "auth_https_required",
               "auth_forbidden",
+              "auth_setup_token_required",
+              "auth_token_invalid",
               "auth_cross_origin",
               "host_not_allowed",
               "loopback_only",
@@ -22345,9 +23955,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -22361,9 +23969,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -22376,6 +23982,7 @@
                       "enum": [
                         "person_required",
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
                         "auth_cross_origin",
                         "auth_sso_only",
@@ -22395,6 +24002,7 @@
             "x-error-codes": [
               "person_required",
               "auth_https_required",
+              "auth_code_invalid",
               "auth_totp_disabled",
               "auth_cross_origin",
               "auth_sso_only",
@@ -22744,7 +24352,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -22759,7 +24366,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -23060,6 +24666,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -23077,6 +24684,7 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
             ]
@@ -23091,11 +24699,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -23109,11 +24713,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -23127,6 +24727,8 @@
                         "person_required",
                         "auth_https_required",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "auth_sso_only",
                         "host_not_allowed",
                         "loopback_only",
@@ -23145,6 +24747,8 @@
               "person_required",
               "auth_https_required",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "auth_sso_only",
               "host_not_allowed",
               "loopback_only",
@@ -23462,9 +25066,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -23478,9 +25080,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -23491,9 +25091,11 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "auth_invalid_credentials",
                         "person_required",
                         "auth_https_required",
                         "auth_password_owner_only",
+                        "auth_code_invalid",
                         "auth_second_factor_required",
                         "auth_totp_disabled",
                         "auth_cross_origin",
@@ -23512,9 +25114,11 @@
             },
             "description": "Forbidden",
             "x-error-codes": [
+              "auth_invalid_credentials",
               "person_required",
               "auth_https_required",
               "auth_password_owner_only",
+              "auth_code_invalid",
               "auth_second_factor_required",
               "auth_totp_disabled",
               "auth_cross_origin",
@@ -23868,7 +25472,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -23883,7 +25486,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -24213,10 +25815,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid",
-                        "auth_token_invalid"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -24230,10 +25829,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid",
-              "auth_token_invalid"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -24248,7 +25844,9 @@
                         "person_required",
                         "auth_https_required",
                         "auth_forbidden",
+                        "auth_code_invalid",
                         "auth_totp_disabled",
+                        "auth_token_invalid",
                         "auth_cross_origin",
                         "auth_sso_only",
                         "host_not_allowed",
@@ -24269,7 +25867,9 @@
               "person_required",
               "auth_https_required",
               "auth_forbidden",
+              "auth_code_invalid",
               "auth_totp_disabled",
+              "auth_token_invalid",
               "auth_cross_origin",
               "auth_sso_only",
               "host_not_allowed",
@@ -24603,6 +26203,7 @@
                         "bad_body",
                         "invalid_body",
                         "auth_passkeys_unavailable",
+                        "auth_ceremony_invalid",
                         "non_canonical_path",
                         "forwarded_proto_required"
                       ]
@@ -24620,6 +26221,7 @@
               "bad_body",
               "invalid_body",
               "auth_passkeys_unavailable",
+              "auth_ceremony_invalid",
               "non_canonical_path",
               "forwarded_proto_required"
             ]
@@ -24634,12 +26236,7 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
-                        "auth_key_invalid",
-                        "auth_code_invalid",
-                        "auth_ceremony_invalid",
-                        "auth_unknown_credential",
-                        "auth_assertion_failed"
+                        "auth_key_invalid"
                       ]
                     },
                     "detail": {
@@ -24653,12 +26250,7 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
-              "auth_key_invalid",
-              "auth_code_invalid",
-              "auth_ceremony_invalid",
-              "auth_unknown_credential",
-              "auth_assertion_failed"
+              "auth_key_invalid"
             ]
           },
           "403": {
@@ -24672,7 +26264,10 @@
                         "auth_recent_auth_required",
                         "person_required",
                         "auth_https_required",
+                        "auth_code_invalid",
                         "auth_cross_origin",
+                        "auth_unknown_credential",
+                        "auth_assertion_failed",
                         "host_not_allowed",
                         "loopback_only",
                         "cross_origin_refused"
@@ -24690,7 +26285,10 @@
               "auth_recent_auth_required",
               "person_required",
               "auth_https_required",
+              "auth_code_invalid",
               "auth_cross_origin",
+              "auth_unknown_credential",
+              "auth_assertion_failed",
               "host_not_allowed",
               "loopback_only",
               "cross_origin_refused"
@@ -25020,7 +26618,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -25035,7 +26632,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -25297,7 +26893,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -25312,7 +26907,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -25687,7 +27281,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -25702,7 +27295,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -26068,7 +27660,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -26083,7 +27674,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -26419,7 +28009,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -26434,7 +28023,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -26804,7 +28392,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -26819,7 +28406,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -27185,7 +28771,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -27200,7 +28785,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -27573,7 +29157,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -27588,7 +29171,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -27954,7 +29536,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -27969,7 +29550,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -28332,7 +29912,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -28347,7 +29926,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -28704,7 +30282,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -28719,7 +30296,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -30794,7 +32370,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -30809,7 +32384,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -31175,7 +32749,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -31190,7 +32763,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -31554,7 +33126,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -31569,7 +33140,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -31860,7 +33430,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -31875,7 +33444,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -32163,7 +33731,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -32178,7 +33745,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -32470,7 +34036,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -32485,7 +34050,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -32838,7 +34402,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -32853,7 +34416,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -33214,7 +34776,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -33229,7 +34790,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -33630,7 +35190,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -33645,7 +35204,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -34023,7 +35581,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -34038,7 +35595,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -34621,7 +36177,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -34636,7 +36191,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -35132,7 +36686,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -35147,7 +36700,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -35557,7 +37109,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -35572,7 +37123,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -36047,7 +37597,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -36062,7 +37611,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -36491,7 +38039,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -36506,7 +38053,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -36899,7 +38445,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -36914,7 +38459,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -37279,7 +38823,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -37294,7 +38837,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -37689,7 +39231,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -37704,7 +39245,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -38114,7 +39654,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -38129,7 +39668,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -38611,7 +40149,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -38626,7 +40163,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -39080,7 +40616,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -39095,7 +40630,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -39535,7 +41069,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -39550,7 +41083,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -39960,7 +41492,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -39975,7 +41506,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -40469,7 +41999,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -40484,7 +42013,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -40914,7 +42442,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -40929,7 +42456,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -41339,7 +42865,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -41354,7 +42879,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -41836,7 +43360,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -41851,7 +43374,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -42269,7 +43791,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -42284,7 +43805,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -42648,7 +44168,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -42663,7 +44182,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -43073,7 +44591,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -43088,7 +44605,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -43570,7 +45086,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -43585,7 +45100,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -44003,7 +45517,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -44018,7 +45531,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -44428,7 +45940,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -44443,7 +45954,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -44935,7 +46445,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -44950,7 +46459,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -45378,7 +46886,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -45393,7 +46900,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -45803,7 +47309,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -45818,7 +47323,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -46011,6 +47515,7 @@
                         "address_needs_number",
                         "address_old_name_missing",
                         "address_shuts_this_page",
+                        "provider_needs_address",
                         "settings_file_foreign"
                       ]
                     },
@@ -46029,6 +47534,7 @@
               "address_needs_number",
               "address_old_name_missing",
               "address_shuts_this_page",
+              "provider_needs_address",
               "settings_file_foreign"
             ]
           },
@@ -46176,7 +47682,8 @@
           "operation": "signin.address.save.check",
           "warns": [
             "address_passkeys_stop",
-            "address_people_locked_out"
+            "address_people_locked_out",
+            "provider_new_return_address"
           ]
         },
         "x-max-body-bytes": 65536,
@@ -46294,7 +47801,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -46309,7 +47815,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -46502,6 +48007,7 @@
                         "address_needs_number",
                         "address_old_name_missing",
                         "address_shuts_this_page",
+                        "provider_needs_address",
                         "settings_file_foreign"
                       ]
                     },
@@ -46520,6 +48026,7 @@
               "address_needs_number",
               "address_old_name_missing",
               "address_shuts_this_page",
+              "provider_needs_address",
               "settings_file_foreign"
             ]
           },
@@ -46742,7 +48249,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -46757,7 +48263,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -47106,7 +48611,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -47121,7 +48625,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -47516,7 +49019,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -47531,7 +49033,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -47941,7 +49442,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -47956,7 +49456,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -48426,7 +49925,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -48441,7 +49939,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -48878,7 +50375,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -48893,7 +50389,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -49093,6 +50588,7 @@
                         "address_needs_number",
                         "address_old_name_missing",
                         "address_shuts_this_page",
+                        "provider_needs_address",
                         "factors_owner_needs_one",
                         "factors_yours_first",
                         "certificate_bad_path",
@@ -49129,6 +50625,7 @@
               "address_needs_number",
               "address_old_name_missing",
               "address_shuts_this_page",
+              "provider_needs_address",
               "factors_owner_needs_one",
               "factors_yours_first",
               "certificate_bad_path",
@@ -49347,7 +50844,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -49362,7 +50858,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -49772,7 +51267,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -49787,7 +51281,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -50160,7 +51653,8 @@
         "x-check": {
           "operation": "signin.reach.save.check",
           "warns": [
-            "reach_gateway_trusted"
+            "reach_gateway_trusted",
+            "reach_network_trusted"
           ]
         },
         "x-max-body-bytes": 65536,
@@ -50278,7 +51772,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -50293,7 +51786,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -50716,7 +52208,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -50731,7 +52222,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -51095,7 +52585,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -51110,7 +52599,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -51520,7 +53008,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -51535,7 +53022,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -51997,7 +53483,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -52012,7 +53497,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -52409,7 +53893,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -52424,7 +53907,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -52699,7 +54181,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -52714,7 +54195,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -53019,7 +54499,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -53034,7 +54513,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -53377,7 +54855,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -53392,7 +54869,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -53665,7 +55141,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -53680,7 +55155,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -53981,7 +55455,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -53996,7 +55469,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -54321,7 +55793,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -54336,7 +55807,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -54706,7 +56176,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -54721,7 +56190,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -55054,7 +56522,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -55069,7 +56536,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -55391,7 +56857,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -55406,7 +56871,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -55727,7 +57191,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -55742,7 +57205,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -56112,7 +57574,6 @@
                       "enum": [
                         "auth_required",
                         "auth_session_expired",
-                        "auth_invalid_credentials",
                         "auth_key_invalid"
                       ]
                     },
@@ -56127,7 +57588,6 @@
             "x-error-codes": [
               "auth_required",
               "auth_session_expired",
-              "auth_invalid_credentials",
               "auth_key_invalid"
             ]
           },
@@ -56711,7 +58171,7 @@
     "auth_assertion_failed": {
       "no_effect": false,
       "remediation": "The passkey could not be verified.",
-      "status": 401
+      "status": 403
     },
     "auth_breach_check_unavailable": {
       "no_effect": true,
@@ -56726,12 +58186,12 @@
     "auth_ceremony_invalid": {
       "no_effect": false,
       "remediation": "The passkey request expired. Try again.",
-      "status": 401
+      "status": 400
     },
     "auth_code_invalid": {
       "no_effect": false,
       "remediation": "That code is not right.",
-      "status": 401
+      "status": 403
     },
     "auth_cross_origin": {
       "no_effect": true,
@@ -56757,9 +58217,8 @@
     },
     "auth_invalid_credentials": {
       "no_effect": false,
-      "pre_lookup": true,
       "remediation": "The credentials are not valid.",
-      "status": 401
+      "status": 403
     },
     "auth_key_invalid": {
       "no_effect": true,
@@ -56872,17 +58331,22 @@
     "auth_setup_token_required": {
       "no_effect": true,
       "remediation": "A setup token is required.",
-      "status": 401
+      "status": 403
     },
     "auth_sso_only": {
       "no_effect": false,
       "remediation": "Use your organisation's sign-in.",
       "status": 403
     },
+    "auth_task_required": {
+      "no_effect": true,
+      "remediation": "Solve a task first, then send the same sign-in again with its proof.",
+      "status": 403
+    },
     "auth_token_invalid": {
       "no_effect": false,
       "remediation": "The link is not valid or has expired.",
-      "status": 401
+      "status": 403
     },
     "auth_totp_disabled": {
       "no_effect": true,
@@ -56892,7 +58356,7 @@
     "auth_unknown_credential": {
       "no_effect": false,
       "remediation": "That passkey is not registered.",
-      "status": 401
+      "status": 403
     },
     "auth_unknown_right": {
       "no_effect": true,
@@ -56993,7 +58457,7 @@
     },
     "certificate_bad_path": {
       "no_effect": true,
-      "remediation": "Enter the full path, which begins with a slash.",
+      "remediation": "Enter the full path, which begins with a slash and has no .. in it.",
       "status": 422
     },
     "certificate_expired": {
@@ -57008,7 +58472,7 @@
     },
     "certificate_link_broken": {
       "no_effect": true,
-      "remediation": "It is a link that leads out of what is mounted. Mount the whole folder, for certbot /etc/letsencrypt.",
+      "remediation": "It is a link to a file that the app cannot find. Mount the whole folder, for certbot /etc/letsencrypt.",
       "status": 422
     },
     "certificate_malformed": {
@@ -57038,7 +58502,7 @@
     },
     "certificate_unreadable": {
       "no_effect": true,
-      "remediation": "Let the app read the file. It is no larger than 1 MiB, and a share has to answer within ten seconds.",
+      "remediation": "The app cannot read it. Look whether the app may read the file, whether it is a file of 1 MiB at most, and whether its share answers within ten seconds.",
       "status": 422
     },
     "cross_origin_refused": {
@@ -57149,6 +58613,11 @@
       "remediation": "Call this endpoint from the server's own host.",
       "status": 403
     },
+    "mail_busy": {
+      "no_effect": true,
+      "remediation": "Too many mails wait to be sent. Try again in a few minutes.",
+      "status": 503
+    },
     "method_not_allowed": {
       "no_effect": false,
       "remediation": "Resend with a method the Allow header lists.",
@@ -57181,6 +58650,12 @@
       "remediation": "The folder for pictures cannot be written to. The log of the server says why.",
       "status": 500
     },
+    "provider_needs_address": {
+      "adapter": "settingsapi",
+      "no_effect": true,
+      "remediation": "Give the app an address first. While the login service is on, keep it.",
+      "status": 422
+    },
     "rate_limited": {
       "no_effect": true,
       "pre_lookup": true,
@@ -57194,12 +58669,12 @@
     },
     "reach_certificate_needs_number": {
       "no_effect": true,
-      "remediation": "Open the app by its number in your network, and remove the certificate there. A browser that knows this name does not accept the app's own.",
+      "remediation": "Open the app by its IP address, and change the certificate there. A browser that knows this name does not accept the app's own.",
       "status": 422
     },
     "reach_shuts_this_page": {
       "no_effect": true,
-      "remediation": "Keep the proxy that this page came through, or open the app by its number in your network and remove it there.",
+      "remediation": "With this list your app would refuse the page you are on now. Keep the proxy that you came through in the list and let it send X-Forwarded-Proto, or open the app by its IP address, from a device that is no proxy, and change it there.",
       "status": 422
     },
     "right_missing": {
