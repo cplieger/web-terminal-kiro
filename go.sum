@@ -28,8 +28,8 @@ github.com/cplieger/go/scheduler/v3 v3.0.0-dev.35 h1:FqooUspoRkWAdFcqHU5E6U7/Pze
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.35/go.mod h1:YuI42cswbkKgCOEliuI0uKsKY5loLP7M+arXuHRN/xs=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.53 h1:Ns5WmNBYmJVY9gWYPO09+bxkIq9iaQJk/viS6mAK2fY=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.53/go.mod h1:N633lTbttI4MfrmKc5k866abLOAvtGAGaYQK9iBt/pc=
-github.com/cplieger/go/ssrf/v2 v2.0.0-dev.29 h1:qI0JAh6eKlng4jWzTy+D7Ruxnb9n5HemgpcchdTEDjA=
-github.com/cplieger/go/ssrf/v2 v2.0.0-dev.29/go.mod h1:T2Sf1vrn1ttglJlZRi2WBLJ2gEYXGFAg55kZeEmo2Rw=
+github.com/cplieger/go/ssrf/v2 v2.0.0-dev.30 h1:rrpF3ApO52rElxtSCqpZLWq9U+WGT5lb50AKu6j+NGs=
+github.com/cplieger/go/ssrf/v2 v2.0.0-dev.30/go.mod h1:hPap7eZQqSo2QSoB48QScAsgRS02H8LI1KVMPW/7gQo=
 github.com/cplieger/go/unpack v1.0.0-dev.4 h1:jmkjcrT6XwdKU8zdr9FLEMeQn2g/Lp9cwdK9POHKcs8=
 github.com/cplieger/go/unpack v1.0.0-dev.4/go.mod h1:ILUydybDqEHSquMY7xdG+o1CEYH/L85VoX2INMxR9NQ=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.234 h1:mwDUpQQKS7dd8rz3qZ11bV0Y9nD04go6lV6tDcbOqbE=
