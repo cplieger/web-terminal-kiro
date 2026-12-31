@@ -69,6 +69,7 @@
     "host_setting_refused": "One of the app's names is not valid, so it does not count."
   },
   "errors": {
+    "secret_without_key": "The app cannot keep a secret while its key file is gone. Put the key file back, and start the app again.",
     "folder_not_there": "There is no such folder in the container.",
     "folder_not_enterable": "The server may not open this folder.",
     "catalog_url_not_usable": "Give an address that begins with https://, at a host on the internet and without a port."
