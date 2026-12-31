@@ -146,16 +146,50 @@ func TestAKiroThatWasUsedHereWaitsForTheSettings(t *testing.T) {
 	if status := open(); status != 503 || refused.Reason != "settings" {
 		t.Errorf("a tab answers %d %+v before somebody has looked at the settings", status, refused)
 	}
+	if waits := confirm(h); !slices.Contains(waits, "trusts") {
+		t.Errorf("the settings say that %v wait", waits)
+	}
+	h.Eventually(func() bool { return open() == 201 })
+}
+
+// confirm says that the settings are right, as a person on the page does. It answers what waited
+// for that.
+func confirm(h *kit.Home) (waits []string) {
 	var sections struct {
 		Tag   string
 		Waits []string
 	}
 	h.Call(200, "GET", "/settings/sections", "", nil, &sections)
-	if !slices.Contains(sections.Waits, "trusts") {
-		t.Errorf("the settings say that %v wait", sections.Waits)
-	}
 	h.Call(204, "POST", "/settings/confirm", "", nil, nil, "If-Match", `"`+sections.Tag+`"`)
-	h.Eventually(func() bool { return open() == 201 })
+	return sections.Waits
+}
+
+// After an update a stored value can be one that this version does not take. Then nobody has said
+// how Kiro starts, so no tab does, and the page says which section to look at.
+func TestASettingThatNoLongerCountsStartsNoKiro(t *testing.T) {
+	h := at(t, t.TempDir(), standIn)
+	h.Start()
+	secret := h.SetUp()
+	key := h.Key("everything", all...)
+	h.Save("/settings/kiro", key, kiroSettings(func(o kit.Object) { o["flags"] = "--effort high" }))
+	h.Stop()
+	h.Spoil("senechal_kiro", `update settings_sections set body = replace(body, '"sandbox":false', '"sandbox":"later"') where name = 'kiro'`)
+	h.Start()
+	h.Refused(503, "terminal_not_ready", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+	var status struct{ Conditions []struct{ Code, ID string } }
+	h.Call(200, "GET", "/status", key, nil, &status)
+	if !slices.Contains(status.Conditions, struct{ Code, ID string }{"settings_invalid", "kiro"}) {
+		t.Errorf("the status says %+v", status.Conditions)
+	}
+	h.Save("/settings/kiro", key, kiroSettings(func(kit.Object) {}))
+	// The flags and the sandbox were among it, so somebody also has to say that they are right.
+	h.Refused(503, "terminal_not_ready", "POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+	h.SignIn(secret)
+	confirm(h)
+	h.Eventually(func() bool {
+		status, _ := h.Try("POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+		return status == 201
+	})
 }
 
 const conversation = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"

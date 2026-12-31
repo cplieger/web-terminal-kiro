@@ -92,6 +92,7 @@ type current struct {
 	token masked.Secret
 	Kiro
 	Tools
+	guessed bool // the stored Kiro does not count, so this one is what it began with
 }
 
 func (c *current) sandbox() sandbox.Choice {
@@ -207,11 +208,11 @@ func (s *appSettings) follow(ctx context.Context, db *sqlitestore.DB) (*current,
 
 func (s *appSettings) landed(ctx context.Context) error {
 	return s.db.Read(ctx, func(ctx context.Context, t *sqlitestore.Tx) error {
-		k, err := s.kiro.Get(ctx, t)
+		k, sound, err := terminalapp.InForce(ctx, t, s.kiro)
 		if err != nil {
 			return err
 		}
-		tools, err := s.tools.Get(ctx, t)
+		tools, _, err := terminalapp.InForce(ctx, t, s.tools)
 		if err != nil {
 			return err
 		}
@@ -219,7 +220,7 @@ func (s *appSettings) landed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		now := &current{Kiro: k.Value, Tools: tools.Value, token: token}
+		now := &current{Kiro: k, Tools: tools, token: token, guessed: !sound}
 		s.now.Store(now)
 		if changed := s.changed.Load(); changed != nil {
 			(*changed)(now)

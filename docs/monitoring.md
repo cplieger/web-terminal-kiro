@@ -40,6 +40,8 @@ The image asks `/healthz` every 30 seconds. Docker marks the container `unhealth
 | `senechal_kiro_condition{code, id}` | 1 while this is wrong, 0 while it is not |
 | `senechal_kiro_terminals` | Tabs that are open |
 | `senechal_kiro_build_info{version}` | The version that runs |
+| `senechal_kiro_store_...` | The size of the data, its limit, the room on the disk, and saves by how they ended. The [list of the store](https://github.com/cplieger/go/blob/dev/sqlitestore/docs/metrics.md) has each |
+| `senechal_kiro_backup_...` | When the last good backup was made, how many failed, and by when the next is due |
 
 The codes are those of `GET /api/status`. These are the ones to watch:
 
@@ -76,6 +78,7 @@ The server and the container's start script write logfmt lines to standard error
 - `app.service.failed` says why it does not start.
 - `store.files.open_failed` says that the data does not open, and which command helps.
 - `sandbox.check.passed` and `sandbox.check.failed` follow each change of the sandbox.
+- `condition.state.began` and `condition.state.ended` say when something goes wrong and when it is over, with the `code` of the list above.
 - One line for each call has who made it as `client_ip`, and the `request_id` that a refused call answers too. A call of `/healthz` is written at `debug` alone.
 
 The log never holds what stands in a tab, your flags, a password, a key or a token.

@@ -54,7 +54,7 @@ type parts struct {
 	fast    *kiro.Launcher
 	contain *terminal.Containment
 	tabs    *tabs
-	// trusts says that somebody has confirmed how Kiro starts.
+	// trusts says that somebody has decided how Kiro starts.
 	trusts  func() bool
 	home    string // who else can reach the home folder, "" for nobody
 	inImage bool   // it runs in its image, whose root goes with the container
@@ -112,7 +112,7 @@ func (a *App) serve(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err, open.Close(ctx))
 	}
-	p.trusts = func() bool { return open.Confirmed(settingsapi.Trusts) }
+	p.trusts = func() bool { return open.Confirmed(settingsapi.Trusts) && !a.settings.now.Load().guessed }
 	m := terminal.NewSessionManager(a.tab(open, p, nil), append(open.ManagerOptions(), a.managerOptions(p)...)...)
 	return open.Run(ctx, &terminalapp.Serving{
 		Manager: m, Rows: a.rows(p), Drain: p.tabs.drained,
@@ -185,7 +185,7 @@ func (a *App) apply(ctx context.Context, p *parts, now *current) {
 // language servers once, at its start.
 func (p *parts) waitsFor() *terminal.NotReady {
 	if !p.trusts() {
-		return &terminal.NotReady{Reason: terminal.NotReadySettings, Message: "somebody has to confirm the settings: nobody has looked at them since Kiro was used here before, or a backup was brought back"}
+		return &terminal.NotReady{Reason: terminal.NotReadySettings, Message: "somebody has to look at the settings: nobody has since Kiro was used here before or a backup was brought back, or this version does not take what is stored"}
 	}
 	switch why := p.kiro.Fault(); why {
 	case "":
