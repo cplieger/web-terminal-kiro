@@ -141,12 +141,13 @@ func resolveScrollback() *int {
 }
 
 // resolveMaxSessions reads how many tabs can be open at once from the env var the
-// engine owns. A value it cannot use is warned about by name and the engine's default
-// stays: the limit guards the host's memory, so a typing mistake must not lift it.
+// engine owns. With a value it cannot use, the engine's default stays. That is an error,
+// named without the value: the limit guards the host's memory, and the default can be more
+// than what was meant.
 func resolveMaxSessions() int {
 	n, ok, err := envx.IntStrict(envx.K(terminal.MaxSessionsEnvVar))
 	if err != nil || n < 0 {
-		slog.Warn("ignoring an unusable limit for open tabs; using the default",
+		slog.Error("ignoring an unusable limit for open tabs; using the default",
 			"env", terminal.MaxSessionsEnvVar, "default", terminal.DefaultMaxSessions,
 			"hint", "set a whole number, or 0 for no limit")
 		return terminal.DefaultMaxSessions
@@ -474,6 +475,7 @@ func run() error {
 		chatArgs:    chatArgs,
 	})
 	sandbox := startSandbox(baseCtx, parseSandboxOptIn(), workDir, envx.String(envx.K("HOME")))
+	go sandbox.watch(baseCtx)
 	tuning := newEngineTuning(parseHighThroughput(), envx.String(envx.K(nodeValidatedKey)), kirocli.EnvFromOS(), kiro.engineBinary, kiro.engineVersion)
 
 	mux := http.NewServeMux()

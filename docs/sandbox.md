@@ -1,12 +1,12 @@
 # Command sandbox
 
-This page explains what the two sandbox profiles allow and why, how the startup check decides whether kiro-cli gets its sandbox, and what changes for a command that runs inside it. The README section [Turning on the command sandbox](../README.md#turning-on-the-command-sandbox) has the setup steps.
+This page explains what the two sandbox profiles allow and why, how a check decides whether kiro-cli gets its sandbox, and what changes for a command that runs inside it. The README section [Turning on the command sandbox](../README.md#turning-on-the-command-sandbox) has the setup steps.
 
 ## What the sandbox is
 
 kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories. It also hides its own login database, `~/.local/share/kiro-cli/data.sqlite3`, and the folder of every other kiro-cli session, other tabs' included. The command's own session folder is read-only. kiro-cli also gives every command a seccomp filter of its own, which bubblewrap loads before the command starts.
 
-kiro-cli does the sandboxing. Web Terminal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the startup check below.
+kiro-cli does the sandboxing. Web Terminal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the check below.
 
 The sandbox covers only the agent's commands. To make the whole container's own files read-only, [Read-only root](hardening.md#read-only-root) has the compose settings.
 
@@ -25,7 +25,7 @@ Under those defaults bubblewrap fails with `Creating new namespace failed: Opera
 
 | Rule | Why bubblewrap needs it |
 | --- | --- |
-| `clone` when the namespace flags are exactly new mount, user, process and network namespaces | Every command in kiro-cli's "block all" and "common dependencies" network modes, and the startup check |
+| `clone` when the namespace flags are exactly new mount, user, process and network namespaces | Every command in kiro-cli's "block all" and "common dependencies" network modes, and the check |
 | `clone` when the namespace flags are exactly new mount, user and process namespaces | Every command in kiro-cli's "allow all" network mode, which keeps the container's network |
 | `mount`, `umount2`, `pivot_root` | Building the command's view of the file system inside its own mount namespace, then switching to it |
 
@@ -54,9 +54,9 @@ The profile keeps Docker's `abi <abi/3.0>`, so it loads on hosts with AppArmor 3
 
 With both profiles, any process in the container can create its own user namespace and mount file systems inside it, which Docker's defaults refuse. Docker reads the seccomp file on the machine you run `docker compose` from, so `security_opt` needs its full path there.
 
-## The startup check
+## The check
 
-With `KIRO_CLI_SANDBOX=true`, the server checks the sandbox once at each container start, before it accepts connections, and keeps that answer until the next start. It does not watch the host afterwards. AppArmor applies a replaced profile, a changed mode or a removed profile to the running container at once, so restart the container after any of these to check again. If the profile was removed, Docker refuses to start the container until you load the profile again. Docker stores the seccomp file's content in the container's configuration when it creates the container, so a changed seccomp file needs the container recreated, for example with `docker compose up -d --force-recreate`.
+With `KIRO_CLI_SANDBOX=true`, the server checks the sandbox at each container start, before it accepts connections, and again each hour. A new tab goes by the last answer, and a tab that is open keeps what it got. AppArmor applies a replaced profile, a changed mode or a removed profile to the running container at once, so restart the container after any of these if you do not want to wait for the next check. The log has a line each time the answer changes. If the profile was removed, Docker refuses to start the container until you load the profile again. Docker stores the seccomp file's content in the container's configuration when it creates the container, so a changed seccomp file needs the container recreated, for example with `docker compose up -d --force-recreate`.
 
 1. It reads the container's AppArmor confinement from `/proc/self/attr/apparmor/current`, or `/proc/self/attr/current` on kernels older than 5.8. Unless it names the `web-terminal-kiro-sandbox` profile in enforce mode, the sandbox is unavailable and no command runs. Docker ignores `apparmor=web-terminal-kiro-sandbox` on a host without AppArmor, and the seccomp profile's `mount` rules are then limited by nothing.
 2. It runs kiro-cli's own bubblewrap probe, which asks for a fresh `/proc`. The image adds a PID namespace to every `bwrap` call, as kiro-cli's commands already have, so the probe tests the same `/proc` mount those commands need.
@@ -65,13 +65,13 @@ With `KIRO_CLI_SANDBOX=true`, the server checks the sandbox once at each contain
 
 The image keeps bubblewrap off `PATH`. With the setting on, the server puts a folder holding only a `bwrap` first on each tab's `PATH`, so kiro-cli finds that one before any other. When the check passed, that `bwrap` is bubblewrap. When it failed, that `bwrap` refuses every command, and kiro-cli reports its sandbox as unavailable.
 
-kiro-cli then says the system `bwrap` could not be loaded and suggests reinstalling it. In this image that message means the startup check failed, and the server log says why. This matters because kiro-cli reports its sandbox as on when its `bwrap` fails in most other ways, so a sandbox that cannot start would look on. That is [kirodotdev/Kiro#11941](https://github.com/kirodotdev/Kiro/issues/11941).
+kiro-cli then says the system `bwrap` could not be loaded and suggests reinstalling it. In this image that message means the last check failed, and the server log says why. This matters because kiro-cli reports its sandbox as on when its `bwrap` fails in most other ways, so a sandbox that cannot start would look on. That is [kirodotdev/Kiro#11941](https://github.com/kirodotdev/Kiro/issues/11941).
 
 `/healthz` carries the result in its `sandbox` field, on both 200 and 503 answers. It never decides whether the instance is healthy.
 
 | `sandbox` | Meaning |
 | --- | --- |
-| `off` | `KIRO_CLI_SANDBOX` is unset or off. No check ran. |
+| `off` | `KIRO_CLI_SANDBOX` is unset or off, or has a value the server cannot read. No check ran. |
 | `available` | A sandboxed command ran. The log shows `kiro-cli sandbox available`. |
 | `unavailable` | The container is not under the `web-terminal-kiro-sandbox` profile in enforce mode, or the sandboxed command failed. The log warns `kiro-cli sandbox unavailable` with the confinement it found or bubblewrap's own error. |
 

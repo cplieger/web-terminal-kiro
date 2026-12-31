@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
@@ -356,6 +357,43 @@ func (f fakeLookPath) look(string) (string, error) {
 }
 
 // Serial: capture.Default swaps the process-global logger.
+// The host takes the profile away while the server runs, and gives it back.
+func TestSandbox_followsWhatTheHostAllows(t *testing.T) {
+	records := capture.Default(t)
+	bad := fakeSandboxResult{err: errBwrap}
+	f := &fakeSandboxRun{results: []fakeSandboxResult{{}, {}, {}, {}, bad, bad, bad, bad, {}, {}}}
+	shim, attrs := fakeShim(t), shippedConfinement(t)
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := &sandbox{deps: &sandboxDeps{
+			probe:       sandboxProbe{run: f.run, shim: shim, workDir: "/ws", appArmorAttrs: attrs},
+			runUserRoot: root, refuseDir: "/refuse", uid: 4242,
+		}}
+		s.last.Store(new(startSandboxWith(t.Context(), true, s.deps)))
+		env := s.sessionEnv(func() []string { return []string{"PATH=/v"} })
+		ctx, stop := context.WithCancel(t.Context())
+		defer synctest.Wait()
+		defer stop()
+		go s.watch(ctx)
+		for hour, want := range []string{sandboxAvailable, sandboxAvailable, sandboxUnavailable, sandboxUnavailable, sandboxAvailable} {
+			if hour > 0 {
+				time.Sleep(sandboxCheckEvery)
+			}
+			synctest.Wait()
+			dir := filepath.Dir(shim)
+			if want == sandboxUnavailable {
+				dir = "/refuse"
+			}
+			if got := env(); s.state() != want || !slices.Equal(got, []string{"PATH=" + dir + ":/v"}) {
+				t.Errorf("after %d hours: %s, a new tab has %q, want %s and %s first", hour, s.state(), got, want, dir)
+			}
+		}
+	})
+	if up, down := records.CountExact(sandboxAvailableMsg), records.CountExact(sandboxUnavailableMsg); up != 2 || down != 1 {
+		t.Errorf("the log says %d times that it is available and %d times that it is not, want each change once: %q", up, down, records.Messages())
+	}
+}
+
 func TestStartSandboxWith(t *testing.T) {
 	newDeps := func(t *testing.T, f *fakeSandboxRun, stray fakeLookPath) *sandboxDeps {
 		return &sandboxDeps{
@@ -529,14 +567,14 @@ func TestParseSandboxOptIn(t *testing.T) {
 			if got := parseSandboxOptIn(); got != tc.want {
 				t.Errorf("parseSandboxOptIn() with %q = %v, want %v", tc.raw, got, tc.want)
 			}
-			if got := records.CountLevel(slog.LevelWarn, ""); got != tc.wantWarns {
-				t.Errorf("log = %q, want %d Warn", records.Messages(), tc.wantWarns)
+			if got := records.CountLevel(slog.LevelError, ""); got != tc.wantWarns {
+				t.Errorf("log = %q, want %d errors", records.Messages(), tc.wantWarns)
 			}
 			if tc.wantWarns > 0 && records.CountExact(sandboxOptInBadMsg) != 1 {
-				t.Errorf("log = %q, want the malformed-value Warn", records.Messages())
+				t.Errorf("log = %q, want the error for a malformed value", records.Messages())
 			}
 			if tc.raw == token && logContains(records, token) {
-				t.Errorf("log = %q carries the raw value; it must warn by name only", records.Messages())
+				t.Errorf("log = %q carries the raw value; it must give the name only", records.Messages())
 			}
 		})
 	}

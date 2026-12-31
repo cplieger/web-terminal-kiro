@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -76,15 +77,16 @@ const (
 	sandboxUnavailableMsg = "kiro-cli sandbox unavailable"
 	sandboxStrayBwrapMsg  = "a bwrap is on PATH while " + sandboxOptInKey + " is off; kiro-cli may report its sandbox as on while it cannot run a sandboxed command"
 	sandboxRunUserMsg     = "could not create the kiro-cli sandbox proxy directory, so the sandbox's \"common dependencies\" network mode will fail; \"block all\" and \"allow all\" still work"
-	sandboxOptInBadMsg    = "unparseable " + sandboxOptInKey + "; leaving the kiro-cli sandbox off (the default)"
+	sandboxOptInBadMsg    = "unparseable " + sandboxOptInKey + "; the kiro-cli sandbox is off, whatever was meant"
 )
 
-// parseSandboxOptIn reads KIRO_CLI_SANDBOX (default false). A malformed value
-// leaves the check off and warns by name only.
+// parseSandboxOptIn reads KIRO_CLI_SANDBOX (default false). A malformed value leaves the
+// sandbox off. That is an error, since whoever writes one there most likely wants it on,
+// and it is named without the value.
 func parseSandboxOptIn() bool {
 	on, _, err := envx.BoolStrict(envx.K(sandboxOptInKey))
 	if err != nil {
-		slog.Warn(sandboxOptInBadMsg, "hint", "use true, 1, yes or on to turn it on, or false, 0, no or off, in any letter case")
+		slog.Error(sandboxOptInBadMsg, "hint", "use true, 1, yes or on to turn it on, or false, 0, no or off, in any letter case")
 		return false
 	}
 	return on
@@ -223,7 +225,7 @@ func (p *sandboxProbe) runOne(ctx context.Context, filter []byte, args []string)
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:
-		err = fmt.Errorf("startup check interrupted: %w", errors.Join(ctx.Err(), err))
+		err = fmt.Errorf("check interrupted: %w", errors.Join(ctx.Err(), err))
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
 		err = fmt.Errorf("sandboxed command did not finish within %s: %w", sandboxProbeTimeout, errors.Join(runCtx.Err(), err))
 	}
@@ -252,8 +254,42 @@ type sandboxDeps struct {
 	uid       int
 }
 
-// sandboxRuntime is the startup check's verdict. Nothing recomputes it, so a
-// host-side AppArmor change after startup goes unseen until the next start.
+// sandboxCheckEvery is the time between two checks: the host can take away what the sandbox
+// needs while the server runs.
+const sandboxCheckEvery = time.Hour
+
+// sandbox holds the answer of the last check, by which each new tab goes.
+type sandbox struct {
+	deps *sandboxDeps
+	last atomic.Pointer[sandboxRuntime]
+}
+
+func (s *sandbox) state() string { return s.last.Load().state }
+
+func (s *sandbox) sessionEnv(base func() []string) func() []string {
+	return func() []string { return s.last.Load().sessionEnv(base)() }
+}
+
+// watch checks again until ctx ends and logs an answer that is another one than before.
+func (s *sandbox) watch(ctx context.Context) {
+	if s.state() == sandboxOff {
+		return
+	}
+	tick := time.NewTicker(sandboxCheckEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if v := s.deps.probe.check(ctx); ctx.Err() == nil && v.state != s.state() {
+			s.last.Store(new(s.deps.follow(&v)))
+		}
+	}
+}
+
+// sandboxRuntime is what follows from one check.
 type sandboxRuntime struct {
 	state string
 	// bwrapDir leads every tab's PATH so kiro-cli resolves its bwrap there; ""
@@ -261,17 +297,17 @@ type sandboxRuntime struct {
 	bwrapDir string
 }
 
-// startSandbox runs the startup check when the operator opted in and logs the
+// startSandbox runs the first check when the operator opted in and logs the
 // verdict. It blocks for at most two sandboxProbeTimeouts plus two
 // sandboxWaitDelays.
-func startSandbox(ctx context.Context, optIn bool, workDir, home string) sandboxRuntime {
+func startSandbox(ctx context.Context, optIn bool, workDir, home string) *sandbox {
 	kiroDir := ""
 	if home != "" {
 		if fi, err := os.Stat(filepath.Join(home, ".kiro")); err == nil && fi.IsDir() {
 			kiroDir = filepath.Join(home, ".kiro")
 		}
 	}
-	return startSandboxWith(ctx, optIn, &sandboxDeps{
+	s := &sandbox{deps: &sandboxDeps{
 		probe: sandboxProbe{
 			run:           runSandboxCommand,
 			shim:          filepath.Join(sandboxBinDir, "bwrap"),
@@ -283,7 +319,9 @@ func startSandbox(ctx context.Context, optIn bool, workDir, home string) sandbox
 		refuseDir:   sandboxRefuseDir,
 		lookPath:    exec.LookPath,
 		uid:         os.Getuid(),
-	})
+	}}
+	s.last.Store(new(startSandboxWith(ctx, optIn, s.deps)))
+	return s
 }
 
 func startSandboxWith(ctx context.Context, optIn bool, deps *sandboxDeps) sandboxRuntime {
@@ -291,7 +329,11 @@ func startSandboxWith(ctx context.Context, optIn bool, deps *sandboxDeps) sandbo
 		warnStrayBwrap(deps.lookPath)
 		return sandboxRuntime{state: sandboxOff}
 	}
-	v := deps.probe.check(ctx)
+	return deps.follow(new(deps.probe.check(ctx)))
+}
+
+// follow logs v and answers what a tab gets by it.
+func (deps *sandboxDeps) follow(v *sandboxVerdict) sandboxRuntime {
 	if v.state != sandboxAvailable {
 		slog.Warn(sandboxUnavailableMsg,
 			"error", v.err,

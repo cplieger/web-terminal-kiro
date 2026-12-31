@@ -1060,9 +1060,9 @@ func depsWithTools(state string, known bool, n int) *routeDeps {
 	return d
 }
 
-// withSandbox sets the startup check's state on deps.
+// withSandbox sets the state of the last check on deps.
 func withSandbox(d *routeDeps, state string) *routeDeps {
-	d.sandbox = state
+	d.sandbox = func() string { return state }
 	return d
 }
 
