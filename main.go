@@ -291,6 +291,7 @@ const shutdownGrace = 5 * time.Second
 // change to the log surface.
 const (
 	stageWorkDir = "work_dir" // the /workspace mount is absent, cannot be entered or is not a directory
+	stageConfig  = "config"   // another server runs on the /config mount
 	stageStatic  = "static"   // the embedded static tree is unusable
 	stageListen  = "listen"   // the listener could not bind
 	stageServe   = "serve"    // the HTTP server exited with an error
@@ -412,6 +413,11 @@ func run() error {
 		return err
 	}
 	scrollback := resolveScrollback()
+	release, err := holdConfig(baseCtx, configMountDir, configLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	// One read of the tools root, for toolbelt (ConfigDir and ToolsDir) and the
 	// kiro-cli install manager (Root). Empty outside the container.
