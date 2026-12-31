@@ -53,13 +53,12 @@ type tabStore struct {
 	nonDurable bool
 }
 
-// newTabStore returns the store for configDir, or nil when configDir is not a directory.
-func newTabStore(configDir string) *tabStore {
-	fi, err := os.Stat(configDir)
-	if err != nil || !fi.IsDir() {
+// newTabStore returns the store in the file name of configDir, or nil without one.
+func newTabStore(configDir, name string) *tabStore {
+	if name == "" {
 		return nil
 	}
-	s := &tabStore{dir: configDir, path: filepath.Join(configDir, tabsFileName), rename: renameNoReplace}
+	s := &tabStore{dir: configDir, path: filepath.Join(configDir, name), rename: renameNoReplace}
 	s.write = s.writeFile
 	return s
 }

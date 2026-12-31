@@ -467,9 +467,15 @@ func run() error {
 	var ready atomic.Bool
 
 	// The saved tab set, read before anything can save over it.
-	store := newTabStore(configMountDir)
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		slog.Warn("the mounts cannot be read, so two servers on this folder may find each other's tabs", "error", err)
+	}
+	tabsFile, releaseTabs := holdTabs(baseCtx, configMountDir, workspaceName(string(mounts), workDir), tabsLockWait)
+	defer releaseTabs()
+	store := newTabStore(configMountDir, tabsFile)
 	if store == nil {
-		slog.Info("tab restore off: no /config mount", "path", configMountDir)
+		slog.Info("tab restore off: no folder to keep the tabs in", "path", configMountDir)
 	}
 	set, restoreOK := store.load(baseCtx)
 
