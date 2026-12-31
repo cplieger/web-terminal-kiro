@@ -61,10 +61,10 @@ func TestStart_engineStartFailure(t *testing.T) {
 		t.Errorf("state after failed engine start = %q, want %q", got, "degraded")
 	}
 	rt.Stop()
-	if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
+	if got := records.CountLevel(slog.LevelError, "tools.engine.start_failed"); got != 1 {
 		t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelError, "the tools engine cannot use a directory"); got != 0 {
+	if got := records.CountLevel(slog.LevelError, "tools.engine.folder_refused"); got != 0 {
 		t.Errorf("log = %q, want no per-root integrity line for a schema failure (got %d); errors.As must find nothing outside the ErrRootIntegrity class", records.Messages(), got)
 	}
 }
@@ -236,7 +236,7 @@ func TestStart_bootConvergenceLiftsGate(t *testing.T) {
 // a tab, and one line names the directory and why. Serial: mutates the global default
 // logger.
 func TestStart_unusableFolderDegrades(t *testing.T) {
-	const perPathMsg = "the tools engine cannot use a directory"
+	const perPathMsg = "tools.engine.folder_refused"
 
 	for name, tc := range map[string]struct {
 		// unfit makes the tools root at path, or something beneath it, unusable.
@@ -298,7 +298,7 @@ func TestStart_unusableFolderDegrades(t *testing.T) {
 				}
 			}
 
-			if got := records.CountLevel(slog.LevelError, "tools engine failed to start"); got != 1 {
+			if got := records.CountLevel(slog.LevelError, "tools.engine.start_failed"); got != 1 {
 				t.Errorf("log = %q, want exactly one failed-to-start Error (got %d)", records.Messages(), got)
 			}
 			// One unfit directory gives ONE line naming it: the shared root, which
@@ -396,7 +396,7 @@ func TestStart_emptyManifestSkipsGate(t *testing.T) {
 // its own Warn without emitting the no-LSP nudge. Serial: mutates the
 // process-global default logger.
 func TestWarnIfNoLSPEnabled(t *testing.T) {
-	const warnMsg = "no language servers enabled"
+	const warnMsg = "tools.language_servers.none"
 
 	// Returns the engine and the RESOLVED manifest path, which is both what
 	// warnIfNoLSPEnabled must echo in its `manifest` field and the file the
@@ -450,7 +450,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		// file the engine reads: the resolved path, never a spelled-out one.
 		// AttrValue (substring), not AttrValueExact: warnMsg is the stable prefix
 		// the count assertions key on, while the emitted message carries a
-		// "; kiro code intelligence will be limited" tail.
+		// tail.
 		if got, ok := records.AttrValue(warnMsg, "manifest"); !ok || got != manifestPath {
 			t.Errorf("manifest attr = %q (present=%t), want %q; the nudge must name the manifest the engine reads, not a hardcoded path", got, ok, manifestPath)
 		}
@@ -471,7 +471,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		if got := records.CountLevel(slog.LevelWarn, warnMsg); got != 0 {
 			t.Errorf("log = %q; the held manifest enables gopls, so the nudge must stay silent (got %d)", records.Messages(), got)
 		}
-		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
+		const readFailMsg = "tools.language_servers.unknown"
 		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 0 {
 			t.Errorf("log = %q; Inventory answers the held manifest, so no read-failure Warn (got %d)", records.Messages(), got)
 		}
@@ -486,7 +486,7 @@ func TestWarnIfNoLSPEnabled(t *testing.T) {
 		}
 		records := capture.Default(t)
 		warnIfNoLSPEnabled(eng, manifestPath)
-		const readFailMsg = "tools: inventory read failed; cannot tell whether a language server is enabled"
+		const readFailMsg = "tools.language_servers.unknown"
 		if got := records.CountLevel(slog.LevelWarn, readFailMsg); got != 1 {
 			t.Errorf("log = %q, want exactly one read-failure Warn (got %d)", records.Messages(), got)
 		}
@@ -540,7 +540,7 @@ func TestAwaitBootConvergence_waitFailureLiftsGateDegraded(t *testing.T) {
 	if len(verdicts) != 1 || verdicts[0] != "degraded" {
 		t.Fatalf("verdicts = %v, want exactly one \"degraded\" (the syncing gate must lift even when the job outcome is unknowable)", verdicts)
 	}
-	if got := records.CountLevel(slog.LevelWarn, "boot reconcile wait failed"); got != 1 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.first_install.unknown"); got != 1 {
 		t.Errorf("log = %q, want exactly one wait-failed Warn (got %d)", records.Messages(), got)
 	}
 }
@@ -689,10 +689,10 @@ func TestAwaitBootConvergence_cancellationIsNotAToolFailure(t *testing.T) {
 		t.Fatalf("verdicts = %v, want exactly one %q; the syncing gate must lift on a cancelled boot pass too",
 			verdicts, Degraded)
 	}
-	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
+	if got := records.CountLevel(slog.LevelInfo, "tools.first_install.cancelled"); got != 1 {
 		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelWarn, "boot reconcile finished degraded"); got != 0 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.first_install.failed"); got != 0 {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a tool failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
@@ -741,11 +741,11 @@ func TestAwaitBootConvergence_anOperatorCancelSkipsTheTail(t *testing.T) {
 	if !slices.Equal(verdicts, []string{Degraded}) {
 		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, Degraded)
 	}
-	if got := records.CountLevel(slog.LevelInfo, "boot convergence cancelled"); got != 1 {
+	if got := records.CountLevel(slog.LevelInfo, "tools.first_install.cancelled"); got != 1 {
 		t.Errorf("log = %q, want exactly one cancellation Info (got %d)", records.Messages(), got)
 	}
 	// sleepytool is no language server, so a tail that ran would log the nudge.
-	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.language_servers.none"); got != 0 {
 		t.Errorf("log = %q; the language-server check ran after a cancelled boot pass (got %d)", records.Messages(), got)
 	}
 	// Shutdown returns once every job change queued so far reached the
@@ -794,7 +794,7 @@ func TestAwaitBootConvergence_aStopDuringTheTailIsQuiet(t *testing.T) {
 	if !slices.Equal(verdicts, []string{toolsStateOK}) {
 		t.Fatalf("verdicts = %v, want exactly one %q", verdicts, toolsStateOK)
 	}
-	for _, msg := range []string{"update pass not enqueued", "inventory read failed", "no language servers enabled"} {
+	for _, msg := range []string{"tools.first_update.not_queued", "tools.language_servers.unknown", "tools.language_servers.none"} {
 		if got := records.CountLevel(slog.LevelWarn, msg); got != 0 {
 			t.Errorf("log = %q; a stop during the tail is not a fault, but %q fired %d time(s)", records.Messages(), msg, got)
 		}
@@ -849,14 +849,14 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 	if !slices.Equal(verdicts, []string{Degraded}) {
 		t.Fatalf("verdicts = %v, want exactly one %q; the syncing gate must lift at shutdown too", verdicts, Degraded)
 	}
-	if got := records.CountLevel(slog.LevelInfo, "boot convergence abandoned at shutdown"); got != 1 {
+	if got := records.CountLevel(slog.LevelInfo, "tools.first_install.stopped"); got != 1 {
 		t.Errorf("log = %q, want exactly one shutdown Info (got %d)", records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelWarn, "boot reconcile wait failed"); got != 0 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.first_install.unknown"); got != 0 {
 		t.Errorf("log = %q; a shutdown cancellation must not be reported as a wait failure -- that Warn is the false broken-install alert on every deploy (got %d)",
 			records.Messages(), got)
 	}
-	if got := records.CountLevel(slog.LevelWarn, "no language servers enabled"); got != 0 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.language_servers.none"); got != 0 {
 		t.Errorf("log = %q; the post-convergence tail must be skipped at shutdown, but the language-server check ran (got %d)",
 			records.Messages(), got)
 	}
@@ -876,7 +876,7 @@ func TestAwaitBootConvergence_shutdownAbandonsWithoutTheTail(t *testing.T) {
 // "tools installing" that the gate is closed, since when, and which toolbelt job
 // to correlate. Serial: swaps the default logger.
 func TestStart_logsTheGatedWindowOpening(t *testing.T) {
-	const msg = "tools: boot convergence started"
+	const msg = "tools.first_install.started"
 	records := capture.Default(t)
 	dir := t.TempDir()
 
@@ -890,7 +890,7 @@ func TestStart_logsTheGatedWindowOpening(t *testing.T) {
 		t.Fatalf("log = %q, want exactly one %q Info (got %d); without it a 503 \"tools installing\" answer has no record of when the gate closed",
 			records.Messages(), msg, got)
 	}
-	if got, ok := records.AttrValue(msg, "job"); !ok || got == "" {
+	if got, ok := records.AttrValue(msg, "job_id"); !ok || got == "" {
 		t.Errorf("gated-window record job = %q (present=%v), want the toolbelt job id the engine's own job warnings carry", got, ok)
 	}
 
@@ -903,7 +903,7 @@ func TestStart_logsTheGatedWindowOpening(t *testing.T) {
 	}
 	// The convergence goroutine logs the language-server nudge after lifting the gate.
 	// Wait for it, or that record lands in a later test's log capture.
-	for records.CountLevel(slog.LevelWarn, "no language servers enabled") == 0 {
+	for records.CountLevel(slog.LevelWarn, "tools.language_servers.none") == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("the post-convergence language-server nudge never logged")
 		}
@@ -920,7 +920,7 @@ func TestStart_logsTheGatedWindowOpening(t *testing.T) {
 // Serial: capture.Default mutates the process-global default logger, and t.Setenv
 // forbids t.Parallel.
 func TestWarnIfToolsBinUnreachable(t *testing.T) {
-	const warnMsg = "the tools tree is not on PATH: every tool the manifest installs will be invisible to kiro-cli and to terminal sessions, even though /healthz will report tools=ok"
+	const warnMsg = "tools.folder.not_on_path"
 
 	t.Run("tools bin on PATH stays silent", func(t *testing.T) {
 		toolsDir := t.TempDir()
@@ -973,7 +973,7 @@ func TestStart_withoutAFolder(t *testing.T) {
 		t.Errorf("Set = %v", err)
 	}
 	rt.Stop()
-	if got := records.CountLevel(slog.LevelWarn, "tools engine disabled"); got != 1 {
+	if got := records.CountLevel(slog.LevelWarn, "tools.engine.off"); got != 1 {
 		t.Errorf("log = %q, want one warning", records.Messages())
 	}
 }

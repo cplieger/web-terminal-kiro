@@ -27,7 +27,7 @@ func sweepStaleKiroLocks(ctx context.Context, sessionsRoot string) {
 	}
 	proc, err := readProcView(procRoot)
 	if err != nil {
-		slog.Warn("kiro session locks: /proc is unreadable; stale locks were not cleared", "error", err)
+		slog.Warn("kiro.locks.processes_unreadable", "detail", "Nobody can tell which locks of conversations are stale, so all stay.", "error", err)
 		return
 	}
 	sweepKiroLocks(ctx, sessionsRoot, proc)
@@ -41,7 +41,7 @@ func sweepKiroLocks(ctx context.Context, sessionsRoot string, proc procView) {
 	hashDirs, err := os.ReadDir(sessionsRoot)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) { // absent before kiro-cli's first session
-			slog.Warn("kiro session locks: the session store is unreadable; stale locks were not cleared",
+			slog.Warn("kiro.locks.store_unreadable", "detail", "Stale locks of conversations stay, so a conversation may refuse to open.",
 				"dir", sessionsRoot, "error", err)
 		}
 		return
@@ -60,7 +60,7 @@ func sweepKiroLocks(ctx context.Context, sessionsRoot string, proc procView) {
 		}
 	}
 	if t.cleared > 0 {
-		slog.Info("kiro session locks: cleared the locks of processes that no longer run", "cleared", t.cleared)
+		slog.Info("kiro.locks.cleared", "detail", "Locks of conversations were removed, since their programs no longer run.", "cleared", t.cleared)
 	}
 }
 
@@ -103,7 +103,7 @@ func (t *lockSweepTally) sweepV2Dir(ctx context.Context, dir string) {
 func (t *lockSweepTally) clear(ctx context.Context, path string) {
 	switch removed, err := clearStaleKiroLock(ctx, path, t.proc); {
 	case err != nil:
-		slog.Warn("kiro session locks: kept a lock that could not be judged or removed; its conversation may refuse to open",
+		slog.Warn("kiro.lock.kept", "detail", "This lock of a conversation could not be judged or removed, so the conversation may refuse to open.",
 			"path", path, "error", err)
 	case removed:
 		t.cleared++
@@ -111,7 +111,7 @@ func (t *lockSweepTally) clear(ctx context.Context, path string) {
 }
 
 func warnLocksUnchecked(dir string, err error) {
-	slog.Warn("kiro session locks: a session dir is unreadable; its locks were not checked", "dir", dir, "error", err)
+	slog.Warn("kiro.locks.folder_unreadable", "detail", "The locks of conversations in this folder stay.", "dir", dir, "error", err)
 }
 
 // clearStaleKiroLock removes the kiro-cli session lock at path when proc.lockHeld judges

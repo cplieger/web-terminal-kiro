@@ -483,7 +483,7 @@ func TestSweepStaleKiroLocks(t *testing.T) {
 				t.Errorf("no warning names %s, got log %q", p, got)
 			}
 		}
-		const msg = "kept a lock that could not be judged or removed"
+		const msg = "kiro.lock.kept"
 		if n := strings.Count(got, msg); n != 2 || strings.Contains(got, "cleared=") {
 			t.Errorf("want two %q records and no cleared summary, got log %q", msg, got)
 		}
@@ -493,7 +493,7 @@ func TestSweepStaleKiroLocks(t *testing.T) {
 		logs := capturedLog(t)
 		root := plantFile(t, filepath.Join(t.TempDir(), "sessions"), "not a dir")
 		sweepKiroLocks(t.Context(), root, capturedView(t))
-		if !strings.Contains(logs.String(), "the session store is unreadable") {
+		if !strings.Contains(logs.String(), "kiro.locks.store_unreadable") {
 			t.Errorf("want the unreadable-store Warn, got log %q", logs.String())
 		}
 	})
@@ -513,7 +513,7 @@ func TestSweepStaleKiroLocks(t *testing.T) {
 				t.Errorf("a sweep that could not read /proc removed %s", p)
 			}
 		}
-		if !strings.Contains(logs.String(), "/proc is unreadable") {
+		if !strings.Contains(logs.String(), "kiro.locks.processes_unreadable") {
 			t.Errorf("want the unreadable-/proc Warn, got log %q", logs.String())
 		}
 	})

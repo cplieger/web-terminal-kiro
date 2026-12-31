@@ -64,6 +64,7 @@ A proxy that spoke to port `9848` without encryption gets an answer no more. Poi
 - `/healthz` moved to port `9850`, with the same answer. Publish that port if something outside the host asks for it.
 - A script needs an [API key](configuration.md#api-keys). The calls have new addresses, which your server describes at `/api/reference`: `/api/terminals` in place of `/api/sessions`, and `/api/terminals/{id}/open` in place of `/ws?session=<id>`.
 - Kiro in a tab needs a key too when it is to call the server.
+- Each line of the log has a fixed name, such as `sandbox.check.failed`, in place of a sentence. If you search the log or alert on it, take the name from [Log lines](logs.md).
 
 ## Going back
 

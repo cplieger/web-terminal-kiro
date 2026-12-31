@@ -311,7 +311,7 @@ func TestAKiroThatEndsAtOnceIsInTheLog(t *testing.T) {
 	h.Start()
 	h.SetUp()
 	h.Open(h.Key("everything", all...))
-	h.WaitFor("msg=\"session process exited almost immediately after start")
+	h.WaitFor("msg=kiro.tab.ended_early")
 }
 
 // Neither of these variables is set by the app: with one of the first a kiro-cli reports no

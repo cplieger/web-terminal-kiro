@@ -104,11 +104,11 @@ func (i *Install) Rescan(ctx context.Context) (ok, done bool) {
 	}
 	if !ok {
 		_, why := i.ready()
-		attrs := []any{"reason", cmp.Or(why, Unavailable)}
+		attrs := []any{"detail", "No kiro-cli on this server can be used.", "reason", cmp.Or(why, Unavailable)}
 		if err != nil {
 			attrs = append(attrs, "error", err)
 		}
-		slog.WarnContext(ctx, "kiro-cli rescan found no usable version", attrs...)
+		slog.WarnContext(ctx, "kiro.rescan.nothing_found", attrs...)
 	}
 	return ok, true
 }
@@ -170,7 +170,7 @@ func Start(ctx context.Context, p Pins) *Install {
 	none := func() []string { return nil }
 	unknown := func() string { return "" }
 	if p.Version == "" || p.Root == "" {
-		slog.WarnContext(ctx, "no kiro-cli pins in the environment: resolving kiro-cli by bare name and installing nothing",
+		slog.WarnContext(ctx, "kiro.version.not_named", "detail", "No version of kiro-cli is named, so the one on PATH is used and none is installed.",
 			"hint", "expected outside the container (bare `go run`); in the image entrypoint.sh exports KIRO_CLI_VERSION, both digests and KIRO_CLI_TOOLS_DIR")
 		return &Install{
 			path: func() string { return kiroName }, version: unknown, env: none,
@@ -179,7 +179,7 @@ func Start(ctx context.Context, p Pins) *Install {
 	}
 	mgr, err := pin.New(kiroInstallConfig(&p))
 	if err != nil {
-		slog.ErrorContext(ctx, "kiro-cli install manager could not be built from the exported pins; no version can be installed, so sessions stay gated",
+		slog.ErrorContext(ctx, "kiro.install.not_set_up", "detail", "No kiro-cli can be installed, so no tab starts.",
 			"error", err,
 			"hint", "this is an image defect: check the KIRO_CLI_VERSION / KIRO_CLI_SHA256 / KIRO_CLI_SHA256_ARM64 literals in entrypoint.sh")
 		return &Install{

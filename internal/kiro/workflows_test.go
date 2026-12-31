@@ -782,7 +782,7 @@ func TestWorkflowWatchTolerates(t *testing.T) {
 		if got := f.watch.mark("tab1").State; got != workflowMarkWorking {
 			t.Errorf("mark(tab1).State = %q, want %q", got, workflowMarkWorking)
 		}
-		if out := logged.String(); strings.Contains(out, "could not be stat'ed") {
+		if out := logged.String(); strings.Contains(out, "kiro.workflow.state_unreachable") {
 			t.Errorf("logged %q, want silence: a directory holding no run state is the normal case", out)
 		}
 	})
@@ -803,7 +803,7 @@ func TestWorkflowWatchTolerates(t *testing.T) {
 		if got := f.watch.mark("tab1").State; got != workflowMarkWorking {
 			t.Errorf("mark(tab1).State = %q, want %q: the scan must carry on past a hash dir with no runs", got, workflowMarkWorking)
 		}
-		if out := logged.String(); strings.Contains(out, "workflow store unreadable") {
+		if out := logged.String(); strings.Contains(out, "kiro.workflow.store_unreadable") {
 			t.Errorf("logged %q, want silence: an absent workflows/ is the normal case", out)
 		}
 	})
@@ -818,7 +818,7 @@ func TestWorkflowWatchTolerates(t *testing.T) {
 		if got := f.watch.mark("tab1"); got != (workflowMark{}) {
 			t.Errorf("mark(tab1) = %+v, want the zero mark", got)
 		}
-		if out := logged.String(); strings.Contains(out, "session store unreadable") {
+		if out := logged.String(); strings.Contains(out, "kiro.workflow.conversations_unreadable") {
 			t.Errorf("logged %q, want silence: no session store exists before kiro-cli writes its first session", out)
 		}
 	})
@@ -1001,7 +1001,7 @@ func TestWorkflowWatchWarnsOncePerUnknownStatus(t *testing.T) {
 	if got := f.watch.mark("tab1"); got != (workflowMark{}) {
 		t.Errorf("mark(tab1) = %+v, want the zero mark: an unknown status defaults to absent, never to lit", got)
 	}
-	const record = "unrecognized workflow run status"
+	const record = "kiro.workflow.status_unknown"
 	if got := strings.Count(logged.String(), record); got != 1 {
 		t.Errorf("logged %d records naming %q, want exactly 1:\n%s", got, record, logged.String())
 	}
@@ -1055,7 +1055,7 @@ func TestWorkflowWatchRecordsTheChangeAndNotTheTabID(t *testing.T) {
 	f.watch.pass(t.Context(), tabs)
 
 	out := logged.String()
-	if !strings.Contains(out, "published set changed") {
+	if !strings.Contains(out, "kiro.workflow.marks_changed") {
 		t.Errorf("logged %q, want one record of the change", out)
 	}
 	if strings.Contains(out, string(tab)) {
@@ -1067,7 +1067,7 @@ func TestWorkflowWatchRecordsTheChangeAndNotTheTabID(t *testing.T) {
 
 	before := len(out)
 	f.watch.pass(t.Context(), tabs)
-	if extra := logged.String()[before:]; strings.Contains(extra, "published set changed") {
+	if extra := logged.String()[before:]; strings.Contains(extra, "kiro.workflow.marks_changed") {
 		t.Errorf("a second pass over an unchanged set logged %q, want silence at one line every two seconds", extra)
 	}
 }

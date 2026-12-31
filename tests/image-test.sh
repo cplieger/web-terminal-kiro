@@ -250,7 +250,7 @@ turn_on() {
   body=$(docker exec "$1" jq -c '{value: (.value | .sandbox = true)}' /tmp/kiro.json)
   call "$1" PUT /settings/kiro -H "If-Match: $tag" -H 'Content-Type: application/json' -d "$body" -o /dev/null \
     || fail "$1: the sandbox could not be turned on"
-  wait_for_log "$1" 'kiro-cli sandbox ' || fail "$1: no verdict on the sandbox after it was turned on"
+  wait_for_log "$1" 'sandbox.check.' || fail "$1: no verdict on the sandbox after it was turned on"
 }
 
 # sandbox_state <name> prints the sandbox state /healthz reports. The 503
@@ -345,9 +345,9 @@ start_server "$p" "${profile_args[@]}"
 turn_on "$p"
 state=$(sandbox_state "$p")
 [ "$state" = available ] || fail "under the shipped profiles /healthz reports sandbox \"$state\", want available"
-wait_for_log "$p" 'kiro-cli sandbox available' || fail "no 'kiro-cli sandbox available' log line under the shipped profiles"
+wait_for_log "$p" 'sandbox.check.passed' || fail "no 'sandbox.check.passed' log line under the shipped profiles"
 log=$(docker logs "$p" 2>&1) || fail "could not read the log of $p"
-proc=$(sed -n '/kiro-cli sandbox available/{s/.*proc=\([a-z]*\).*/\1/p;q;}' <<<"$log")
+proc=$(sed -n '/sandbox.check.passed/{s/.*proc=\([a-z]*\).*/\1/p;q;}' <<<"$log")
 # The profile refuses a fresh /proc, so kiro-cli's commands get an empty one.
 [ "$proc" = tmpfs ] || fail "the available log line carries proc mode \"$proc\", want tmpfs"
 [ "$(docker exec "$p" stat -c %a /run/user/0)" = 700 ] || fail "/run/user/0 is missing or not mode 700"
@@ -400,10 +400,10 @@ start_server "$c" "${profile_args[@]}" --cap-add SYS_ADMIN
 turn_on "$c"
 state=$(sandbox_state "$c")
 [ "$state" = available ] || fail "with cap_add SYS_ADMIN /healthz reports sandbox \"$state\", want available"
-wait_for_log "$c" 'kiro-cli sandbox available' || fail "no 'kiro-cli sandbox available' log line with cap_add SYS_ADMIN"
+wait_for_log "$c" 'sandbox.check.passed' || fail "no 'sandbox.check.passed' log line with cap_add SYS_ADMIN"
 # Without the shim's --unshare-pid, kiro-cli's probe would bind the
 # container's /proc here and pick a fresh /proc no command can mount.
-log_has "$c" 'kiro-cli sandbox available' 'proc=tmpfs' \
+log_has "$c" 'sandbox.check.passed' 'proc=tmpfs' \
   || fail "with cap_add SYS_ADMIN the available log line does not carry proc=tmpfs"
 docker rm -f "$c" >/dev/null
 
@@ -427,16 +427,16 @@ for pair in "$r:$aa_name (enforce)" "$u:unconfined"; do
   turn_on "$arm"
   state=$(sandbox_state "$arm")
   [ "$state" = unavailable ] || fail "$arm: under AppArmor \"$label\" /healthz reports sandbox \"$state\", want unavailable"
-  wait_for_log "$arm" 'kiro-cli sandbox unavailable' || fail "$arm: no 'kiro-cli sandbox unavailable' warning under AppArmor \"$label\""
-  log_has "$arm" 'kiro-cli sandbox unavailable' 'AppArmor confines the container as' "$label" \
+  wait_for_log "$arm" 'sandbox.check.failed' || fail "$arm: no 'sandbox.check.failed' warning under AppArmor \"$label\""
+  log_has "$arm" 'sandbox.check.failed' 'AppArmor confines the container as' "$label" \
     || fail "$arm: the unavailable warning does not name the AppArmor confinement \"$label\""
   docker rm -f "$arm" >/dev/null
 done
 turn_on "$s"
 state=$(sandbox_state "$s")
 [ "$state" = unavailable ] || fail "under Docker's default seccomp profile /healthz reports sandbox \"$state\", want unavailable"
-wait_for_log "$s" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under Docker's default seccomp profile"
-log_has "$s" 'kiro-cli sandbox unavailable' 'output="bwrap: ' \
+wait_for_log "$s" 'sandbox.check.failed' || fail "no 'sandbox.check.failed' warning under Docker's default seccomp profile"
+log_has "$s" 'sandbox.check.failed' 'output="bwrap: ' \
   || fail "under Docker's default seccomp profile the unavailable warning does not carry bwrap's own error"
 docker rm -f "$s" >/dev/null
 
@@ -453,8 +453,8 @@ start_server "$f" --security-opt "seccomp=$tmp/no-filter-load.json" --security-o
 turn_on "$f"
 state=$(sandbox_state "$f")
 [ "$state" = unavailable ] || fail "under a seccomp profile refusing PR_SET_SECCOMP /healthz reports sandbox \"$state\", want unavailable"
-wait_for_log "$f" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under a seccomp profile refusing PR_SET_SECCOMP"
-log_has "$f" 'kiro-cli sandbox unavailable' 'prctl(PR_SET_SECCOMP)' \
+wait_for_log "$f" 'sandbox.check.failed' || fail "no 'sandbox.check.failed' warning under a seccomp profile refusing PR_SET_SECCOMP"
+log_has "$f" 'sandbox.check.failed' 'prctl(PR_SET_SECCOMP)' \
   || fail "under a seccomp profile refusing PR_SET_SECCOMP the unavailable warning does not carry bwrap's prctl error"
 sandboxed "$f" block true || fail "control: a sandboxed command without a filter failed under the profile refusing only PR_SET_SECCOMP"
 docker rm -f "$f" >/dev/null
@@ -472,10 +472,10 @@ start_server "$d" -v "$tmp/stray:/opt/stray:ro" -e PATH="/opt/stray:$image_path"
 turn_on "$d"
 state=$(sandbox_state "$d")
 [ "$state" = unavailable ] || fail "under Docker's default profiles /healthz reports sandbox \"$state\", want unavailable"
-wait_for_log "$d" 'kiro-cli sandbox unavailable' || fail "no 'kiro-cli sandbox unavailable' warning under Docker's defaults"
-log_has "$d" 'kiro-cli sandbox unavailable' 'AppArmor confines the container as' 'docker-default (enforce)' \
+wait_for_log "$d" 'sandbox.check.failed' || fail "no 'sandbox.check.failed' warning under Docker's defaults"
+log_has "$d" 'sandbox.check.failed' 'AppArmor confines the container as' 'docker-default (enforce)' \
   || fail "under Docker's defaults the unavailable warning does not name the AppArmor confinement \"docker-default (enforce)\""
-wait_for_log "$d" 'a bwrap is on PATH while' \
+wait_for_log "$d" 'sandbox.bwrap.unexpected' \
   || fail "no warning about the bwrap on PATH from before the sandbox was turned on"
 [ "$(docker exec "$d" sh -c 'command -v bwrap')" = /opt/stray/bwrap ] \
   || fail "the stray bwrap is not on the container's PATH, so the next checks prove nothing"
@@ -505,7 +505,7 @@ start_server "$o" "${profile_args[@]}"
 state=$(sandbox_state "$o")
 [ "$state" = off ] || fail "with the setting off /healthz reports sandbox \"$state\", want off"
 wait_for_log "$o" 'app.service.ready' || fail "the server never logged that it is ready"
-if log_has "$o" 'kiro-cli sandbox'; then
+if log_has "$o" 'sandbox.check.'; then
   fail "the server logged a sandbox verdict with the sandbox off"
 fi
 docker rm -f "$o" >/dev/null

@@ -71,10 +71,10 @@ const (
 )
 
 const (
-	availableMsg   = "kiro-cli sandbox available"
-	unavailableMsg = "kiro-cli sandbox unavailable"
-	strayBwrapMsg  = "a bwrap is on PATH while the command sandbox is off; kiro-cli may report its sandbox as on while it cannot run a sandboxed command"
-	runUserMsg     = "could not create the kiro-cli sandbox proxy directory, so the sandbox's \"common dependencies\" network mode will fail; \"block all\" and \"allow all\" still work"
+	availableMsg   = "sandbox.check.passed"
+	unavailableMsg = "sandbox.check.failed"
+	strayBwrapMsg  = "sandbox.bwrap.unexpected"
+	runUserMsg     = "sandbox.network_folder.not_created"
 )
 
 // kasProbeArgs and shapeArgs mirror kiro-cli's own bwrap probe and the
@@ -382,16 +382,16 @@ func start(c Choice, on *host) *Sandbox {
 // follow logs v and answers what a tab gets by it.
 func (deps *host) follow(v *verdict) outcome {
 	if v.state != Available {
-		slog.Warn(unavailableMsg,
+		slog.Warn(unavailableMsg, "detail", "The sandbox does not work on this host, so Kiro cannot run commands.",
 			"error", v.err,
 			"output", v.output,
 			"hint", "in a new tab, every bwrap kiro-cli finds refuses to run, so it reports its sandbox as unavailable; the container usually lacks the seccomp and AppArmor profiles in the README section \"Turning on the command sandbox\"")
 		return outcome{state: Unavailable, bwrapDir: deps.refuseDir}
 	}
-	slog.Info(availableMsg, "proc", v.proc)
+	slog.Info(availableMsg, "detail", "Kiro's commands run in the sandbox.", "proc", v.proc)
 	dir := filepath.Join(deps.runUserRoot, strconv.Itoa(deps.uid))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		slog.Warn(runUserMsg, "path", dir, "error", err)
+		slog.Warn(runUserMsg, "detail", "The network mode \"common dependencies\" of the sandbox does not work. \"Block all\" and \"allow all\" do.", "path", dir, "error", err)
 	}
 	return outcome{state: Available, bwrapDir: filepath.Dir(deps.probe.shim)}
 }
@@ -406,7 +406,7 @@ func warnStrayBwrap(lookPath func(string) (string, error)) {
 	if path == "" {
 		return
 	}
-	slog.Warn(strayBwrapMsg, "path", path,
+	slog.Warn(strayBwrapMsg, "detail", "The sandbox is off, and yet a bwrap is on PATH. Kiro can say that it is on, while no command runs.", "path", path,
 		"hint", "remove that bwrap, or turn the command sandbox on in the settings, so that the server checks it and a tab finds only a bwrap that passed")
 }
 

@@ -55,15 +55,15 @@ func judgeHome(home string) string {
 	reach, err := filesafe.CheckDataDir(home)
 	switch {
 	case errors.Is(err, filesafe.ErrNotOwned):
-		slog.Warn("another account can reach the folder with your sign-ins and keys",
+		slog.Warn("kiro.home.reachable", "detail", "Another account can reach the folder with your sign-ins and keys.",
 			"dir", home, "reach", "directory owned by another account", "hint", homeHint)
 		return unproven
 	case err != nil:
-		slog.Warn("who can reach the folder with your sign-ins and keys could not be found out",
+		slog.Warn("kiro.home.reach_unknown", "detail", "Nobody can tell who reaches the folder with your sign-ins and keys.",
 			"dir", home, "error", err, "hint", homeHint)
 		return unproven
 	case reach != nil:
-		slog.Warn("another account can reach the folder with your sign-ins and keys",
+		slog.Warn("kiro.home.reachable", "detail", "Another account can reach the folder with your sign-ins and keys.",
 			"dir", home, "reach", reach.String(), "hint", homeHint)
 		return grantOf(reach)
 	}

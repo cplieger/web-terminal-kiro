@@ -112,19 +112,19 @@ func TestTabRestorer_plan(t *testing.T) {
 		name, alias, recordID, log string
 		wantAlias                  string
 	}{
-		{name: "a missing record", rec: localRecord(resumeA), alias: resumeA, log: "kiro session record missing"},
-		{name: "a record whose id differs", rec: localRecord(resumeA), alias: resumeA, recordID: resumeB, log: "kiro session record missing"},
+		{name: "a missing record", rec: localRecord(resumeA), alias: resumeA, log: "tabs.restore.conversation_gone"},
+		{name: "a record whose id differs", rec: localRecord(resumeA), alias: resumeA, recordID: resumeB, log: "tabs.restore.conversation_gone"},
 		{
 			name: "a local record with a bare id", rec: localRecord(testBareUUID), alias: testBareUUID,
-			log: "stored record names no kiro-cli conversation",
+			log: "tabs.restore.record_foreign",
 		},
 		{
 			name: "a malformed id", rec: localRecord("sess_-"), alias: "k3q7m2xa", wantAlias: "k3q7m2xa",
-			log: "stored record names no kiro-cli conversation",
+			log: "tabs.restore.record_foreign",
 		},
 		{
 			name: "another program's record", rec: &terminal.ProgramResume{Argv: []string{"nvim"}}, alias: "k3q7m2xa",
-			wantAlias: "k3q7m2xa", log: "stored record names no kiro-cli conversation",
+			wantAlias: "k3q7m2xa", log: "tabs.restore.record_foreign",
 		},
 	}
 	for _, tt := range fresh {
@@ -163,7 +163,7 @@ func TestTabRestorer_plan(t *testing.T) {
 			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
 				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
 			}
-			if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+			if n := strings.Count(logs.String(), "tabs.restore.conversation_unreadable"); n != 1 {
 				t.Errorf("record-unreadable Warns = %d, want 1", n)
 			}
 		})
@@ -230,7 +230,7 @@ func TestTabRestorer_plan(t *testing.T) {
 				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
 			}
 		}
-		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+		if n := strings.Count(logs.String(), "tabs.restore.store_unreadable"); n != 1 {
 			t.Errorf("store-unreadable Warns = %d, want 1", n)
 		}
 	})
@@ -250,7 +250,7 @@ func TestTabRestorer_plan(t *testing.T) {
 				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
 			}
 		}
-		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+		if n := strings.Count(logs.String(), "tabs.restore.store_unreadable"); n != 1 {
 			t.Errorf("store-unreadable Warns = %d, want 1", n)
 		}
 	})
@@ -305,7 +305,7 @@ func TestTabRestorer_plan(t *testing.T) {
 			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
 				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
 			}
-			if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+			if n := strings.Count(logs.String(), "tabs.restore.store_unreadable"); n != 1 {
 				t.Errorf("store-unreadable Warns = %d, want 1", n)
 			}
 		})
@@ -365,10 +365,10 @@ func TestTabRestorer_plan(t *testing.T) {
 			if spec, ok := planOne(t, r, 0); !ok || !spec.Defer || spec.Build != nil {
 				t.Errorf("plan = %+v ok=%v, want the tab deferred", spec, ok)
 			}
-			if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+			if n := strings.Count(logs.String(), "tabs.restore.conversation_unreadable"); n != 1 {
 				t.Errorf("record-unreadable Warns = %d, want 1", n)
 			}
-			if strings.Contains(logs.String(), "kiro session store unreadable") {
+			if strings.Contains(logs.String(), "tabs.restore.store_unreadable") {
 				t.Error("one unreadable record was reported as an unreadable store")
 			}
 		})
@@ -478,7 +478,7 @@ func TestTabRestorer_plan(t *testing.T) {
 				t.Errorf("plan(%d) = %+v ok=%v, want the tab deferred", i, spec, ok)
 			}
 		}
-		if n := strings.Count(logs.String(), "kiro session store unreadable; its tabs are kept for the next start"); n != 1 {
+		if n := strings.Count(logs.String(), "tabs.restore.store_unreadable"); n != 1 {
 			t.Errorf("store-unreadable Warns = %d, want 1 for two entries", n)
 		}
 	})

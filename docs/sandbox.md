@@ -72,8 +72,8 @@ kiro-cli then says the system `bwrap` could not be loaded and suggests reinstall
 | `sandbox` | Meaning |
 | --- | --- |
 | `off` | The setting is off. No check ran. |
-| `available` | A sandboxed command ran. The log shows `kiro-cli sandbox available`. |
-| `unavailable` | The container is not under the `web-terminal-kiro-sandbox` profile in enforce mode, or the sandboxed command failed. The log warns `kiro-cli sandbox unavailable` with the confinement it found or bubblewrap's own error. |
+| `available` | A sandboxed command ran. The log shows `sandbox.check.passed`. |
+| `unavailable` | The container is not under the `web-terminal-kiro-sandbox` profile in enforce mode, or the sandboxed command failed. The log warns `sandbox.check.failed` with the confinement it found or bubblewrap's own error. |
 
 With the setting off, tabs keep their `PATH` as it is. The server then warns at start when a `bwrap` is on its `PATH`, for example one installed through the tools list, because kiro-cli would find that one and could report a sandbox that cannot run. A `bwrap` installed after the start is not checked. With the setting on, tabs never find such a `bwrap`, even one installed later.
 

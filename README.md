@@ -156,6 +156,7 @@ Web Terminal for Kiro serves Prometheus metrics at `/metrics` on port `9850`, wi
 - [Command sandbox](docs/sandbox.md) explains the profiles and the check.
 - [Features](docs/features.md) lists what the terminal supports on desktop and touch.
 - [Monitoring and alerts](docs/monitoring.md) says how to know the terminal is up.
+- [Log lines](docs/logs.md) names each line of the log.
 - [The API](docs/api-reference.md) lists every call.
 - [How it works](docs/how-it-works.md) covers the kiro-cli install, startup failures and the projects underneath.
 

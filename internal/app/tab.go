@@ -16,7 +16,7 @@ const (
 	// diesEarly is how soon after its start the end of a kiro-cli means that it does not work.
 	diesEarly = 10 * time.Second
 
-	earlyEnd    = "session process exited almost immediately after start; kiro-cli may be missing or broken"
+	earlyEnd    = "kiro.tab.ended_early"
 	installHint = "check /healthz and the kiro-cli install under /config/tools/kiro-cli-versions"
 )
 
@@ -42,10 +42,10 @@ func (a *App) tab(open *terminalapp.App, p *parts, restored *kiro.Restored) func
 					return
 				}
 				if restored.Resumes() {
-					log.Warn(earlyEnd, "error", err, "resume", true, "hint", "kiro-cli also exits at once when it cannot find the conversation it was asked to resume, and the tab shows that error. Otherwise "+installHint)
+					log.Warn(earlyEnd, "detail", "The program of this tab ended almost at once. Kiro can be missing or damaged.", "error", err, "resume", true, "hint", "kiro-cli also exits at once when it cannot find the conversation it was asked to resume, and the tab shows that error. Otherwise "+installHint)
 					return
 				}
-				log.Warn(earlyEnd, "error", err, "hint", installHint)
+				log.Warn(earlyEnd, "detail", "The program of this tab ended almost at once. Kiro can be missing or damaged.", "error", err, "hint", installHint)
 			}),
 		})
 		return terminal.NewHandler(restored.Argv(p.kiro.Command(now.flags()...)), options...)
@@ -58,7 +58,7 @@ func (a *App) tab(open *terminalapp.App, p *parts, restored *kiro.Restored) func
 func startContainment() *terminal.Containment {
 	c, err := terminal.NewContainment("/sys/fs/cgroup", "wt-", slog.Default())
 	if err != nil {
-		slog.Warn("per-session cgroup containment unavailable; session trees are still reaped, but per-session peak memory and task counts will not be reported",
+		slog.Warn("tabs.figures.not_kept", "detail", "How much memory a tab has used stands nowhere. Its programs are ended with it all the same.",
 			"error", err,
 			"hint", "containment needs a writable cgroup v2 root, which needs CAP_SYS_ADMIN for a one-time remount. Not granted by default: the engine's marker-based reaping closes the process leak without it.")
 		return nil

@@ -353,7 +353,7 @@ func statWorkflowState(path string) (os.FileInfo, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("workflow mark: run state could not be stat'ed", "error", err)
+			slog.Debug("kiro.workflow.state_unreachable", "detail", "This run of Kiro lights no mark.", "error", err)
 		}
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (w *workflowWatch) statePaths() []string {
 		// An absent tree is normal before kiro-cli's first session; anything else kills every
 		// tab's mark, so it is recorded.
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("workflow mark: kiro session store unreadable",
+			slog.Debug("kiro.workflow.conversations_unreadable", "detail", "The marks for runs of Kiro stay as they are.",
 				"dir", w.sessionsRoot, "error", err)
 		}
 		return nil
@@ -392,7 +392,7 @@ func runStatePaths(dir string) []string {
 	runs, err := os.ReadDir(dir)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("workflow mark: workflow store unreadable", "dir", dir, "error", err)
+			slog.Debug("kiro.workflow.store_unreadable", "detail", "The runs of Kiro in this folder light no mark.", "dir", dir, "error", err)
 		}
 		return nil
 	}
@@ -415,13 +415,13 @@ func (w *workflowWatch) classify(ctx context.Context, path string, previous *wor
 	raw, err := readSmallFile(ctx, path, maxWorkflowStateBytes)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("workflow mark: run state unreadable", "error", err)
+			slog.Debug("kiro.workflow.state_unreadable", "detail", "This run of Kiro lights no mark.", "error", err)
 		}
 		return workflowVerdict{}, false
 	}
 	var st workflowState
 	if err := json.Unmarshal(raw, &st); err != nil {
-		slog.Debug("workflow mark: run state is not decodable", "error", err)
+		slog.Debug("kiro.workflow.state_malformed", "detail", "This run of Kiro lights no mark.", "error", err)
 		return *previous, true
 	}
 	if !knownWorkflowStatus(st.Status) {
@@ -446,13 +446,13 @@ func (w *workflowWatch) writerIsDead(ctx context.Context, statePath string) bool
 	raw, err := readSmallFile(ctx, path, maxWorkflowBeatBytes)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Debug("workflow mark: run beat unreadable", "error", err)
+			slog.Debug("kiro.workflow.beat_unreadable", "detail", "Nobody can tell whether this run of Kiro still works.", "error", err)
 		}
 		return false
 	}
 	var beat workflowBeat
 	if err := json.Unmarshal(raw, &beat); err != nil {
-		slog.Debug("workflow mark: run beat is not decodable", "error", err)
+		slog.Debug("kiro.workflow.beat_malformed", "detail", "Nobody can tell whether this run of Kiro still works.", "error", err)
 		return false
 	}
 	return beat.PID > 0 && w.probeAlive != nil && !w.probeAlive(beat.PID)
@@ -515,7 +515,7 @@ func (w *workflowWatch) publish(marks map[terminal.SessionID]workflowMark) {
 		lit = append(lit, terminal.LogID(id))
 	}
 	slices.Sort(lit)
-	slog.Debug("workflow mark: published set changed",
+	slog.Debug("kiro.workflow.marks_changed", "detail", "Tabs have another mark for the runs in them.",
 		"tabs", len(marks), "runs", total.Total,
 		"working", total.Working, "waiting", total.Waiting, "input", total.Input,
 		"tab_ids", strings.Join(lit, ","))
@@ -530,7 +530,7 @@ func (w *workflowWatch) noteUnknownStatus(status string) {
 		return
 	}
 	w.unknownStatuses[clean] = struct{}{}
-	slog.Warn("workflow mark: unrecognized workflow run status",
+	slog.Warn("kiro.workflow.status_unknown", "detail", "This run of Kiro lights no mark.",
 		"status", clean,
 		"hint", "the measured enum is running, paused, completed, failed, aborted; this run lights no mark")
 }

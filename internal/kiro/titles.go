@@ -75,7 +75,7 @@ type sessionTitleSync struct {
 // newSessionTitleSync builds the syncer over the HOME kiro-cli writes.
 func newSessionTitleSync(home string) *sessionTitleSync {
 	if !filepath.IsAbs(home) {
-		slog.Warn("HOME is not an absolute path; kiro-cli session titles cannot be resolved, tabs keep the automatic name ladder, and tab restore keeps every local tab for the next start",
+		slog.Warn("kiro.home.not_absolute", "detail", "HOME is no full path, so tabs get no title from Kiro, and those with a conversation are kept for the next start.",
 			"home", home,
 			"hint", "the image sets HOME=/config/home; a compose environment entry that blanks or relativises it disables tab titles and local tab restore")
 	}
@@ -127,7 +127,7 @@ func (s *sessionTitleSync) pass(ctx context.Context, mgr sessionNamer) {
 	s.prune(live)
 	if named == 0 && len(live) > 0 {
 		// Debug, not Warn: a tab at the device sign-in has no conversation yet.
-		slog.Debug("session title: no live tab names a kiro-cli conversation; every tab keeps the automatic name ladder",
+		slog.Debug("tabs.title.no_conversation", "detail", "No open tab names a conversation, so each has its usual title.",
 			"live_tabs", len(live),
 			"hint", "kiro-cli reports a tab's conversation over OSC 7577 once a chat loads, and only when its home is $HOME/.kiro: a KIRO_HOME pointing anywhere else turns every report into a clear")
 	}
@@ -144,7 +144,7 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 		if state == recordPresent {
 			title = sessionTitle(rec.Title)
 		} else if err != nil {
-			slog.Debug("session title: kiro session record unreadable", "kiro_session", conv.id, "error", err)
+			slog.Debug("tabs.title.conversation_unreadable", "detail", "Kiro's conversation of this tab cannot be read, so the tab has its usual title.", "kiro_session", conv.id, "error", err)
 		}
 	}
 	if title == "" {
@@ -166,7 +166,7 @@ func (s *sessionTitleSync) syncOne(ctx context.Context, mgr sessionNamer, tabID 
 	s.pushed[tabID] = pushedTitle{conv: conv, title: title, named: named}
 	// The title is the user's words, so only its length is logged; the tab id is
 	// the /ws capability and is never logged, in any form.
-	slog.Debug("session title: adopted kiro session title",
+	slog.Debug("tabs.title.taken", "detail", "The tab has the title of its conversation.",
 		"kiro_session", conv.id, "title_runes", utf8.RuneCountInString(title))
 }
 
@@ -196,7 +196,7 @@ func (s *sessionTitleSync) syncAlias(mgr sessionNamer, tabID terminal.SessionID,
 	}
 	if s.aliasRefused[tabID] != kiroID {
 		s.aliasRefused[tabID] = kiroID
-		slog.Debug("session title: URL alias not applied; retried while the tab stays live and mapped",
+		slog.Debug("tabs.address.not_taken", "detail", "The tab does not have the address of its conversation yet. It is tried again while the tab is open.",
 			"kiro_session", kiroID)
 	}
 }

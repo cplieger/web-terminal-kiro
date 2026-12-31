@@ -87,7 +87,7 @@ func (c *kiroDataCleanup) run(active string) {
 	parent, err := os.OpenRoot(filepath.Dir(c.dir))
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("cannot open kiro-cli's data home; leaving its data dir uncleaned", "dir", c.dir, "error", err)
+			slog.Warn("kiro.data_folder.open_failed", "detail", "What older versions of kiro-cli have left stays.", "dir", c.dir, "error", err)
 		}
 		return
 	}
@@ -112,18 +112,18 @@ func openStore(parent *os.Root, name, path string) *os.Root {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil:
-		slog.Warn("cannot read a kiro-cli data dir; leaving it uncleaned", "dir", path, "error", err)
+		slog.Warn("kiro.data_folder.read_failed", "detail", "What older versions of kiro-cli have left stays.", "dir", path, "error", err)
 		return nil
 	case info.Mode()&fs.ModeSymlink != 0:
-		slog.Warn("a kiro-cli data dir is a symlink; refusing to clean through it", "dir", path)
+		slog.Warn("kiro.data_folder.refused", "detail", "This folder of kiro-cli is a link, so nothing behind it is removed.", "dir", path)
 		return nil
 	case !info.IsDir():
-		slog.Warn("a kiro-cli data dir is not a directory; leaving it alone", "dir", path)
+		slog.Warn("kiro.data_folder.refused", "detail", "This is no folder of kiro-cli, so it stays as it is.", "dir", path)
 		return nil
 	}
 	r, err := parent.OpenRoot(name)
 	if err != nil {
-		slog.Warn("cannot open a kiro-cli data dir; leaving it uncleaned", "dir", path, "error", err)
+		slog.Warn("kiro.data_folder.open_failed", "detail", "What older versions of kiro-cli have left stays.", "dir", path, "error", err)
 		return nil
 	}
 	return r
@@ -140,7 +140,7 @@ func pruneRuntimes(data *os.Root, path, active string) {
 	defer kas.Close()
 	entries, err := fs.ReadDir(kas.FS(), ".")
 	if err != nil {
-		slog.Warn("cannot list kiro-cli's agent runtimes; leaving them", "dir", path, "error", err)
+		slog.Warn("kiro.runtimes.list_failed", "detail", "Unused agent runtimes of kiro-cli stay on the disk.", "dir", path, "error", err)
 		return
 	}
 	for _, e := range entries {
@@ -149,14 +149,14 @@ func pruneRuntimes(data *os.Root, path, active string) {
 		case strings.HasPrefix(name, active+"-"):
 			continue
 		case !versionKeyed.MatchString(name):
-			slog.Info("leaving an unrecognized entry in kiro-cli's agent runtime store", "entry", name)
+			slog.Info("kiro.runtime.unknown", "detail", "This entry beside kiro-cli's agent runtimes has a name that the app does not know, so it stays.", "entry", name)
 			continue
 		}
 		if err := kas.RemoveAll(name); err != nil {
-			slog.Warn("failed to prune a superseded kiro-cli agent runtime", "entry", name, "error", err)
+			slog.Warn("kiro.runtime.remove_failed", "detail", "An unused agent runtime of kiro-cli stays on the disk.", "entry", name, "error", err)
 			continue
 		}
-		slog.Info("pruned a superseded kiro-cli agent runtime", "entry", name, "keep", active)
+		slog.Info("kiro.runtime.removed", "detail", "An unused agent runtime of kiro-cli was removed.", "entry", name, "keep", active)
 	}
 }
 
@@ -170,16 +170,16 @@ func removeFlatNode(data *os.Root, dir string) {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			slog.Warn("cannot read an older kiro-cli's Node.js; leaving it", "file", filepath.Join(dir, name), "error", err)
+			slog.Warn("kiro.node.read_failed", "detail", "The Node.js of an older kiro-cli stays.", "file", filepath.Join(dir, name), "error", err)
 			continue
 		case !info.Mode().IsRegular():
 			continue
 		}
 		if err := data.Remove(name); err != nil {
-			slog.Warn("failed to remove an older kiro-cli's Node.js", "file", filepath.Join(dir, name), "error", err)
+			slog.Warn("kiro.node.remove_failed", "detail", "The Node.js of an older kiro-cli stays.", "file", filepath.Join(dir, name), "error", err)
 			continue
 		}
-		slog.Info("removed an older kiro-cli's Node.js", "file", filepath.Join(dir, name))
+		slog.Info("kiro.node.removed", "detail", "The Node.js of an older kiro-cli was removed.", "file", filepath.Join(dir, name))
 	}
 }
 
@@ -194,7 +194,7 @@ func purgePinnedCopies(data *os.Root, path string) {
 	defer run.Close()
 	entries, err := fs.ReadDir(run.FS(), ".")
 	if err != nil {
-		slog.Warn("cannot list kiro-cli's run dir; leaving its pinned binaries", "dir", path, "error", err)
+		slog.Warn("kiro.pinned_programs.list_failed", "detail", "Unused programs of kiro-cli stay on the disk.", "dir", path, "error", err)
 		return
 	}
 	for _, e := range entries {
@@ -202,9 +202,9 @@ func purgePinnedCopies(data *os.Root, path string) {
 			continue
 		}
 		if err := run.Remove(e.Name()); err != nil {
-			slog.Warn("failed to remove an unused kiro-cli pinned binary", "entry", e.Name(), "error", err)
+			slog.Warn("kiro.pinned_program.remove_failed", "detail", "An unused program of kiro-cli stays on the disk.", "entry", e.Name(), "error", err)
 			continue
 		}
-		slog.Info("removed an unused kiro-cli pinned binary", "entry", e.Name())
+		slog.Info("kiro.pinned_program.removed", "detail", "An unused program of kiro-cli was removed.", "entry", e.Name())
 	}
 }

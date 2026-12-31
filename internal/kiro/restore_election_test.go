@@ -464,7 +464,7 @@ func TestTabRestorer_unreadableStoreDefers(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := strings.Count(logs.String(), "tab restore: kiro session store unreadable"); n != 1 {
+	if n := strings.Count(logs.String(), "tabs.restore.store_unreadable"); n != 1 {
 		t.Errorf("store-unreadable Warns = %d, want 1", n)
 	}
 }
@@ -515,7 +515,7 @@ func TestTabRestorer_undecodableRecordKeptUntilRepaired(t *testing.T) {
 		!slices.Equal(got[0].ProgramResume.Argv, kiroLocalArgv(resumeA)) {
 		t.Fatalf("tabs.json = %+v, want the deferred tab kept with its record", got)
 	}
-	if n := strings.Count(logs.String(), "kiro session record unreadable; its tab is kept for the next start"); n != 1 {
+	if n := strings.Count(logs.String(), "tabs.restore.conversation_unreadable"); n != 1 {
 		t.Errorf("record-unreadable Warns = %d, want 1", n)
 	}
 

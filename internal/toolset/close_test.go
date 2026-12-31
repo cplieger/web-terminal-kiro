@@ -73,7 +73,7 @@ func TestToolsRuntimeCloseStopsTheEngineBeforeTheJoin(t *testing.T) {
 		join()
 	}
 	rt.Stop()
-	for _, msg := range []string{"convergence recount failed", "did not stop within its grace"} {
+	for _, msg := range []string{"tools.count.failed", "tools.engine.killed"} {
 		if got := records.Count(msg); got != 0 {
 			t.Errorf("log = %q; a stop is not a fault, but %q fired %d time(s)", records.Messages(), msg, got)
 		}

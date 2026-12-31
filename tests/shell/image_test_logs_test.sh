@@ -28,8 +28,8 @@ aa_public=web-terminal-kiro-sandbox
 filler="$WORK/filler"
 awk 'BEGIN { for (i = 0; i < 16384; i++) printf "%063d\n", i }' >"$filler"
 {
-  printf 'level=WARN msg="kiro-cli sandbox unavailable" error="AppArmor confines the container as \\"docker-default (enforce)\\""\n'
-  printf 'level=INFO msg="kiro-cli sandbox available" proc=tmpfs\n'
+  printf 'level=WARN msg=sandbox.check.failed error="AppArmor confines the container as \\"docker-default (enforce)\\""\n'
+  printf 'level=INFO msg=sandbox.check.passed proc=tmpfs\n'
   cat "$filler"
 } >"$WORK/big.log"
 {
@@ -63,31 +63,31 @@ docker() {
 }
 
 # --- 1. log_has: a match before a large log ----------------------------------
-log_has big 'kiro-cli sandbox unavailable' && ok "a log line before 1 MiB of log is found" \
+log_has big 'sandbox.check.failed' && ok "a log line before 1 MiB of log is found" \
   || no "a log line before 1 MiB of log is found" "log_has returned $?"
-log_has big 'kiro-cli sandbox unavailable' 'AppArmor confines the container as' 'docker-default (enforce)' \
+log_has big 'sandbox.check.failed' 'AppArmor confines the container as' 'docker-default (enforce)' \
   && ok "every text on one line is found" || no "every text on one line is found" "log_has returned $?"
-if log_has big 'kiro-cli sandbox'; then
+if log_has big 'sandbox.check.'; then
   ok "a forbidden line before 1 MiB of log is not taken for absent"
 else
   no "a forbidden line before 1 MiB of log is not taken for absent" "log_has returned $?"
 fi
 
 # --- 2. log_has: misses and an unreadable log -------------------------------
-log_has big 'kiro-cli sandbox unavailable' 'proc=tmpfs'
+log_has big 'sandbox.check.failed' 'proc=tmpfs'
 rc=$?
 [ "$rc" -eq 1 ] && ok "texts on different lines do not match" \
   || no "texts on different lines do not match" "log_has returned $rc, want 1"
 log_has big 'never logged'
 rc=$?
 [ "$rc" -eq 1 ] && ok "an absent text does not match" || no "an absent text does not match" "log_has returned $rc, want 1"
-(log_has gone 'kiro-cli sandbox')
+(log_has gone 'sandbox.check.')
 rc=$?
 [ "$rc" -eq 3 ] && ok "an unreadable log fails the suite rather than reading as absent" \
   || no "an unreadable log fails the suite rather than reading as absent" "status $rc, want 3 from fail"
 
 # --- 3. wait_for_log: a present line returns at once --------------------------
-wait_for_log big 'kiro-cli sandbox available'
+wait_for_log big 'sandbox.check.passed'
 rc=$?
 [ "$rc" -eq 0 ] && [ "$sleeps" -eq 0 ] && ok "wait_for_log finds a present line on its first read" \
   || no "wait_for_log finds a present line on its first read" "status $rc after $sleeps sleeps"

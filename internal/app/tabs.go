@@ -47,7 +47,7 @@ func readTabs(ctx context.Context, db *sqlitestore.DB) (*tabs, error) {
 	}
 	set, err := terminal.ParseSessionSet([]byte(text))
 	if err != nil {
-		slog.ErrorContext(ctx, "tabs.restore.unreadable", "detail", "no tab comes back; the list is kept in the store as \"unread\"", "error", err)
+		slog.ErrorContext(ctx, "tabs.restore.unreadable", "detail", "No tab comes back. The list is kept in the store as \"unread\".", "error", err)
 		err = t.write(ctx, "unread", text)
 		return t, err
 	}

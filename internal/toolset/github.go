@@ -52,10 +52,10 @@ func (g *github) set(ctx context.Context, token masked.Secret) error {
 	}
 	g.now.Store(&githubClient{Client: client, token: token})
 	if token.IsZero() {
-		slog.InfoContext(ctx, "tools: GitHub release and tag reads carry no token; GitHub allows 60 requests an hour per IP address",
+		slog.InfoContext(ctx, "tools.github.without_token", "detail", "GitHub allows 60 requests an hour for each address.",
 			"hint", "give a GitHub token in the settings, under Tools, to raise the limit")
 	} else {
-		slog.InfoContext(ctx, "tools: GitHub release and tag reads carry a token")
+		slog.InfoContext(ctx, "tools.github.with_token", "detail", "The reads of GitHub carry the token of the settings.")
 	}
 	if old != nil {
 		old.Close()
@@ -137,14 +137,15 @@ func (r *forgeLimitReporter) report(rl toolbelt.ForgeRateLimit, now time.Time) {
 	}
 	switch {
 	case rl.Family == forgeapi.FamilyGitLab.String():
-		attrs = append(attrs, "hint", "GitLab limits requests without a token; "+retry)
-		slog.Warn("tools: a job failed because a GitLab read was refused or held back by rate limiting; jobs that need GitLab reads can fail the same way while it lasts", attrs...)
+		attrs = append(attrs, "detail", "GitLab holds back what is asked, so a job failed. Others can fail like it meanwhile.", "hint", "GitLab limits requests without a token; "+retry)
+		slog.Warn("tools.gitlab.limited", attrs...)
 	case rl.Authenticated:
-		attrs = append(attrs, "hint", "the limit is the configured token's own; "+retry)
-		slog.Warn("tools: a job failed because a GitHub read with the configured token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts", attrs...)
+		attrs = append(attrs, "detail", "GitHub holds back what is asked, so a job failed. Others can fail like it meanwhile.", "hint", "the limit is the configured token's own; "+retry)
+		slog.Warn("tools.github.limited_with_token", attrs...)
 	default:
 		attrs = append(attrs,
+			"detail", "GitHub holds back what is asked, so a job failed. Others can fail like it meanwhile.",
 			"hint", retry+". GitHub allows 60 requests an hour per IP address without a token and 5,000 with a personal access token: if the tool list reaches that limit, give a GitHub token in the settings, under Tools")
-		slog.Warn("tools: a job failed because a GitHub read without a token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts", attrs...)
+		slog.Warn("tools.github.limited_without_token", attrs...)
 	}
 }

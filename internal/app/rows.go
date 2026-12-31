@@ -114,7 +114,7 @@ func (p *parts) state() KiroState {
 // keepPicture writes picture into dir under a name of this server's own.
 func keepPicture(ctx context.Context, dir, kind string, picture io.Reader, now time.Time) (Picture, error) {
 	fail := func(err error) (Picture, error) {
-		slog.WarnContext(ctx, "pictures.add.failed", "error", err)
+		slog.WarnContext(ctx, "pictures.add.failed", "detail", "The folder for pictures cannot be written to.", "error", err)
 		return Picture{}, &httpwire.Error{Code: codePictureNotKept}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {

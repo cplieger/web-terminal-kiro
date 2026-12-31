@@ -53,10 +53,10 @@ func rateLimitedJob(rl toolbelt.ForgeRateLimit) *toolbelt.Job {
 }
 
 const (
-	gitHubLimitMsg   = "tools: a job failed because a GitHub read "
-	anonymousMsg     = "tools: a job failed because a GitHub read without a token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts"
-	tokenLimitMsg    = "tools: a job failed because a GitHub read with the configured token was refused or held back by rate limiting; jobs that need GitHub reads can fail the same way while it lasts"
-	gitLabLimitMsg   = "tools: a job failed because a GitLab read was refused or held back by rate limiting; jobs that need GitLab reads can fail the same way while it lasts"
+	gitHubLimitMsg   = "tools.github.limited_"
+	anonymousMsg     = "tools.github.limited_without_token"
+	tokenLimitMsg    = "tools.github.limited_with_token"
+	gitLabLimitMsg   = "tools.gitlab.limited"
 	gitHubFamily     = "github"
 	gitLabFamily     = "gitlab"
 	limitResetMillis = 1791192600000
@@ -74,7 +74,7 @@ func TestForgeLimitReporter_observeReportsOnlyRateLimitFailures(t *testing.T) {
 		"a failure with no limit":   {State: toolbelt.JobFailed, ErrorCode: toolbelt.ErrorCodeForgeRateLimited},
 	} {
 		newForgeLimitReporter().observe(j)
-		if got := records.Count("rate limit"); got != 0 {
+		if got := records.Count(".limited"); got != 0 {
 			t.Fatalf("observe logged %q for %s", records.Messages(), name)
 		}
 	}
@@ -115,7 +115,7 @@ func TestForgeLimitReporter_reportSaysThatTheTokenHasItsOwnLimit(t *testing.T) {
 	if got := records.CountLevel(slog.LevelWarn, tokenLimitMsg); got != 1 {
 		t.Fatalf("log = %q, want exactly one %q Warn (got %d)", records.Messages(), tokenLimitMsg, got)
 	}
-	if got := records.Count("without a token"); got != 0 {
+	if got := records.Count("tools.github.limited_without_token"); got != 0 {
 		t.Errorf("an authenticated limit logged the anonymous message; log = %q", records.Messages())
 	}
 }
@@ -232,7 +232,7 @@ func TestGitHub_readsWithTheTokenOfTheMoment(t *testing.T) {
 			t.Errorf("with the token %q the read was %q, want %q among it", token, sent, want)
 		}
 	}
-	if with, without := records.CountExact("tools: GitHub release and tag reads carry a token"), records.CountLevel(slog.LevelInfo, "carry no token"); with != 2 || without != 2 {
+	if with, without := records.CountExact("tools.github.with_token"), records.CountLevel(slog.LevelInfo, "tools.github.without_token"); with != 2 || without != 2 {
 		t.Errorf("log = %q, want each change said once", records.Messages())
 	}
 	for _, r := range records.Records() {

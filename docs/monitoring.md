@@ -70,12 +70,12 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 
 ## Logs
 
-The server and the container's start script write logfmt lines to standard error. The lines of the start script carry `component=entrypoint`. The level is a setting, `info` at first.
+The server and the container's start script write logfmt lines to standard error. The lines of the start script carry `component=entrypoint`. The level is a setting, `info` at first. [Log lines](logs.md) lists every line of the server. These matter most:
 
 - `app.service.ready` says that the server serves, with its version and addresses.
 - `app.service.failed` says why it does not start.
 - `store.files.open_failed` says that the data does not open, and which command helps.
-- `kiro-cli sandbox available` and `kiro-cli sandbox unavailable` follow each change of the sandbox.
+- `sandbox.check.passed` and `sandbox.check.failed` follow each change of the sandbox.
 - One line for each call has who made it as `client_ip`, and the `request_id` that a refused call answers too. A call of `/healthz` is written at `debug` alone.
 
 The log never holds what stands in a tab, your flags, a password, a key or a token.

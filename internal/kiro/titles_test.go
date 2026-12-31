@@ -547,7 +547,7 @@ func capturedLog(t *testing.T) *strings.Builder {
 
 // Serial: capturedLog swaps the process-global logger.
 func TestSessionTitleNoMappingRecord(t *testing.T) {
-	const record = "no live tab names a kiro-cli conversation"
+	const record = "tabs.title.no_conversation"
 
 	t.Run("a live tab with no record is reported", func(t *testing.T) {
 		f := newTitleFixture(t)
@@ -581,7 +581,7 @@ func TestSessionTitleNoMappingRecord(t *testing.T) {
 // A blank or relative HOME gives a relative store path, which no lookup trusts; this record
 // is the only thing that says why.
 func TestNewSessionTitleSyncWarnsOnlyOnANonAbsoluteHome(t *testing.T) {
-	const record = "HOME is not an absolute path"
+	const record = "kiro.home.not_absolute"
 
 	for name, home := range map[string]string{"a blank home": "", "a relative home": "config/home"} {
 		t.Run(name+" says why no title will resolve", func(t *testing.T) {

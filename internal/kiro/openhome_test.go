@@ -40,7 +40,7 @@ func TestJudgeHome(t *testing.T) {
 			if got != "" {
 				want = 1
 			}
-			if got := records.CountLevel(slog.LevelWarn, "another account can reach the folder"); got != want {
+			if got := records.CountLevel(slog.LevelWarn, "kiro.home.reachable"); got != want {
 				t.Errorf("log = %q, want %d warnings (got %d)", records.Messages(), want, got)
 			}
 		})
@@ -58,7 +58,7 @@ func TestJudgeHome(t *testing.T) {
 		if got := judgeHome(home); got != unproven {
 			t.Errorf("judgeHome = %q, want %q", got, unproven)
 		}
-		if got := records.CountLevel(slog.LevelWarn, "another account can reach the folder"); got != 1 {
+		if got := records.CountLevel(slog.LevelWarn, "kiro.home.reachable"); got != 1 {
 			t.Errorf("log = %q, want the warning that another account can reach it", records.Messages())
 		}
 	})
@@ -68,7 +68,7 @@ func TestJudgeHome(t *testing.T) {
 		if got := judgeHome(filepath.Join(t.TempDir(), "absent")); got != unproven {
 			t.Errorf("judgeHome of a folder nobody can judge = %q, want %q", got, unproven)
 		}
-		if got := records.CountLevel(slog.LevelWarn, "could not be found out"); got != 1 {
+		if got := records.CountLevel(slog.LevelWarn, "kiro.home.reach_unknown"); got != 1 {
 			t.Errorf("log = %q, want one warning", records.Messages())
 		}
 	})

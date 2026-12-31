@@ -47,7 +47,7 @@ func TestSessionAliasRefusalIsLoggedOnceAndRetried(t *testing.T) {
 
 	f.sync.pass(t.Context(), set)
 	f.sync.pass(t.Context(), set)
-	const refusal = "URL alias not applied"
+	const refusal = "tabs.address.not_taken"
 	if n := records.Count(refusal); n != 1 {
 		t.Errorf("refusal logged %d times over two passes, want once; log = %q", n, records.Messages())
 	}

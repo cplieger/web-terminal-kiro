@@ -57,7 +57,7 @@ func (n *kiroNames) refresh(ctx context.Context, path string) {
 	if err != nil {
 		if msg := err.Error(); msg != n.failure {
 			n.failure = msg
-			slog.Debug("session title: kiro-cli's names for conversations unreadable; the last ones stay", "error", err)
+			slog.Debug("tabs.title.names_unreadable", "detail", "Kiro's names of conversations cannot be read, so the last ones stay.", "error", err)
 		}
 		return
 	}

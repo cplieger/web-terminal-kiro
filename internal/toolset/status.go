@@ -124,7 +124,7 @@ func (s *toolsStatus) watchConvergence(ctx context.Context, count func() (int, e
 			if again {
 				return // said once
 			}
-			slog.Warn("tools: convergence recount failed; /healthz omits tools_missing until a recount succeeds and reports tools=degraded once the start pass ends",
+			slog.Warn("tools.count.failed", "detail", "Nobody can tell how many tools are missing, so /healthz leaves the number out and says degraded.",
 				"error", err,
 				"hint", inventoryFailureHint)
 			return

@@ -80,7 +80,7 @@ func (r *Restorer) elect(ctx context.Context) {
 			continue
 		}
 		if !inWorkDir(e.ProgramResume.Cwd, r.workDir) {
-			slog.Info("tab restore: stored record ran outside the work directory; restored with a fresh chat", "index", i)
+			slog.Info("tabs.restore.other_folder", "detail", "The conversation of this tab ran in another folder, so the tab begins with a new one.", "index", i)
 			continue
 		}
 		if conv.cloud {
@@ -183,10 +183,10 @@ func (r *Restorer) Run(ctx context.Context, mgr sessionRestorer, ready func() bo
 		return
 	}
 	if err != nil {
-		slog.Error("tab restore: restore did not run", "error", err)
+		slog.Error("tabs.restore.failed", "detail", "No tab came back.", "error", err)
 	}
 	if len(res.Restored) == 0 && res.Failed > 0 {
-		slog.Error("tab restore: no tab could be started; the store keeps them for the next boot", "failed", res.Failed)
+		slog.Error("tabs.restore.none_started", "detail", "No tab could be started. The list keeps them for the next start.", "failed", res.Failed)
 	}
 	r.pending.Store(false)
 }
@@ -220,7 +220,7 @@ func (r *Restorer) plan(ctx context.Context, i int, e *terminal.SessionSetEntry)
 	conv, ok := kiroConversation(e.ProgramResume)
 	if !ok {
 		if e.ProgramResume != nil {
-			slog.Info("tab restore: stored record names no kiro-cli conversation; restored with a fresh chat", "index", i)
+			slog.Info("tabs.restore.record_foreign", "detail", "What was kept of this tab names no conversation of Kiro, so it begins with a new one.", "index", i)
 		}
 		return fresh, true
 	}
@@ -232,10 +232,10 @@ func (r *Restorer) plan(ctx context.Context, i int, e *terminal.SessionSetEntry)
 	// An exited entry was kept only for its record, so it goes as the engine would drop it.
 	if end := e.ProgramResume.Expires; !end.IsZero() && time.Now().After(end) {
 		if e.Exited {
-			slog.Info("tab restore: stored record of a quit kiro-cli ended during the restore; not restored", "index", i)
+			slog.Info("tabs.restore.record_ended", "detail", "Kiro had ended in this tab, and it was too old to go on, so the tab does not come back.", "index", i)
 			return terminal.CreateSpec{}, false
 		}
-		slog.Info("tab restore: stored record ended during the restore; restored with a fresh chat", "index", i)
+		slog.Info("tabs.restore.record_ended", "detail", "What was kept of this tab was too old to go on, so it begins with a new conversation.", "index", i)
 		return fresh, true
 	}
 	switch r.verdict[i] {
@@ -251,7 +251,7 @@ func (r *Restorer) plan(ctx context.Context, i int, e *terminal.SessionSetEntry)
 		// session lock of, so a local duplicate would come back crashed. A cloud conversation
 		// takes no local lock (tui.js YI), so its duplicate is dropped only to keep one tab
 		// per conversation.
-		slog.Info("tab restore: a second tab held the same kiro session; not restored", "kiro_session", conv.id)
+		slog.Info("tabs.restore.conversation_taken", "detail", "Another tab has the same conversation, so this one does not come back.", "kiro_session", conv.id)
 		return terminal.CreateSpec{}, false
 	}
 	restored := &Restored{rec: *e.ProgramResume, conv: &conv, record: r.record[i]}
@@ -270,7 +270,7 @@ func (r *Restorer) checkRecord(ctx context.Context, kiroID string) (v resumeVerd
 	case recordMissing:
 		// kiro-cli refuses an id it cannot find ("Failed to find session with id ...") and
 		// exits 1: the check saves a tab that would only show that error.
-		slog.Info("tab restore: kiro session record missing; restored with a fresh chat", "kiro_session", kiroID)
+		slog.Info("tabs.restore.conversation_gone", "detail", "Kiro no longer has the conversation of this tab, so it begins with a new one.", "kiro_session", kiroID)
 		return verdictFresh, ""
 	// kiro-cli 3.8.0 resumes a remote session under an id it cannot read locally (tui.js
 	// Lgn), so resuming either deferred case could open another conversation, and a fresh
@@ -278,12 +278,12 @@ func (r *Restorer) checkRecord(ctx context.Context, kiroID string) (v resumeVerd
 	case recordUnknown:
 		if !r.warned {
 			r.warned = true
-			slog.Warn("tab restore: kiro session store unreadable; its tabs are kept for the next start",
+			slog.Warn("tabs.restore.store_unreadable", "detail", "Kiro's conversations cannot be read. Their tabs are kept for the next start.",
 				"dir", r.titles.sessionsRoot, "error", err)
 		}
 		return verdictDefer, ""
 	case recordUnreadable:
-		slog.Warn("tab restore: kiro session record unreadable; its tab is kept for the next start",
+		slog.Warn("tabs.restore.conversation_unreadable", "detail", "Kiro's conversation of this tab cannot be read. The tab is kept for the next start.",
 			"kiro_session", kiroID, "dir", dir, "error", err)
 		return verdictDefer, ""
 	case recordPresent:

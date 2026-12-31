@@ -49,7 +49,7 @@ func (l *Launcher) Env(on bool) []string {
 	hash, err := l.nodeHash()
 	l.hear()
 	if err != nil {
-		slog.Warn("kiro.engine.flags_off", "detail", "this tab starts Kiro's engine without the flags for many sessions", "error", err)
+		slog.Warn("kiro.engine.flags_off", "detail", "This tab starts Kiro's engine without the flags for many sessions.", "error", err)
 		return nil
 	}
 	if l.off {
@@ -61,7 +61,7 @@ func (l *Launcher) Env(on bool) []string {
 	}
 	overlay, err := launch.Config{NodeHash: hash}.Overlay(os.Environ(), self)
 	if err != nil {
-		slog.Warn("kiro.engine.flags_off", "detail", "this tab starts Kiro's engine without the flags for many sessions", "error", err)
+		slog.Warn("kiro.engine.flags_off", "detail", "This tab starts Kiro's engine without the flags for many sessions.", "error", err)
 		return nil
 	}
 	return append(overlay, reportKey+"="+l.report)
@@ -109,7 +109,7 @@ func (l *Launcher) hear() {
 	_ = os.Truncate(l.report, 0)
 	if why, ok := launch.ParseFallback(string(text)); ok {
 		l.off = l.off || why.Reason == launch.NotStarted
-		slog.Warn("kiro.engine.flags_off", "detail", "Kiro's engine ran without the flags for many sessions", "reason", string(why.Reason), "why", why.Detail)
+		slog.Warn("kiro.engine.flags_off", "detail", "Kiro's engine ran without the flags for many sessions.", "reason", string(why.Reason), "why", why.Detail)
 	}
 }
 

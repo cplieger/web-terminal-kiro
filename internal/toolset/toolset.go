@@ -141,7 +141,7 @@ func (t *Tools) Stop() {
 	t.end()
 	if err != nil {
 		// The engine may still be ending its work, so its GitHub client stays open.
-		slog.Warn("tools engine did not stop within its grace; the commands it still ran were killed",
+		slog.Warn("tools.engine.killed", "detail", "The tools engine did not end in time, so the commands it still ran were ended.",
 			"grace", toolsShutdownGrace, "error", err)
 		return
 	}
@@ -165,7 +165,7 @@ func warnIfToolsBinUnreachable(toolsDir string) {
 			return
 		}
 	}
-	slog.Warn("the tools tree is not on PATH: every tool the manifest installs will be invisible to kiro-cli and to terminal sessions, even though /healthz will report tools=ok",
+	slog.Warn("tools.folder.not_on_path", "detail", "Neither Kiro nor a tab finds the tools that are installed, although /healthz says ok.",
 		"tools_bin", binDir,
 		"hint", "add "+binDir+" to this process's PATH. In the container that means the image's ENV PATH (or a compose override of it) no longer leads with the tools tree entrypoint.sh exported; outside it, a bare `go run` inherits the developer's PATH, so the derived tree is expected to be absent from it.")
 }
@@ -180,7 +180,7 @@ func logRootIntegrityFindings(err error, toolsRoot string) {
 		return
 	}
 	for _, f := range unfit.Findings {
-		slog.Error("the tools engine cannot use a directory of its folder and stays off",
+		slog.Error("tools.engine.folder_refused", "detail", "A folder of the tools cannot be used, so the app goes on without its tools.",
 			"root", findingDir(toolsRoot, f.Path), "reason", f.Reason,
 			"hint", "put a real directory there, or a link to a place inside the tools folder, then restart the container")
 	}
@@ -226,7 +226,7 @@ func toolsConfig(cfg *Config, github toolbelt.ForgeReader, onJob func(*toolbelt.
 // up with what the engine does. After it come newer versions of the tools without a fixed one.
 func Start(ctx context.Context, cfg *Config) *Tools {
 	if cfg.Root == "" {
-		slog.Warn("tools engine disabled: no folder for it", "hint", "expected outside the container; in the image entrypoint.sh exports KIRO_CLI_TOOLS_DIR")
+		slog.Warn("tools.engine.off", "detail", "No folder is named for the tools, so there are none.", "hint", "expected outside the container; in the image entrypoint.sh exports KIRO_CLI_TOOLS_DIR")
 		return &Tools{}
 	}
 	manifestPath := manifestPathFor(cfg.Root)
@@ -235,7 +235,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	limits := newForgeLimitReporter()
 	reader := &github{}
 	if err := reader.set(ctx, cfg.Token); err != nil {
-		slog.Error("tools engine failed to start: its GitHub client could not be opened; continuing without it", "error", err)
+		slog.Error("tools.engine.github_failed", "detail", "The client for GitHub could not be opened. The app goes on without its tools.", "error", err)
 		return &Tools{off: Degraded}
 	}
 	eng, err := toolbelt.New(toolsConfig(cfg, reader, func(j *toolbelt.Job) {
@@ -244,7 +244,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	}))
 	if err != nil {
 		reader.close()
-		slog.Error("tools engine failed to start; continuing without it", "error", err)
+		slog.Error("tools.engine.start_failed", "detail", "The tools engine did not start. The app goes on without its tools.", "error", err)
 		logRootIntegrityFindings(err, cfg.Root)
 		return &Tools{off: Degraded}
 	}
@@ -257,7 +257,7 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 	job, enqueued, rerr := eng.Reconcile(toolbelt.ReconcileMissing)
 	switch {
 	case rerr != nil:
-		slog.Warn("tools: boot reconcile not enqueued", "error", rerr)
+		slog.Warn("tools.first_install.not_queued", "detail", "Missing tools are not installed at this start.", "error", rerr)
 		verdict := Degraded
 		if eng.ManifestProblem() != nil {
 			// No job failed. The count does until the list is right again, and
@@ -274,15 +274,15 @@ func Start(ctx context.Context, cfg *Config) *Tools {
 		// records are the terminal ones, so an operator looking at 503 "tools
 		// installing" answers has no line saying the gate is closed, since when, or
 		// which job to correlate with toolbelt's own job warnings.
-		slog.Info("tools: boot convergence started; session creation is gated until it finishes",
-			"job", job.ID,
+		slog.Info("tools.first_install.started", "detail", "Missing tools are being installed. No tab opens until that has ended.",
+			"job_id", job.ID,
 			"hint", "a new tab waits until this has converged, and /healthz reports tools=syncing meanwhile")
 		wg.Go(func() { awaitBootConvergence(ctx, eng, job.ID, status.recordBoot, manifestPath) })
 	}
 	// After the reconcile enqueue, so the single-flight queue runs the boot-critical
 	// reconcile first. A failure is routine before the publisher is reachable.
 	if _, rerr := eng.RefreshCatalog(); rerr != nil {
-		slog.Warn("tools: boot catalog refresh not enqueued", "error", rerr)
+		slog.Warn("tools.first_refresh.not_queued", "detail", "The list of what can be installed stays as it is until the next look.", "error", rerr)
 	}
 	// Started only for a runtime that has an engine to count.
 	wg.Go(func() { status.watchConvergence(ctx, countMissingTools(eng)) })
@@ -307,32 +307,32 @@ func awaitBootConvergence(ctx context.Context, eng *toolbelt.Engine, jobID strin
 		// Keyed on Wait's error, not ctx.Err(): a job finished as SIGTERM arrived returns
 		// (job, nil). No post-convergence tail: Update() would start a network pass while
 		// the process drains.
-		slog.Info("tools: boot convergence abandoned at shutdown; not a tool failure",
+		slog.Info("tools.first_install.stopped", "detail", "The app ended before the missing tools were installed. No tool is at fault.",
 			"cause", context.Cause(ctx))
 		finish(Degraded)
 		return
 	case werr != nil:
-		slog.Warn("tools: boot reconcile wait failed", "error", werr)
+		slog.Warn("tools.first_install.unknown", "detail", "Nobody can tell how the installation of missing tools ended. Tabs open all the same.", "error", werr)
 		finish(Degraded)
 	case final.State == toolbelt.JobCancelled:
 		// Cancellation comes from Engine.Shutdown or an operator CancelJob, not a fault, so
 		// Info. The verdict still degrades, and the tail is skipped: a cancel stops the boot
 		// work, the update pass included.
-		slog.Info("tools: boot convergence cancelled; not a tool failure",
+		slog.Info("tools.first_install.cancelled", "detail", "The installation of missing tools was called off. No tool is at fault, and tabs open all the same.",
 			"cause", final.CancelCause.String(),
 			"hint", "expected during shutdown (the engine cancels the running job when it stops) or after an explicit tools-API job cancel")
 		finish(Degraded)
 		return
 	case final.State != toolbelt.JobDone:
-		slog.Warn("tools: boot reconcile finished degraded",
+		slog.Warn("tools.first_install.failed", "detail", "A missing tool could not be installed. Tabs open all the same, without it.",
 			"state", final.State, "error", final.Error)
 		finish(Degraded)
 	default:
-		slog.Info("tools: boot reconcile converged")
+		slog.Info("tools.first_install.done", "detail", "Every tool that is turned on is there.")
 		finish(toolsStateOK)
 	}
 	if _, uerr := eng.Update(); uerr != nil && !errors.Is(uerr, toolbelt.ErrShuttingDown) {
-		slog.Warn("tools: update pass not enqueued", "error", uerr)
+		slog.Warn("tools.first_update.not_queued", "detail", "Newer versions of the tools wait for the next look.", "error", uerr)
 	}
 	warnIfNoLSPEnabled(eng, manifestPath)
 }
@@ -356,7 +356,7 @@ func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 	if err != nil {
 		// Warn: toolbelt returns this error without logging it. Not the "no language
 		// servers enabled" wording, a different event a test counts.
-		slog.Warn("tools: inventory read failed; cannot tell whether a language server is enabled",
+		slog.Warn("tools.language_servers.unknown", "detail", "The list of tools cannot be read, so nobody can tell whether a language server is turned on.",
 			"error", err,
 			"manifest", manifestPath,
 			"hint", inventoryFailureHint)
@@ -367,7 +367,7 @@ func warnIfNoLSPEnabled(e *toolbelt.Engine, manifestPath string) {
 			return
 		}
 	}
-	slog.Warn("no language servers enabled; kiro code intelligence will be limited",
+	slog.Warn("tools.language_servers.none", "detail", "No language server is turned on, so Kiro knows less of your code.",
 		"manifest", manifestPath,
 		"hint", `enable gopls (Go), typescript-language-server (TypeScript), or pyright (Python): set "disabled": false in the manifest and restart, or use the tools API`)
 }
