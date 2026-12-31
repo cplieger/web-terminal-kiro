@@ -164,8 +164,8 @@ COPY --chmod=755 sandbox/bwrap-unavailable.sh /opt/web-terminal-kiro/sandbox/una
 # Where a pasted picture lands, and the parent of the server's /run/user/<uid> for the command
 # sandbox. Made at build time and sticky world-writable like /tmp, because the container may
 # run as a non-root user. A volume mounted at /uploads hides it and must be writable by that
-# user. In /run the server makes a folder for its user alone, with the socket of its commands.
-RUN mkdir -p /uploads /run/user && chmod 1777 /uploads /run/user /run
+# user.
+RUN mkdir -p /uploads /run/user && chmod 1777 /uploads /run/user
 # Empty, so that the server can tell a folder that was mounted from one that was forgotten.
 COPY --from=builder --chmod=1777 /out/data /data
 
