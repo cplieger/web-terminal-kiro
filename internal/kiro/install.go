@@ -124,9 +124,9 @@ func (i *Install) Stop() { i.stop() }
 // probe, they are what a new tab is refused with, and they are the reason text
 // /healthz serves. kiroReasonText is the single place they are produced.
 const (
-	// reasonInstalling also covers the first activation's data dir cleanup.
-	reasonInstalling = "kiro-cli installing"
-	Retrying         = "kiro-cli install retrying"
+	// Installing also covers the first activation's data dir cleanup.
+	Installing = "kiro-cli installing"
+	Retrying   = "kiro-cli install retrying"
 	// Unavailable is also the fallback for a rescan with no verdict to read,
 	// and for a reason a future library version adds: a state we cannot name still
 	// blocks sessions.
@@ -140,7 +140,7 @@ const (
 
 // Reasons are why no tab can start, in the words of /healthz.
 func Reasons() []string {
-	return []string{reasonInstalling, Retrying, Unavailable, SettingsNotEnforced}
+	return []string{Installing, Retrying, Unavailable, SettingsNotEnforced}
 }
 
 // kiroReasonText renders the install manager's typed reason as the reason
@@ -151,7 +151,7 @@ func kiroReasonText(why pin.Reason) string {
 	case pin.ReasonReady:
 		return ""
 	case pin.ReasonInstalling:
-		return reasonInstalling
+		return Installing
 	case pin.ReasonRetrying:
 		return Retrying
 	case pin.ReasonUnavailable:
@@ -212,7 +212,7 @@ func managedReady(mgr func() (bool, pin.Reason), cleanup *kiroDataCleanup) func(
 	return func() (bool, string) {
 		ok, why := mgr()
 		if ok && !cleanup.settled() {
-			return false, reasonInstalling
+			return false, Installing
 		}
 		return ok, kiroReasonText(why)
 	}

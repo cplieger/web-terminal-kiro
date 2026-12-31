@@ -3,7 +3,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -18,7 +17,9 @@ import (
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
 	"github.com/cplieger/web-terminal-kiro/docs"
@@ -48,6 +49,8 @@ type parts struct {
 	contain *terminal.Containment
 	tabs    *tabs
 	home    string // who else can reach the home folder, "" for nobody
+	// trusts says that somebody has confirmed how Kiro starts.
+	trusts func() bool
 }
 
 // New is the app of this version. page is the built one, nil for none.
@@ -57,7 +60,7 @@ func New(version string, page fs.FS) *App {
 		Program: program, ID: "senechal_kiro", Title: "Web Terminal for Kiro", Version: version,
 		Ports: terminalapp.Ports{Product: ":9848", Plain: ":9849", Ops: ":9850"},
 		Page:  page, PageStyle: "app",
-		Health: a.health, Codes: Codes, Conditions: a.conditions,
+		Health: a.health, Codes: Codes, Conditions: a.conditions, HasData: usedBefore,
 		Schema: docs.OpenAPI, Reference: docs.Reference,
 		Parts:    []sqlitestore.Part{tabsPart},
 		Sections: a.settings.sections(), Rows: a.settings.rows(), Landed: a.settings.landed,
@@ -102,6 +105,7 @@ func (a *App) serve(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err, open.Close(ctx))
 	}
+	p.trusts = func() bool { return open.Confirmed(settingsapi.Trusts) }
 	m := terminal.NewSessionManager(a.tab(open, p, nil), append(open.ManagerOptions(), a.managerOptions(p)...)...)
 	return open.Run(ctx, &terminalapp.Serving{
 		Manager: m, Rows: a.rows(p), Drain: p.tabs.drained,
@@ -114,7 +118,7 @@ func (a *App) serve(ctx context.Context) error {
 				p.watch.SweepLocks(ctx)
 				p.tabs.restore(ctx, m, p.watch, string(a.settings.now.Load().Folder), func(r *kiro.Restored) func(terminal.SessionID) *terminal.Handler {
 					return a.tab(open, p, r)
-				}, func() bool { return p.waitsFor() == "" })
+				}, func() bool { return p.waitsFor() == nil })
 				<-ctx.Done()
 				return nil
 			}},
@@ -172,17 +176,33 @@ func (a *App) apply(ctx context.Context, p *parts, now *current) {
 // waitsFor says why no tab can start yet, "" when one can. First comes kiro-cli, since a tab
 // that starts while it is being fetched ends at once. Then the tools, since kiro-cli looks for
 // language servers once, at its start.
-func (p *parts) waitsFor() string {
-	if ok, why := p.kiro.Ready(); !ok {
-		return cmp.Or(why, "kiro-cli unavailable")
+func (p *parts) waitsFor() *terminal.NotReady {
+	if !p.trusts() {
+		return &terminal.NotReady{Reason: terminal.NotReadySettings, Message: "somebody has to confirm the settings: nobody has looked at them since Kiro was used here before, or a backup was brought back"}
+	}
+	switch why := p.kiro.Fault(); why {
+	case "":
+	case kiro.Installing:
+		return &terminal.NotReady{Reason: terminal.NotReadyInstalling, Message: why}
+	case kiro.Retrying:
+		return &terminal.NotReady{Reason: terminal.NotReadyRetrying, Message: why}
+	default:
+		return &terminal.NotReady{Reason: terminal.NotReadyFailed, Message: why}
 	}
 	if p.tools.Syncing() {
-		return "tools installing"
+		return &terminal.NotReady{Reason: terminal.NotReadyInstalling, Message: "tools installing"}
 	}
 	if !p.sandbox.Ready() {
-		return "checking the command sandbox"
+		return &terminal.NotReady{Message: "checking the command sandbox"}
 	}
-	return ""
+	return nil
+}
+
+// usedBefore says whether Kiro was used here before this app had settings: then somebody may
+// have had it in a sandbox that the new settings do not know of.
+func usedBefore() bool {
+	_, err := os.Stat(filepath.Join(envx.String(envx.K("HOME")), ".kiro", kirocli.SessionsDirName))
+	return err == nil
 }
 
 func (a *App) managerOptions(p *parts) []terminal.ManagerOption {
@@ -191,9 +211,12 @@ func (a *App) managerOptions(p *parts) []terminal.ManagerOption {
 		terminal.WithReady(func() *terminal.NotReady {
 			pending := p.tabs.pending.Load()
 			why := p.waitsFor()
-			if why == "" && !pending {
-				return nil
+			if why == nil && pending {
+				why = &terminal.NotReady{}
 			}
-			return &terminal.NotReady{Message: why, Restoring: pending}
+			if why != nil {
+				why.Restoring = pending
+			}
+			return why
 		}))
 }

@@ -36,6 +36,7 @@
     "sandbox_unavailable": "The sandbox does not work on this host, so Kiro cannot run commands. Turn it off, or allow it in the compose file.",
     "tools_missing": "Some tools are not installed: {missing_count}.",
     "data_reach_wide": "Another account can reach the folder with your sign-ins and keys.",
+    "settings_unconfirmed": "Nobody has confirmed the settings yet, so some things wait: {effects}.",
     "store_unavailable": "The app's data does not open. The log says what to do.",
     "store_end_unknown": "Nobody knows whether the last change was saved. Restart the app.",
     "store_damaged": "The app's data is damaged. Bring back a backup.",

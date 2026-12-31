@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,6 +126,38 @@ func TestWhatRunsCommandsAsksForThatRight(t *testing.T) {
 	}
 }
 
+// An update meets a Kiro that was used here before, with settings that this version does not
+// know, such as a sandbox. Kiro starts by none that nobody has looked at.
+func TestAKiroThatWasUsedHereWaitsForTheSettings(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".kiro", "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := at(t, home, standIn)
+	h.Start()
+	h.SetUp()
+	key := h.Key("everything", all...)
+	var refused struct{ Code, Reason string }
+	open := func() int {
+		status, answer := h.Try("POST", "/terminals", key, kit.Object{"id": kit.NewID()})
+		_ = json.Unmarshal(answer, &refused)
+		return status
+	}
+	if status := open(); status != 503 || refused.Reason != "settings" {
+		t.Errorf("a tab answers %d %+v before somebody has looked at the settings", status, refused)
+	}
+	var sections struct {
+		Tag   string
+		Waits []string
+	}
+	h.Call(200, "GET", "/settings/sections", "", nil, &sections)
+	if !slices.Contains(sections.Waits, "trusts") {
+		t.Errorf("the settings say that %v wait", sections.Waits)
+	}
+	h.Call(204, "POST", "/settings/confirm", "", nil, nil, "If-Match", `"`+sections.Tag+`"`)
+	h.Eventually(func() bool { return open() == 201 })
+}
+
 const conversation = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a"
 
 // report has a stand-in say which conversation it holds, as kiro-cli does (OSC 7577,
@@ -156,6 +190,10 @@ func tabs(h *kit.Home, key string) []tab {
 // on with it, under the address that names it and with its title.
 func TestTheTabsComeBackWithTheirConversations(t *testing.T) {
 	dir := t.TempDir()
+	h := at(t, dir, standIn)
+	h.Start() // before any conversation, as on the first day
+	h.SetUp()
+	key := h.Key("everything", all...)
 	record := filepath.Join(dir, ".kiro", "sessions", "hash0", conversation)
 	if err := os.MkdirAll(record, 0o700); err != nil {
 		t.Fatal(err)
@@ -171,10 +209,6 @@ func TestTheTabsComeBackWithTheirConversations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := at(t, dir, standIn)
-	h.Start()
-	h.SetUp()
-	key := h.Key("everything", all...)
 	first := h.Open(key)
 	h.Eventually(func() bool { return tabs(h, key)[0] == tab{first, conversation, "A plan for the garden"} })
 	if err := os.Remove(says); err != nil {

@@ -130,7 +130,9 @@ func (s *appSettings) rows() []settingsapi.Row {
 	return []settingsapi.Row{
 		&settingsapi.Section[Kiro, settingsapi.NoSecrets]{
 			Section: s.kiro, Title: "Kiro",
-			Codes: []errcode.Code{codeFolderNotThere, codeFolderClosed, settingsapi.CodeRightMissing},
+			// Without the sandbox, or with a flag that asks nothing, Kiro does as it likes here.
+			Effects: []settingsapi.SectionEffect{{Effect: settingsapi.Trusts, Fields: []string{"flags", "sandbox"}}},
+			Codes:   []errcode.Code{codeFolderNotThere, codeFolderClosed, settingsapi.CodeRightMissing},
 			Rule: func(ctx context.Context, _ sqlitestore.Queryer, f *settingsapi.Findings, was *Kiro, now Kiro) error {
 				if was == nil {
 					was = new(s.kiro.Default())

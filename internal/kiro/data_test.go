@@ -315,8 +315,8 @@ func TestManagedReadyWaitsForTheCleanup(t *testing.T) {
 	noDataDir(t)
 	c := newKiroDataCleanup()
 	ready := managedReady(func() (bool, pin.Reason) { return true, pin.ReasonReady }, c)
-	if ok, why := ready(); ok || why != reasonInstalling {
-		t.Errorf("before the cleanup ran: ready() = %v, %q, want false, %q", ok, why, reasonInstalling)
+	if ok, why := ready(); ok || why != Installing {
+		t.Errorf("before the cleanup ran: ready() = %v, %q, want false, %q", ok, why, Installing)
 	}
 	c.watch(t.Context(), func() string { return "2.14.2" })
 	if ok, why := ready(); !ok || why != "" {
