@@ -122,7 +122,7 @@ func readSavedSetIfAny(t *testing.T, path string) terminal.SessionSet {
 // A write that installs its bytes and then reports an error leaves no cached set, so the
 // engine's corrective save of the earlier set rewrites the file.
 func TestTabStore_uncertainWriteForgetsTheCache(t *testing.T) {
-	store := newTabStore(t.TempDir())
+	store := newTabStore(t.TempDir(), tabsFileName)
 	y := terminal.SessionSetEntry{Alias: "k3q7m2xa"}
 	x := terminal.SessionSetEntry{Alias: "p9w4t6zc"}
 	before := entrySet(y)
@@ -163,7 +163,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 	}
 
 	t.Run("rewritten without its records", func(t *testing.T) {
-		store := newTabStore(t.TempDir())
+		store := newTabStore(t.TempDir(), tabsFileName)
 		plant(t, store)
 		set, ok := store.load(t.Context())
 		if !ok || len(set.Sessions) != 1 || set.Sessions[0].PinnedTitle != "pin" {
@@ -176,7 +176,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 	})
 
 	t.Run("a rewrite that fails moves the file aside", func(t *testing.T) {
-		store := newTabStore(t.TempDir())
+		store := newTabStore(t.TempDir(), tabsFileName)
 		plant(t, store)
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
 		if _, ok := store.load(t.Context()); !ok {
@@ -191,7 +191,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 	})
 
 	t.Run("a rewrite that fails and cannot move keeps the file", func(t *testing.T) {
-		store := newTabStore(t.TempDir())
+		store := newTabStore(t.TempDir(), tabsFileName)
 		plant(t, store)
 		planted := mustReadFile(t, store.path)
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
@@ -206,7 +206,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 	})
 
 	t.Run("a rewrite that fails and finds the file gone saves the next set", func(t *testing.T) {
-		store := newTabStore(t.TempDir())
+		store := newTabStore(t.TempDir(), tabsFileName)
 		plant(t, store)
 		write := store.write
 		store.write = func(context.Context, string, []byte) error { return os.ErrPermission }
@@ -233,7 +233,7 @@ func TestTabStore_foreignSavedUIDIsScrubbed(t *testing.T) {
 	})
 
 	t.Run("a cancelled rewrite keeps the file and restores nothing", func(t *testing.T) {
-		store := newTabStore(t.TempDir())
+		store := newTabStore(t.TempDir(), tabsFileName)
 		plant(t, store)
 		planted := mustReadFile(t, store.path)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -288,7 +288,7 @@ func TestTabStore_keptFileRefusesTheClose(t *testing.T) {
 
 // A raw byte that is not UTF-8 inside a record of another user's set costs no tab.
 func TestTabStore_invalidByteInAnUnreadRecord(t *testing.T) {
-	store := newTabStore(t.TempDir())
+	store := newTabStore(t.TempDir(), tabsFileName)
 	raw := fmt.Sprintf(`{"version":1,"uid":%d,"sessions":[`+
 		`{"alias":"k3q7m2xa","pinnedTitle":"pin a","programResume":{"argv":["kiro-cli","`+"\xff"+`"]}},`+
 		`{"alias":"p9w4t6zc","pinnedTitle":"pin b"}],`+
