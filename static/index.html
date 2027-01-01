@@ -9,7 +9,7 @@
          noscript fallback) and manifest.json theme_color by app.test.ts's
          brand-accent parity test, so installed-PWA chrome never flashes. -->
     <meta name="theme-color" content="#c099ff">
-    <title>Web Terminal for Kiro</title>
+    <title>Sénéchal for Kiro</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
@@ -251,7 +251,7 @@
      the parent level for that h2; #terminal is a <main> so AT can jump to the
      terminal region. Keep the h1 OUTSIDE #terminal: createTerminal appends
      into the root and its fatal path clears it. -->
-    <h1 class="visually-hidden">Web Terminal for Kiro</h1>
+    <h1 class="visually-hidden">Sénéchal for Kiro</h1>
     <!-- createTerminal() (in /app.js) builds the entire terminal UI inside this
      root element; the loading overlay is a sibling so it is never cleared. -->
     <main id="terminal"></main>
@@ -265,7 +265,7 @@
     </div>
     <noscript>
       <p class="noscript-fallback">
-        Web Terminal for Kiro needs JavaScript to run the terminal. Enable
+        Sénéchal for Kiro needs JavaScript to run the terminal. Enable
         JavaScript and reload.
       </p>
     </noscript>
@@ -367,7 +367,7 @@
           // Name the cause: the watchdog already discriminated it above, and
           // web-terminal-ui's STARTUP_FAILURE_COPY doc assigns the specific message to
           // the consumer for exactly this reason. Every branch keeps the
-          // "Web Terminal for Kiro failed to load" prefix -- app.test.ts pins it with
+          // "Sénéchal for Kiro failed to load" prefix -- app.test.ts pins it with
           // toContain, and the shared prefix is also what makes the three messages read
           // as one event with three causes rather than three unrelated errors.
           // The script branch covers the /app.js bundle OR a vendor module it
@@ -375,10 +375,10 @@
           // fires error AT THE /app.js ELEMENT for any failure in its fetch tree, so
           // that branch cannot tell the two apart and must not claim to.
           description.textContent = failedStylesheet
-            ? "Web Terminal for Kiro failed to load its stylesheet at /style.css, so the terminal cannot be displayed. Reload the page to try again."
+            ? "Sénéchal for Kiro failed to load its stylesheet at /style.css, so the terminal cannot be displayed. Reload the page to try again."
             : e.target instanceof HTMLScriptElement
-              ? "Web Terminal for Kiro failed to load its program, which is /app.js or a module it imports. Check your connection and reload the page."
-              : "Web Terminal for Kiro failed to load. Its program stopped with an error before the terminal appeared. Reload the page to try again.";
+              ? "Sénéchal for Kiro failed to load its program, which is /app.js or a module it imports. Check your connection and reload the page."
+              : "Sénéchal for Kiro failed to load. Its program stopped with an error before the terminal appeared. Reload the page to try again.";
           overlay.setAttribute("role", "alertdialog");
           // Explicit handoff token for /app.js: app.ts keys its boot-abort on
           // this marker, not on the ARIA role, so changing the dialog's a11y

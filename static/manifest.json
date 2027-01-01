@@ -1,6 +1,6 @@
 {
-  "name": "Web Terminal for Kiro",
-  "short_name": "Web Terminal",
+  "name": "Sénéchal for Kiro",
+  "short_name": "Sénéchal",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

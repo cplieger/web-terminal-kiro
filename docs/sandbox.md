@@ -6,7 +6,7 @@ This page explains what the two sandbox profiles allow and why, how a check deci
 
 kiro-cli's `/sandbox` setting runs each command the agent starts inside [bubblewrap](https://github.com/containers/bubblewrap), whose command is `bwrap`. bubblewrap gives the command its own mount and process namespaces, and by default its own network namespace. Inside them the system is read-only, the workspace and `~/.kiro` stay writable, a fresh `/tmp` is empty, and kiro-cli hides credentials such as `~/.ssh`, `~/.config/gh` and AWS keys, plus shell histories. It also hides its own login database, `~/.local/share/kiro-cli/data.sqlite3`, and the folder of every other kiro-cli session, other tabs' included. The command's own session folder is read-only. kiro-cli also gives every command a seccomp filter of its own, which bubblewrap loads before the command starts.
 
-kiro-cli does the sandboxing. Web Terminal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the check below.
+kiro-cli does the sandboxing. Sénéchal for Kiro ships bubblewrap and `socat`, the profiles that let them work inside a container, and the check below.
 
 The sandbox covers only the agent's commands. To make the whole container's own files read-only, [Read-only root](hardening.md#read-only-root) has the compose settings.
 

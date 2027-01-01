@@ -658,7 +658,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
 
     expectFatalOverlayShape(overlay, root);
     const description = overlay.querySelector("#bootstrap-failure-message");
-    expect(description?.textContent).toContain("Web Terminal for Kiro failed to load");
+    expect(description?.textContent).toContain("Sénéchal for Kiro failed to load");
     // Names THIS cause specifically -- a prefix-only assertion can't tell the
     // program-load message from the runtime-error one.
     expect(description?.textContent).toContain(
@@ -865,7 +865,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     // The watchdog's recovery UI survives app.ts's pass, inert included.
     expectFatalOverlayShape(overlay, root);
     expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
-      "Web Terminal for Kiro failed to load",
+      "Sénéchal for Kiro failed to load",
     );
   });
 
@@ -954,7 +954,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
 
     expectFatalOverlayShape(overlay, root);
     expect(overlay.querySelector("#bootstrap-failure-message")?.textContent).toContain(
-      "Web Terminal for Kiro failed to load",
+      "Sénéchal for Kiro failed to load",
     );
     // ...and the runtime-error arm of the ternary, not the program-load arm: the
     // shared prefix is identical, so only this substring separates them.
@@ -1038,7 +1038,7 @@ describe("web-terminal-kiro bootstrap (app.ts)", () => {
     const fallback = doc.querySelector("noscript .noscript-fallback");
     expect(fallback?.tagName).toBe("P");
     expect(fallback?.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Web Terminal for Kiro needs JavaScript to run the terminal. Enable JavaScript and reload.",
+      "Sénéchal for Kiro needs JavaScript to run the terminal. Enable JavaScript and reload.",
     );
   });
 

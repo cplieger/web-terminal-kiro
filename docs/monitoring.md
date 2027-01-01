@@ -1,12 +1,12 @@
 # Monitoring and alerts
 
-This page says how to know that Web Terminal for Kiro is up and what its log records, for anyone who runs it. The terminal serves no metrics page and ships no alert rules, because a person is at the terminal whenever it matters. An uptime prober on `/healthz` tells you when it is down.
+This page says how to know that Sénéchal for Kiro is up and what its log records, for anyone who runs it. The terminal serves no metrics page and ships no alert rules, because a person is at the terminal whenever it matters. An uptime prober on `/healthz` tells you when it is down.
 
 ## What you get
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | An alert when `/healthz` stops answering `200`. This app ships no rules of its own | A probe of `/healthz` and the health page rule from the monitoring guide's [Knowing that an app is alive](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | An alert when `/healthz` stops answering `200`. This app ships no rules of its own | A probe of `/healthz` and the health page rule from the monitoring guide's [Knowing that an app is alive](https://github.com/escarcelle/docs/blob/main/docs/monitoring.md#knowing-that-an-app-is-alive) |
 | Loki and Alertmanager, no metric store | No alerts. The log records each failure, and no rule reads it | An uptime prober on `/healthz` |
 | Grafana-managed alerting only | No rules to import. An alert when `/healthz` stops answering `200` | A probe of `/healthz` and an alert rule on it in Grafana |
 | Docker or Unraid only | Docker health, which notifies nobody | An uptime prober on `/healthz`, or something that watches Docker health |

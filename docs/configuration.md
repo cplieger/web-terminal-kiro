@@ -1,6 +1,6 @@
 # Configuration
 
-This page lists every setting of Web Terminal for Kiro and what each one changes, for readers who want more than the quick start sets.
+This page lists every setting of Sénéchal for Kiro and what each one changes, for readers who want more than the quick start sets.
 
 ## Where settings live
 
