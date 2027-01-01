@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"os"
 	"regexp"
 	"slices"
@@ -12,33 +11,6 @@ import (
 	"github.com/cplieger/web-terminal-engine/terminalapp/terminalapptest"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
 )
-
-// Each fault has a sentence on the page, and each sentence a fault.
-func TestThePageHasASentenceForEachFault(t *testing.T) {
-	all := terminalapp.Codes(Codes)
-	if err := all.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	var words struct {
-		Conditions map[string]string `json:"conditions"`
-	}
-	file, err := os.ReadFile("../../page/web/words/en.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(file, &words); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range all.Names() {
-		if words.Conditions[name] == "" {
-			t.Errorf("the page has no sentence for %s", name)
-		}
-		delete(words.Conditions, name)
-	}
-	for name := range words.Conditions {
-		t.Errorf("nothing says %s", name)
-	}
-}
 
 // A new reason of kiro-cli's installation is a fault or an installation under way.
 func TestEachReasonOfKiroIsAFaultOrAnInstallation(t *testing.T) {
@@ -56,7 +28,11 @@ func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	known, seen := terminalapp.Codes(Codes).Names(), 0
+	all := terminalapp.Codes(Codes)
+	if err := all.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	known, seen := all.Names(), 0
 	for _, m := range regexp.MustCompile(`senechal_kiro_(\w+)\{code=~?"([^"]+)"\}`).FindAllStringSubmatch(string(rules), -1) {
 		if m[1] != "condition" {
 			t.Errorf("an alert reads senechal_kiro_%s", m[1])

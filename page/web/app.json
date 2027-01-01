@@ -23,6 +23,11 @@
       }
     }
   },
+  "first_start": {
+    "steps": ["tools"],
+    "command": "docker exec web-terminal-kiro web-terminal-kiro admin setup-token",
+    "mount": "-v ./backups:/backups/old"
+  },
   "settings": {
     "kiro": { "fields": ["folder", "flags", "high_throughput", "sandbox"] },
     "terminals": { "fields": ["max_open", "kept_lines"] },

@@ -8,11 +8,11 @@
   },
   "dependencies": {
     "@cplieger/access": "file:../pk/cplieger-access-0.0.0.tgz",
-    "@cplieger/httpwire": "1.0.0-dev.127",
+    "@cplieger/httpwire": "1.0.0-dev.132",
     "@cplieger/pages": "file:../pk/cplieger-pages-0.0.0.tgz",
-    "@cplieger/reactive": "3.0.0-dev.21",
+    "@cplieger/reactive": "3.0.0-dev.22",
     "@cplieger/ui": "file:../pk/cplieger-ui-0.0.0.tgz",
-    "@cplieger/web-terminal-engine": "file:../pk/cplieger-web-terminal-engine-0.0.0.tgz",
+    "@cplieger/web-terminal-engine": "file:../pk/cplieger-web-terminal-engine-0.1.0.tgz",
     "@cplieger/web-terminal-ui": "file:../pk/cplieger-web-terminal-ui-0.1.0.tgz",
     "vite": "8.4.6"
   },
