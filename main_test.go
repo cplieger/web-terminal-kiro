@@ -242,10 +242,13 @@ func TestWithoutTheRightKeyFileNoSecretIsTaken(t *testing.T) {
 }
 
 func TestTheCommandLineTakesABackupBack(t *testing.T) {
-	h, key := opened(t)
+	h := at(t, t.TempDir(), standIn)
+	h.Start()
+	secret := h.SetUp()
+	key := h.Key("everything", all...)
 	body := kit.Object{"value": kit.Object{"catalog_url": "", "refresh_every_ms": 0}, "secrets": kit.Object{"github_token": "sentinel-made-up"}}
 	h.Call(200, "PUT", "/settings/tools", key, body, nil, "If-Match", h.Tag("/settings/tools", key))
-	h.TakesABackupBack(key)
+	h.TakesABackupBack(key, secret)
 	if _, answer := h.Try("GET", "/settings/tools", key, nil); !strings.Contains(string(answer), `"github_token":"usable"`) {
 		t.Errorf("the token did not come through the restore: %s", answer)
 	}
