@@ -20,8 +20,8 @@ github.com/cplieger/go/httpwire v1.0.0-dev.121 h1:gk6NXYMTn4gQWrxvKodfs+tAcmltaN
 github.com/cplieger/go/httpwire v1.0.0-dev.121/go.mod h1:5abPgr48Z7J2UdJOvQ88/GbXWUscrcElI3GJyUInxEs=
 github.com/cplieger/go/keyenc v1.4.0-dev.4 h1:Wytfw/RLXEnLo5VZhiY2G7NVgeP4My58a4/54SCFzrA=
 github.com/cplieger/go/keyenc v1.4.0-dev.4/go.mod h1:F4G3o+fODH4nV5WoPqz33eXxQYN0DJhpRDQsuWRZL9E=
-github.com/cplieger/go/kirocli v1.0.0-dev.9 h1:UuA5cAHNdk6vAhMD+fTIp6nzedfm6T5qhcqwyaUNZh4=
-github.com/cplieger/go/kirocli v1.0.0-dev.9/go.mod h1:Hb76XdufiZzbG7p8eZqMTx8rqcqMk7VvX9U7zVp5AOQ=
+github.com/cplieger/go/kirocli v1.0.0-dev.10 h1:NMR2bYh2a1L+4wworoXeRIDdruQ9gjOZ358FK0M2/gE=
+github.com/cplieger/go/kirocli v1.0.0-dev.10/go.mod h1:zDDx0xnkovXq3z80Excta8QrUISlOu0WQU8dxFKE1IY=
 github.com/cplieger/go/proxyrule v1.0.0-dev.5 h1:0xIf7zNI+/ciHdxUqE1xg4lEBh/w+EPJ5E6TLsrKE0E=
 github.com/cplieger/go/proxyrule v1.0.0-dev.5/go.mod h1:t/M7K47nUqcOtaIQB9FD+j0o+5cH8xdsHmqR4egJlr4=
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.39 h1:0TmDN84Ku1JpktUdsOw3oUg13WbH0haoNSS9ipa1LrY=
