@@ -7469,7 +7469,7 @@ Every error code
 | `reach_addresses_unread` | 422 | yes | no | | [the error envelope](#the-error-envelope) | The app cannot read the addresses of its machine at the moment. Try again. |
 | `reach_certificate_needs_number` | 422 | yes | no | | [the error envelope](#the-error-envelope) | Open the app by its IP address, and change the certificate there. A browser that knows this name does not accept the app's own. |
 | `reach_shuts_this_page` | 422 | yes | no | | [the error envelope](#the-error-envelope) | With this list your app would refuse the page you are on now. Keep the proxy that you came through in the list and let it send X-Forwarded-Proto, or open the app by its IP address, from a device that is no proxy, and change it there. |
-| `right_missing` | 403 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Ask an administrator for the right that the message names. |
+| `right_missing` | 403 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Use a key that has the right which the message names, or make the call as somebody who has it. An owner can give it. |
 | `sealing_key_unavailable` | 503 | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
 | `secret_in_the_open` | 422 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | Leave this entry out\: its name is that of a secret, and it would stand in every backup as plain text. |
 | `secret_without_key` | 503 | yes | no | `settingsapi` | [the error envelope](#the-error-envelope) | The app runs without a key it can use, so it keeps no password. Put its key file right and start it again, or begin with a new key when the file is lost for good. A change that brings no new password can be saved now. |
@@ -9579,7 +9579,7 @@ Members of ToolsSecrets
 
 ### Shape `Trouble`
 
-Type\: one of `"running"`, `"not_kept"`, `"folder_gone"`, `"no_room"`, `"damaged"`, `"refused"`, `"unknown"`, `"failed"`
+Type\: one of `"running"`, `"not_kept"`, `"folder_gone"`, `"no_room"`, `"damaged"`, `"refused"`, `"unknown"`, `"store_lost"`, `"failed"`
 
 ### Shape `Upstream`
 

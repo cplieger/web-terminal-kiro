@@ -38,7 +38,7 @@ export type TerminalEndReason = "start_failed" | "input_overflow";
 
 export type TerminalStatus = "idle" | "working" | "input" | "done" | "warning" | "failed" | "exited" | "crashed" | "ended";
 
-export type Trouble = "running" | "not_kept" | "folder_gone" | "no_room" | "damaged" | "refused" | "unknown" | "failed";
+export type Trouble = "running" | "not_kept" | "folder_gone" | "no_room" | "damaged" | "refused" | "unknown" | "store_lost" | "failed";
 
 export type Why = "nightly" | "by_hand" | "by_key" | "unknown";
 
@@ -59,7 +59,7 @@ export const ENUM_VALUES = {
   TerminalActivity: ["working", "waiting", "input"],
   TerminalEndReason: ["start_failed", "input_overflow"],
   TerminalStatus: ["idle", "working", "input", "done", "warning", "failed", "exited", "crashed", "ended"],
-  Trouble: ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"],
+  Trouble: ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "store_lost", "failed"],
   Why: ["nightly", "by_hand", "by_key", "unknown"],
 } as const;
 

@@ -17,7 +17,7 @@ const SECRET_STATES = ["not_set", "usable", "again"] as const;
 const TERMINAL_ACTIVITYS = ["working", "waiting", "input"] as const;
 const TERMINAL_END_REASONS = ["start_failed", "input_overflow"] as const;
 const TERMINAL_STATUSS = ["idle", "working", "input", "done", "warning", "failed", "exited", "crashed", "ended"] as const;
-const TROUBLES = ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "failed"] as const;
+const TROUBLES = ["running", "not_kept", "folder_gone", "no_room", "damaged", "refused", "unknown", "store_lost", "failed"] as const;
 const WHYS = ["nightly", "by_hand", "by_key", "unknown"] as const;
 
 export const decodeAddress: Decoder<Address> = (v) => {

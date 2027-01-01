@@ -995,6 +995,16 @@
     {
       "go": {
         "package": "github.com/cplieger/go/storewire/backupapi",
+        "name": "TroubleLost"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "Trouble"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/go/storewire/backupapi",
         "name": "TroubleNoRoom"
       },
       "ts": {
