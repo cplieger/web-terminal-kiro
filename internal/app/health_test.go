@@ -25,8 +25,11 @@ func TestEachFaultHasAnAlert(t *testing.T) {
 	if err := all.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	// The page says these three, and a tab opens all the same.
-	terminalapptest.CheckAlerts(t, "../../alerts/promql.yaml", "../../docs/monitoring.md", all, codeToolsMissing, codeFolderNotKept, health.DataReachWide().Name)
+	terminalapptest.CheckAlerts(t, "../../alerts", "../../docs/monitoring.md", "senechal_kiro", all, map[string]string{
+		codeToolsMissing:            "the page says it, and a tab opens all the same",
+		codeFolderNotKept:           "the page says it, and a tab opens all the same",
+		health.DataReachWide().Name: "who may use the disk is the operator's choice",
+	})
 }
 
 func TestKept(t *testing.T) {
