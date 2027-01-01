@@ -33,6 +33,8 @@ Four more fields say something and decide nothing:
 
 The image asks `/healthz` every 30 seconds. Docker marks the container `unhealthy` after three failures, tells nobody by itself, and does not restart it. A tab whose kiro-cli hangs concerns that tab alone.
 
+Traefik's Docker provider sends nobody to a container that is unhealthy. While the server is red, open it by its own port to see what is wrong.
+
 ## What it measures
 
 `GET /metrics` has the usual figures of a Go program and these:
