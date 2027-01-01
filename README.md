@@ -150,14 +150,14 @@ Sénéchal for Kiro serves Prometheus metrics at `/metrics` on port `9850`, with
 ## Documentation
 
 - [Configuration](docs/configuration.md) explains every setting, the reverse proxy and the certificate.
-- [From version 5 to 6](docs/upgrade.md) moves an installation you have.
+- [From Web Terminal for Kiro](docs/upgrade.md) moves an installation you have.
 - [Tools](docs/tools.md) covers the tool list, the catalog and the in-container commands.
 - [Security](docs/hardening.md) covers what a tab can reach, another user, a read-only root and the image.
 - [Command sandbox](docs/sandbox.md) explains the profiles and the check.
 - [Features](docs/features.md) lists what the terminal supports on desktop and touch.
 - [Monitoring and alerts](docs/monitoring.md) says how to know the terminal is up.
 - [Log lines](docs/logs.md) names each line of the log.
-- [The API](docs/api-reference.md) lists every call.
+- [Using the API](docs/api.md) is for scripts and for an agent that sets the server up. [The reference](docs/api-reference.md) lists every call.
 - [How it works](docs/how-it-works.md) covers the kiro-cli install, startup failures and the projects underneath.
 
 ## Credits

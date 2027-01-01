@@ -1,0 +1,3 @@
+# Vite writes the page here. This file is there so that the program builds without it.
+*
+!.gitignore

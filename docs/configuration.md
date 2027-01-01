@@ -90,7 +90,7 @@ A device counts as used while you are at the page. When the time is over while a
 
 ## API keys
 
-A key lets a script or another app use the server without a browser. Make one under **Account and security**. It is shown once.
+A key lets a script or another app use the server without a browser. Make one under **Account and security**. It is shown once. At first a new key can only look, and you tick what else it may do.
 
 | Right | What it allows |
 | --- | --- |
@@ -100,8 +100,10 @@ A key lets a script or another app use the server without a browser. Make one un
 | Run commands | Type into a tab, and store pictures for Kiro |
 | Settings | See and change the settings |
 | Make API keys | Make keys with at most its own rights |
+| Set up the sign-in | Change the address, the trusted proxies, the second factor and how long people stay signed in. **Whoever has this key can let themselves in for good** |
+| Manage backups | Bring a backup back, delete one, and keep fewer or none |
 
-Send it as `Authorization: Bearer <key>`. Your server describes every call at `/api/reference`, and as an OpenAPI document at `/api/openapi.json`.
+Send it as `Authorization: Bearer <key>`. Your server describes every call at `/api/reference`, and as an OpenAPI document at `/api/openapi.json`. [Using the API](api.md) shows the first steps, and how to let an agent set everything up.
 
 ## Backups
 
