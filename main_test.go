@@ -220,7 +220,7 @@ func TestWithoutTheRightKeyFileNoSecretIsTaken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string][]byte{"none": nil, "another": foreign} {
+	for name, content := range map[string][]byte{"none": nil, "another": foreign, "a damaged one": []byte("no key\n")} {
 		file := filepath.Join(h.Dir, "keys", "key")
 		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
