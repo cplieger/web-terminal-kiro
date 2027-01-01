@@ -7,7 +7,16 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { chromium, firefox, webkit, request, type APIRequestContext, type Browser, type BrowserContext, type Page } from "playwright";
+import {
+  chromium,
+  firefox,
+  webkit,
+  request,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "playwright";
 import { expect } from "vitest";
 
 const ENGINES = { chromium, firefox, webkit };
@@ -39,9 +48,9 @@ const freePort = async (): Promise<number> =>
 /** The code that an authenticator app shows for `key` now. */
 export function codeOf(key: string): string {
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const bits = [...key.replaceAll(" ", "")]
-    .map((letter) => letters.indexOf(letter).toString(2).padStart(5, "0"))
-    .join("");
+  const bits = Array.from(key.replaceAll(" ", ""), (letter) =>
+    letters.indexOf(letter).toString(2).padStart(5, "0"),
+  ).join("");
   const secret = Buffer.from((bits.match(/.{8}/gu) ?? []).map((byte) => Number.parseInt(byte, 2)));
   const step = Buffer.alloc(8);
   step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));

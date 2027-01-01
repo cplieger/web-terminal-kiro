@@ -6,7 +6,16 @@ import { basename, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { engines, faultsOf, openBrowser, set, setUp, startServer, type Owner, type Server } from "./server.ts";
+import {
+  engines,
+  faultsOf,
+  openBrowser,
+  set,
+  setUp,
+  startServer,
+  type Owner,
+  type Server,
+} from "./server.ts";
 
 const CONVERSATION = "sess_47400f57-1c2d-4e5f-8a9b-00000000000a";
 
@@ -115,7 +124,10 @@ describe.each(engines)("%s", (engine) => {
 
   it("goes on with the conversation after the server has started again", async () => {
     const says = join(server.home, "says");
-    writeFileSync(says, reports("kiro-cli", "chat", "--agent-engine=v3", "--cloud", "--resume-id", CONVERSATION));
+    writeFileSync(
+      says,
+      reports("kiro-cli", "chat", "--agent-engine=v3", "--cloud", "--resume-id", CONVERSATION),
+    );
     await page.goto(server.url);
     await shows(page, "with[]");
     await expect.poll(() => page.url(), { timeout: 20_000 }).toContain(CONVERSATION);

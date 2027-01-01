@@ -31,13 +31,29 @@
   "settings": {
     "kiro": { "fields": ["folder", "flags", "high_throughput", "sandbox"] },
     "terminals": { "fields": ["max_open", "kept_lines"] },
-    "tools": { "fields": [{ "name": "github_token" }, { "name": "refresh_every_ms", "unit": "h" }, "catalog_url"] },
+    "tools": {
+      "fields": [
+        { "name": "github_token" },
+        { "name": "refresh_every_ms", "unit": "h" },
+        "catalog_url"
+      ]
+    },
     "log": {}
   },
   "conditions": {
     "kiro_unavailable": { "urgent": true },
-    "folder_not_kept": { "go": { "page": "settings", "with": { "section": { "is": "kiro" }, "item": { "is": "folder" } } } },
-    "sandbox_unavailable": { "go": { "page": "settings", "with": { "section": { "is": "kiro" }, "item": { "is": "sandbox" } } } }
+    "folder_not_kept": {
+      "go": {
+        "page": "settings",
+        "with": { "section": { "is": "kiro" }, "item": { "is": "folder" } }
+      }
+    },
+    "sandbox_unavailable": {
+      "go": {
+        "page": "settings",
+        "with": { "section": { "is": "kiro" }, "item": { "is": "sandbox" } }
+      }
+    }
   },
   "menu": []
 }

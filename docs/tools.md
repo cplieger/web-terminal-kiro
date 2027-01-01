@@ -132,7 +132,7 @@ The engine refuses the whole file, never one entry, when any part of it is inval
 - **Invalid when the container starts:** the engine installs, updates and removes nothing. Once the file is right, it goes on by itself within a few seconds.
 - **Made invalid while the container runs:** the engine goes on, updates included, with the list it started with or last wrote itself. What you changed by hand since then does not count, a new pin included, so repair the file before you update all tools. Once the file is right, your edits count at the next command or at the next start.
 
-An `ERROR` line with `tools.json cannot be used` names the problem in `error`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
+The `ERROR` line `tools.list.unusable`, or `tools.list.edit_unusable` while the server runs, names the problem in `reason`, such as `tools.json: tools.jq.source: source kind must be one of aqua, release, apt, npm, pip, cargo, go or manual` for the `source` of the `jq` entry. An invalid name is reported by the rule it breaks, without the name, and a JSON syntax error by `parse:` and the place in the file.
 
 The engine reads `tools.json` again on every command from the section below. While the file is invalid, adding, changing or removing a tool answers `400` with the code `tool_manifest_invalid` and the same message. After a start with an invalid file, the list of tools answers `500` with the code `tool_inventory_failed`, and an update fails with the message in its job.
 

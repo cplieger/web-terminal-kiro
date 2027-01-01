@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +17,8 @@ import (
 	"github.com/cplieger/web-terminal-kiro/internal/tone"
 )
 
-// version is the build's, set by the linker.
-var version = "dev"
+// version comes with the finished image, which is built and tested before it has one.
+var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
 
 func main() { os.Exit(run()) }
 
