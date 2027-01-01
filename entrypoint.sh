@@ -14,7 +14,7 @@ unset OSC7577_TOKEN
 
 # The server's own commands need nothing of what follows.
 case "${1:-}" in
-  health | admin | store | version) exec /app/web-terminal-kiro "$@" ;;
+  health | admin | store | version) exec /app/senechal-kiro "$@" ;;
 esac
 
 # Must NOT resolve this script's own commands through /config/tools/bin: it
@@ -386,4 +386,4 @@ unset WT_SESSION_PATH
 # marker, meaningful only until that exec has happened.
 unset CONTAINMENT_CAPS_DROPPED
 printf 'level=info msg="entrypoint complete; starting the web server" component=entrypoint\n' >&2
-exec /app/web-terminal-kiro
+exec /app/senechal-kiro

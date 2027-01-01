@@ -90,7 +90,7 @@ func TestSandboxProfiles_seccompAllowsOnlyTheMeasuredNeed(t *testing.T) {
 // TestSandboxProfiles_apparmorAllowsOnlyTheMeasuredNeed locks the AppArmor
 // profile's mount rules to the ones bubblewrap needs.
 func TestSandboxProfiles_apparmorAllowsOnlyTheMeasuredNeed(t *testing.T) {
-	raw, err := os.ReadFile("../../sandbox/web-terminal-kiro-sandbox")
+	raw, err := os.ReadFile("../../sandbox/senechal-kiro-sandbox")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +104,8 @@ func TestSandboxProfiles_apparmorAllowsOnlyTheMeasuredNeed(t *testing.T) {
 	}
 	t.Run("declares the profile name the docs and the check use", func(t *testing.T) {
 		name, ok := strings.CutSuffix(appArmorLabel, " (enforce)")
-		if !ok || name != "web-terminal-kiro-sandbox" {
-			t.Fatalf("appArmorLabel = %q, want profile web-terminal-kiro-sandbox in enforce mode", appArmorLabel)
+		if !ok || name != "senechal-kiro-sandbox" {
+			t.Fatalf("appArmorLabel = %q, want profile senechal-kiro-sandbox in enforce mode", appArmorLabel)
 		}
 		if !slices.ContainsFunc(rules, func(r string) bool {
 			return strings.HasPrefix(r, `profile "`+name+`" flags=(attach_disconnected,mediate_deleted) {`)

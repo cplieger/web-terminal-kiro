@@ -1,18 +1,18 @@
-# Alert rules of Web Terminal for Kiro for a Prometheus ruler (Prometheus, Mimir, VictoriaMetrics).
-# Scrape port 9850 under the job name web-terminal-kiro, which WebTerminalKiroDown reads.
+# Alert rules of Sénéchal for Kiro for a Prometheus ruler (Prometheus, Mimir, VictoriaMetrics).
+# Scrape port 9850 under the job name senechal-kiro, which SenechalKiroDown reads.
 # The waiting times are a start. docs/monitoring.md says what each alert means.
 groups:
-  - name: web-terminal-kiro
+  - name: senechal-kiro
     rules:
-      - alert: WebTerminalKiroDown
-        expr: up{job="web-terminal-kiro"} == 0 or absent(up{job="web-terminal-kiro"})
+      - alert: SenechalKiroDown
+        expr: up{job="senechal-kiro"} == 0 or absent(up{job="senechal-kiro"})
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "Web Terminal for Kiro does not answer"
+          summary: "Sénéchal for Kiro does not answer"
           description: "The container is stopped, or its port for monitoring cannot be reached."
-      - alert: WebTerminalKiroNoTabs
+      - alert: SenechalKiroNoTabs
         expr: senechal_kiro_condition{code="kiro_unavailable"} == 1
         for: 20m
         labels:
@@ -20,7 +20,7 @@ groups:
         annotations:
           summary: "Kiro cannot start, so no tab opens"
           description: "kiro-cli is not installed or cannot run. The container's log says why."
-      - alert: WebTerminalKiroSandboxUnavailable
+      - alert: SenechalKiroSandboxUnavailable
         expr: senechal_kiro_condition{code="sandbox_unavailable"} == 1
         for: 10m
         labels:
@@ -28,56 +28,56 @@ groups:
         annotations:
           summary: "Kiro's sandbox does not work, so it runs no commands"
           description: "Load both security profiles again, or turn the sandbox off in the settings."
-      - alert: WebTerminalKiroDataFailing
+      - alert: SenechalKiroDataFailing
         expr: senechal_kiro_condition{code=~"store_unavailable|store_lost|store_gone|store_end_unknown|store_damaged|store_saves_failing|store_limit_reached"} == 1
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "Web Terminal for Kiro cannot use its data"
+          summary: "Sénéchal for Kiro cannot use its data"
           description: "{{ $labels.code }}: the page and the container's log say what helps."
-      - alert: WebTerminalKiroBackupFailed
+      - alert: SenechalKiroBackupFailed
         expr: senechal_kiro_condition{code=~"backup_failed|backup_late|backup_folder_gone"} == 1
         for: 1h
         labels:
           severity: warning
         annotations:
-          summary: "Web Terminal for Kiro makes no backups"
+          summary: "Sénéchal for Kiro makes no backups"
           description: "{{ $labels.code }}: look at the backups on the page of the app."
-      - alert: WebTerminalKiroCertificateFailing
+      - alert: SenechalKiroCertificateFailing
         expr: senechal_kiro_condition{code=~"tls_files_failing|tls_files_expiring|tls_reissue_failed"} == 1
         for: 1h
         labels:
           severity: warning
         annotations:
-          summary: "The certificate of Web Terminal for Kiro needs you"
+          summary: "The certificate of Sénéchal for Kiro needs you"
           description: "{{ $labels.code }}: the page of the app says which certificate it is and what to do."
-      - alert: WebTerminalKiroKeyFileAway
+      - alert: SenechalKiroKeyFileAway
         expr: senechal_kiro_condition{code=~"key_file_missing|key_file_foreign|key_file_older|key_file_unusable|key_file_gone"} == 1
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Web Terminal for Kiro runs without its key file"
+          summary: "Sénéchal for Kiro runs without its key file"
           description: "{{ $labels.code }}: stop the app, put the file back that it was used with, and start it again. Authenticator apps and the GitHub token do not work until then."
-      - alert: WebTerminalKiroOpenToTheInternet
+      - alert: SenechalKiroOpenToTheInternet
         expr: senechal_kiro_condition{code="second_factor_off_outside"} == 1
         for: 0m
         labels:
           severity: critical
         annotations:
-          summary: "Web Terminal for Kiro is used from the internet with a password alone"
+          summary: "Sénéchal for Kiro is used from the internet with a password alone"
           description: "Turn the second factor on in the settings, or close the way in from outside."
-      - alert: WebTerminalKiroNeedsYou
+      - alert: SenechalKiroNeedsYou
         expr: senechal_kiro_condition{code=~"host_list_empty|settings_invalid|settings_unconfirmed|store_disk_low|store_limit_near|tls_root_expiring|trusted_proxies_refused|trusted_proxies_unverifiable"} == 1
         for: 1h
         labels:
           severity: warning
         annotations:
-          summary: "Web Terminal for Kiro waits for you"
+          summary: "Sénéchal for Kiro waits for you"
           description: "{{ $labels.code }}: the page of the app says what to do."
       # The lines left out have an alert of their own above, or are tried again.
-      - alert: WebTerminalKiroErrorLogged
+      - alert: SenechalKiroErrorLogged
         expr: |-
           increase(senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"}[15m]) > 0
           or (senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"} unless senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"} offset 15m) > 0 and on (job, instance) senechal_kiro_errors_logged_total{event="other"} offset 15m
@@ -86,5 +86,5 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Web Terminal for Kiro logged an error"
+          summary: "Sénéchal for Kiro logged an error"
           description: "{{ $labels.event }}: the container's log has the line and says more."

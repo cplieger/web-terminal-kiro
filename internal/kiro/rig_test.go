@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
-	"github.com/cplieger/web-terminal-kiro/internal/testchild"
+	"go.escarcelle.dev/senechal-kiro/internal/testchild"
 )
 
 const (

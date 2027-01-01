@@ -1,9 +1,10 @@
-# From version 5 to 6
+# From Web Terminal for Kiro to Sénéchal for Kiro
 
-This page is for readers who run version 5 of Web Terminal for Kiro and want version 6. Set aside a quarter of an hour. Your projects, kiro-cli's sign-in and your conversations stay where they are.
+This page is for readers who run version 5 of Web Terminal for Kiro and want Sénéchal for Kiro. It is the same app under its new name, with a sign-in and with settings on the page. Set aside a quarter of an hour. Your projects, kiro-cli's sign-in and your conversations stay where they are.
 
 ## What is new
 
+- The app is called Sénéchal for Kiro. The image, the container in the examples and the command in it are called `senechal-kiro`, and its numbers begin again at 1.
 - The page asks who you are. The first start makes your account, with a password and an authenticator app or a passkey.
 - Settings are on the page. The environment variables of version 5 do nothing any more.
 - The address begins with `https://`. The server makes a certificate itself, or takes yours.
@@ -29,14 +30,15 @@ This page is for readers who run version 5 of Web Terminal for Kiro and want ver
    ```
 
    With a `user:` line, give the folder to that user first, such as with `sudo chown 1000:1000 /opt/appdata/web-terminal-kiro/data`.
-2. Set the image to `ghcr.io/cplieger/web-terminal-kiro:v6`, and delete the variables of the table below.
-3. Run `docker compose up -d`, and open `https://<server address>:9848`. Your browser warns about the certificate. [Your own certificate](configuration.md#your-own-certificate) says what you can do about it.
-4. Make your account.
-5. Open the settings, and enter what you wrote down. Then confirm them. No tab starts before that, because the server cannot know whether you had the sandbox turned on.
+2. Set the image to `ghcr.io/escarcelle/senechal-kiro:dev`, and delete the variables of the table below. Call the service and the container `senechal-kiro` too, because the pages name it so in each command. Your folders can keep their names.
+3. If you have the sandbox turned on, load the [two security profiles](sandbox.md) again. The one for AppArmor is called `senechal-kiro-sandbox` now, also under `security_opt`.
+4. Run `docker compose up -d --remove-orphans`, which takes the old container away, and open `https://<server address>:9848`. Your browser warns about the certificate. [Your own certificate](configuration.md#your-own-certificate) says what you can do about it.
+5. Make your account.
+6. Open the settings, and enter what you wrote down. Then confirm them. No tab starts before that, because the server cannot know whether you had the sandbox turned on.
 
 ## Where each setting is now
 
-| In version 5 | In version 6 |
+| In version 5 | Now |
 | --- | --- |
 | `WORK_DIR` | Kiro, **Folder** |
 | `KIRO_CLI_CHAT_ARGS` | Kiro, **Flags** |
@@ -71,4 +73,4 @@ A proxy that spoke to port `9848` without encryption gets an answer no more. Poi
 1. Stop the container.
 2. Put your old `compose.yaml` back, and start it again.
 
-Version 6 changes nothing in `/config` that version 5 cannot read, so the copy is only for the case that something goes wrong. The tabs you had open in version 5 come back as they were. The `/data` folder can stay for your next try.
+Sénéchal for Kiro changes nothing in `/config` that version 5 cannot read, so the copy is only for the case that something goes wrong. The tabs you had open in version 5 come back as they were. The `/data` folder can stay for your next try.

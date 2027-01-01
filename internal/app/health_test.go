@@ -7,7 +7,7 @@ import (
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/terminalapp/terminalapptest"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
 )
 
 // A new reason of kiro-cli's installation is a fault or an installation under way.

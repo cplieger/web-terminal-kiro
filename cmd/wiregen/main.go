@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/go/wiregen/v3"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/terminalapp/wirespec"
-	"github.com/cplieger/web-terminal-kiro/internal/app"
+	"go.escarcelle.dev/senechal-kiro/internal/app"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 func write(ctx context.Context, root string) error {
 	own := app.New("", nil)
 	r, err := wirespec.Registry[app.ConditionCode](ctx, own.Config, wirespec.Own{
-		Description: "The API of Web Terminal for Kiro: everything a person can do has a call, and a program does the same with an API key.",
+		Description: "The API of Sénéchal for Kiro: everything a person can do has a call, and a program does the same with an API key.",
 		Rows: func(*terminalapp.App) *terminalapp.Rows {
 			rows := own.Rows()
 			return &rows

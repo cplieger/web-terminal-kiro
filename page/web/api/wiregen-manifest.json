@@ -2444,7 +2444,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "ConditionCode"
       },
       "ts": {
@@ -2454,7 +2454,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "ConditionCode"
       },
       "ts": {
@@ -2464,7 +2464,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Kiro"
       },
       "ts": {
@@ -2474,7 +2474,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Kiro"
       },
       "ts": {
@@ -2484,7 +2484,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "KiroState"
       },
       "ts": {
@@ -2494,7 +2494,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "KiroState"
       },
       "ts": {
@@ -2504,7 +2504,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "KiroState"
       },
       "ts": {
@@ -2514,7 +2514,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "KiroState"
       },
       "ts": {
@@ -2524,7 +2524,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Picture"
       },
       "ts": {
@@ -2534,7 +2534,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Picture"
       },
       "ts": {
@@ -2544,7 +2544,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Picture"
       },
       "ts": {
@@ -2554,7 +2554,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Tools"
       },
       "ts": {
@@ -2564,7 +2564,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "Tools"
       },
       "ts": {
@@ -2574,7 +2574,7 @@
     },
     {
       "go": {
-        "package": "github.com/cplieger/web-terminal-kiro/internal/app",
+        "package": "go.escarcelle.dev/senechal-kiro/internal/app",
         "name": "ToolsSecrets"
       },
       "ts": {

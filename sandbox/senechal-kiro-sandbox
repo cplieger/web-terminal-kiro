@@ -1,11 +1,11 @@
-# AppArmor profile for web-terminal-kiro with the command sandbox turned on.
+# AppArmor profile for senechal-kiro with the command sandbox turned on.
 # It is Docker's default profile (github.com/moby/profiles apparmor/template.go
 # at a21872828a8e5745d79e2fc1a07ee6dad8aedffa) with its blanket "deny mount"
 # replaced by the mounts bubblewrap makes. docs/sandbox.md explains each rule.
 abi <abi/3.0>,
 #include <tunables/global>
 
-profile "web-terminal-kiro-sandbox" flags=(attach_disconnected,mediate_deleted) {
+profile "senechal-kiro-sandbox" flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/base>
 
   network,
@@ -36,7 +36,7 @@ profile "web-terminal-kiro-sandbox" flags=(attach_disconnected,mediate_deleted) 
   # crun may send signals to container processes (for "docker stop" when used with crun OCI runtime).
   signal (receive) peer=crun,
   # Container processes may send signals amongst themselves.
-  signal (send,receive) peer="web-terminal-kiro-sandbox",
+  signal (send,receive) peer="senechal-kiro-sandbox",
 
   deny @{PROC}/* w,   # deny write for all files directly in /proc (not in a subdir)
   # deny write to files not in /proc/<number>/** or /proc/sys/**
@@ -70,5 +70,5 @@ profile "web-terminal-kiro-sandbox" flags=(attach_disconnected,mediate_deleted) 
 
   # allow processes within the container to trace each other,
   # provided all other LSM and yama setting allow it.
-  ptrace (trace,tracedby,read,readby) peer="web-terminal-kiro-sandbox",
+  ptrace (trace,tracedby,read,readby) peer="senechal-kiro-sandbox",
 }

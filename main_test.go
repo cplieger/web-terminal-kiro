@@ -17,7 +17,7 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "web-terminal-kiro-")
+	dir, err := os.MkdirTemp("", "senechal-kiro-")
 	if err == nil {
 		binary, err = kit.Build(dir)
 	}
@@ -379,7 +379,7 @@ func TestASandboxThatCannotRunIsNoFreePass(t *testing.T) {
 		status, _ := h.Try("POST", "/terminals", key, kit.Object{"id": kit.NewID()})
 		return status == 201
 	})
-	h.Dial(tabs(h, key)[0].ID, key).Shows("path[/opt/web-terminal-kiro/sandbox/unavailable:")
+	h.Dial(tabs(h, key)[0].ID, key).Shows("path[/opt/senechal-kiro/sandbox/unavailable:")
 }
 
 func homeOf(h *kit.Home) string {
@@ -458,7 +458,7 @@ func TestTheProgramAnswersToTheNamesOfTheImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"xclip", "paplay"} {
-		if link := "ln -s /app/web-terminal-kiro /usr/bin/" + name; !strings.Contains(string(raw), link) {
+		if link := "ln -s /app/senechal-kiro /usr/bin/" + name; !strings.Contains(string(raw), link) {
 			t.Errorf("the image has no %q", link)
 		}
 	}
@@ -469,7 +469,7 @@ func TestAnUnknownWordStartsNoServer(t *testing.T) {
 	h := at(t, t.TempDir(), standIn)
 	out, err := h.Command("sentinel-made-up").CombinedOutput()
 	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.HasPrefix(string(out), "usage: web-terminal-kiro ") || strings.Contains(string(out), "sentinel") {
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.HasPrefix(string(out), "usage: senechal-kiro ") || strings.Contains(string(out), "sentinel") {
 		t.Errorf("it answers %v with %q, want 2 and the usage alone", err, out)
 	}
 }

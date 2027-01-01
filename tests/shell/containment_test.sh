@@ -136,7 +136,7 @@ grep -Eq 'enable_session_containment \|\| true' "$ENTRYPOINT" \
 # statement. A comment saying `exec setpriv` once broke six assertions here at
 # once, because head -1 happily returned the comment's line number.
 exec_line=$(grep -nE '^[^#]*exec setpriv' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-server_line=$(grep -nE '^[^#]*exec .*/(web-terminal-kiro|app)' "$ENTRYPOINT" | tail -1 | cut -d: -f1)
+server_line=$(grep -nE '^[^#]*exec .*/(senechal-kiro|app)' "$ENTRYPOINT" | tail -1 | cut -d: -f1)
 [ -n "$exec_line" ] && [ -n "$server_line" ] && [ "$exec_line" -lt "$server_line" ] \
   && ok "the capability is dropped before the server is exec'd" \
   || no "the capability is dropped before the server is exec'd" "setpriv at $exec_line, server at $server_line"

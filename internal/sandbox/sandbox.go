@@ -24,11 +24,11 @@ import (
 const (
 	// binDir holds the bwrap shim (sandbox/bwrap.sh) and nothing else, so
 	// putting it first on a tab's PATH cannot shadow any other command.
-	binDir = "/opt/web-terminal-kiro/sandbox/bin"
+	binDir = "/opt/senechal-kiro/sandbox/bin"
 	// refuseDir holds only a bwrap that refuses every command
 	// (sandbox/bwrap-unavailable.sh). Leading a tab's PATH with it hides every
 	// other bwrap, one installed after startup included.
-	refuseDir = "/opt/web-terminal-kiro/sandbox/unavailable"
+	refuseDir = "/opt/senechal-kiro/sandbox/unavailable"
 	outputCap = 512
 	// waitDelay bounds the wait for a killed bwrap's descendants to
 	// release its stderr pipe.
@@ -37,8 +37,8 @@ const (
 	// proxy socket; it refuses that mode when /run/user/<uid> is missing.
 	runUserRoot = "/run/user"
 	// appArmorLabel is the label of a process under the profile
-	// sandbox/web-terminal-kiro-sandbox declares, in enforce mode.
-	appArmorLabel = "web-terminal-kiro-sandbox (enforce)"
+	// sandbox/senechal-kiro-sandbox declares, in enforce mode.
+	appArmorLabel = "senechal-kiro-sandbox (enforce)"
 	// seccompFD is the descriptor kiro-cli hands bwrap its filter on
 	// (`bwrap --seccomp 9`, KAS withSeccompFilter, kiro-cli 3.10.3).
 	seccompFD = 9

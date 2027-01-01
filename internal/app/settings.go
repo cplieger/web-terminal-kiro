@@ -19,8 +19,8 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/toolbelt/v3"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
-	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
-	"github.com/cplieger/web-terminal-kiro/internal/toolset"
+	"go.escarcelle.dev/senechal-kiro/internal/sandbox"
+	"go.escarcelle.dev/senechal-kiro/internal/toolset"
 	"golang.org/x/sys/unix"
 )
 

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/slogx/capture"
-	"github.com/cplieger/web-terminal-kiro/internal/testchild"
+	"go.escarcelle.dev/senechal-kiro/internal/testchild"
 )
 
 type fakeSandboxResult struct {
@@ -73,7 +73,7 @@ func missingFile(t *testing.T) string {
 // exposes on a kernel with the AppArmor-specific file.
 func shippedConfinement(t *testing.T) []string {
 	t.Helper()
-	return []string{attrFile(t, "web-terminal-kiro-sandbox (enforce)\n"), missingFile(t)}
+	return []string{attrFile(t, "senechal-kiro-sandbox (enforce)\n"), missingFile(t)}
 }
 
 // attrAbsent and attrDir stand for an attr path that does not exist and one
@@ -84,7 +84,7 @@ const (
 )
 
 func TestCheckAppArmorConfinement(t *testing.T) {
-	const shipped = "web-terminal-kiro-sandbox (enforce)\n"
+	const shipped = "senechal-kiro-sandbox (enforce)\n"
 	for _, tc := range []struct {
 		name     string
 		primary  string
@@ -93,18 +93,18 @@ func TestCheckAppArmorConfinement(t *testing.T) {
 		notExist bool
 	}{
 		{name: "the shipped profile in enforce mode passes", primary: shipped, fallback: attrAbsent},
-		{name: "trailing whitespace is ignored", primary: "web-terminal-kiro-sandbox (enforce) \t\n\n", fallback: attrAbsent},
+		{name: "trailing whitespace is ignored", primary: "senechal-kiro-sandbox (enforce) \t\n\n", fallback: attrAbsent},
 		{
-			name: "complain mode is refused", primary: "web-terminal-kiro-sandbox (complain)\n", fallback: attrAbsent,
-			wantErr: `"web-terminal-kiro-sandbox (complain)"`,
+			name: "complain mode is refused", primary: "senechal-kiro-sandbox (complain)\n", fallback: attrAbsent,
+			wantErr: `"senechal-kiro-sandbox (complain)"`,
 		},
 		{
 			name: "another profile is refused", primary: "docker-default (enforce)\n", fallback: attrAbsent,
 			wantErr: `"docker-default (enforce)"`,
 		},
 		{
-			name: "a profile whose name starts with the shipped one is refused", primary: "web-terminal-kiro-sandbox-test-1 (enforce)\n", fallback: attrAbsent,
-			wantErr: `"web-terminal-kiro-sandbox-test-1 (enforce)"`,
+			name: "a profile whose name starts with the shipped one is refused", primary: "senechal-kiro-sandbox-test-1 (enforce)\n", fallback: attrAbsent,
+			wantErr: `"senechal-kiro-sandbox-test-1 (enforce)"`,
 		},
 		{name: "unconfined is refused", primary: "unconfined\n", fallback: attrAbsent, wantErr: `"unconfined"`},
 		{name: "an empty label is refused", primary: "", fallback: attrAbsent, wantErr: `as ""`},
@@ -626,7 +626,7 @@ func writeExecutable(t *testing.T, path string, body []byte) {
 // script with body, and returns the shim's path.
 func shimExecing(t *testing.T, dir, body string) string {
 	t.Helper()
-	const libexecBwrap = "/opt/web-terminal-kiro/libexec/bwrap"
+	const libexecBwrap = "/opt/senechal-kiro/libexec/bwrap"
 	shim, err := os.ReadFile(filepath.Join("../../sandbox", "bwrap.sh"))
 	if err != nil {
 		t.Fatal(err)

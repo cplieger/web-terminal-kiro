@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "web-terminal-kiro's BUNDLED TOOLS: the tools this image ships because",
+    "senechal-kiro's BUNDLED TOOLS: the tools this image ships because",
     "its seeded manifest names them and no registry carries them.",
     "",
     "These are not a layer over the tool catalog. The catalog is a",

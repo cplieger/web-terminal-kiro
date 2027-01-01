@@ -70,7 +70,7 @@ describe.each(engines)("%s", (engine) => {
     await set(owner, "kiro", { flags: "--effort high" });
     await page.locator(".wt-tab-new").click();
     await shows(page, "with[--effort high]");
-    expect(await page.title()).toContain("Web Terminal for Kiro");
+    expect(await page.title()).toContain("Sénéchal for Kiro");
   });
 
   it("puts a pasted picture on the server and types its path", async () => {

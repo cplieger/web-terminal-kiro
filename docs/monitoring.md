@@ -1,6 +1,6 @@
 # Monitoring and alerts
 
-This page says how to know that Web Terminal for Kiro is up, what it measures and what its log records. It is for whoever runs the server.
+This page says how to know that Sénéchal for Kiro is up, what it measures and what its log records. It is for whoever runs the server.
 
 A person sees what is wrong in the sign at the top of the page, and at `/needs`, where whoever knows one already can mute it. A mute changes no figure and no alert. This page is for the time when nobody is there.
 
@@ -66,20 +66,20 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 
 ## Alert rules
 
-[`alerts/promql.yaml`](../alerts/promql.yaml) has the rules for Prometheus, Mimir and VictoriaMetrics. Name the scrape job `web-terminal-kiro`, because the first rule reads that name.
+[`alerts/promql.yaml`](../alerts/promql.yaml) has the rules for Prometheus, Mimir and VictoriaMetrics. Name the scrape job `senechal-kiro`, because the first rule reads that name.
 
 | Alert | Fires when | Severity |
 | --- | --- | --- |
-| `WebTerminalKiroDown` | the server has not answered for 5 minutes | critical |
-| `WebTerminalKiroDataFailing` | its data is gone, does not open, is damaged or cannot be saved for 5 minutes | critical |
-| `WebTerminalKiroNoTabs` | kiro-cli is not installed or cannot run for 20 minutes | warning |
-| `WebTerminalKiroSandboxUnavailable` | the sandbox is turned on and has not worked for 10 minutes | warning |
-| `WebTerminalKiroBackupFailed` | no backup could be made for an hour | warning |
-| `WebTerminalKiroCertificateFailing` | your own certificate does not work or runs out, or the app could not renew its own | warning |
-| `WebTerminalKiroNeedsYou` | something else waits for you for an hour: a setting that does not count, an address or a proxy that is not valid, or a disk that is nearly full | warning |
-| `WebTerminalKiroErrorLogged` | the log has a line at `ERROR` that none of the rules above is for | warning |
-| `WebTerminalKiroKeyFileAway` | the file at `KEY_PATH` is gone, is another one or cannot be read for 5 minutes | warning |
-| `WebTerminalKiroOpenToTheInternet` | somebody has used the app from the internet while no second factor is asked for | critical |
+| `SenechalKiroDown` | the server has not answered for 5 minutes | critical |
+| `SenechalKiroDataFailing` | its data is gone, does not open, is damaged or cannot be saved for 5 minutes | critical |
+| `SenechalKiroNoTabs` | kiro-cli is not installed or cannot run for 20 minutes | warning |
+| `SenechalKiroSandboxUnavailable` | the sandbox is turned on and has not worked for 10 minutes | warning |
+| `SenechalKiroBackupFailed` | no backup could be made for an hour | warning |
+| `SenechalKiroCertificateFailing` | your own certificate does not work or runs out, or the app could not renew its own | warning |
+| `SenechalKiroNeedsYou` | something else waits for you for an hour: a setting that does not count, an address or a proxy that is not valid, or a disk that is nearly full | warning |
+| `SenechalKiroErrorLogged` | the log has a line at `ERROR` that none of the rules above is for | warning |
+| `SenechalKiroKeyFileAway` | the file at `KEY_PATH` is gone, is another one or cannot be read for 5 minutes | warning |
+| `SenechalKiroOpenToTheInternet` | somebody has used the app from the internet while no second factor is asked for | critical |
 
 A container that starts again and again looks the same for every app. The rule `ContainerRestarting` in the [guide on monitoring](https://github.com/escarcelle/docs/blob/main/docs/monitoring.md#container-rules) covers all of them.
 

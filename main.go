@@ -1,4 +1,4 @@
-// Command web-terminal-kiro is a web terminal for kiro-cli: a chat in each browser tab, behind
+// Command senechal-kiro is a web terminal for kiro-cli: a chat in each browser tab, behind
 // the sign-in every app of this family has.
 //
 // SECURITY: this is a remote shell. Whoever may type into a tab runs commands as the user of
@@ -12,9 +12,9 @@ import (
 
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/v6/osc52copy"
-	"github.com/cplieger/web-terminal-kiro/internal/app"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
-	"github.com/cplieger/web-terminal-kiro/internal/tone"
+	"go.escarcelle.dev/senechal-kiro/internal/app"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/tone"
 )
 
 // version comes with the finished image, which is built and tested before it has one.

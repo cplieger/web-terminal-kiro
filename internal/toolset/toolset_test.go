@@ -15,7 +15,7 @@ import (
 	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/toolbelt/v3"
-	"github.com/cplieger/web-terminal-kiro/internal/testchild"
+	"go.escarcelle.dev/senechal-kiro/internal/testchild"
 )
 
 // writeToolsManifest plants a tools.json where Start' engine reads it: the

@@ -7,7 +7,7 @@ import (
 
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
 )
 
 const (

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "name": "Web Terminal for Kiro",
+  "name": "Sénéchal for Kiro",
   "logo": "logo.svg",
   "home": {
     "module": "@cplieger/web-terminal-ui/page",
@@ -25,7 +25,7 @@
   },
   "first_start": {
     "steps": ["tools"],
-    "command": "docker exec web-terminal-kiro web-terminal-kiro admin setup-token",
+    "command": "docker exec senechal-kiro senechal-kiro admin setup-token",
     "mount": "-v ./backups:/backups/old"
   },
   "settings": {

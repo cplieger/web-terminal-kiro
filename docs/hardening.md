@@ -1,6 +1,6 @@
 # Security
 
-This page is for readers who open Web Terminal for Kiro to more than their own machine, or who want to know what it protects, how to run it without root or with a read-only root, and what the image contains.
+This page is for readers who open Sénéchal for Kiro to more than their own machine, or who want to know what it protects, how to run it without root or with a read-only root, and what the image contains.
 
 ## What a sign-in gives
 
@@ -67,12 +67,12 @@ The image runs as root by default, so the files the container writes belong to r
 
 ```yaml
 services:
-  web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:v6
+  senechal-kiro:
+    image: ghcr.io/escarcelle/senechal-kiro:dev
     user: "1000:1000"
 ```
 
-Before the next start, give that user the four host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/web-terminal-kiro`. If the folders belonged to an account other than root that you do not trust as the new user, look first at what it left there, such as the shell start files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID.
+Before the next start, give that user the four host folders, for example with `sudo chown -R 1000:1000 /opt/appdata/senechal-kiro`. If the folders belonged to an account other than root that you do not trust as the new user, look first at what it left there, such as the shell start files under `config/home`, which then run as the new user. When the user cannot write a folder, the container exits at start, and the log names the folder and the user ID.
 
 Under another user, these things change:
 
@@ -83,7 +83,7 @@ Under another user, these things change:
 
 ## Read-only root
 
-Web Terminal for Kiro runs with `read_only: true` as long as `tools.json` lists no `apt:` entry, as root or with a `user:` line from [Running without root](#running-without-root). Nothing inside the container can then change the image's own files. It needs one `tmpfs` beside the four folders, which is a folder kept in memory that is emptied when the container stops. Add these lines to the service:
+Sénéchal for Kiro runs with `read_only: true` as long as `tools.json` lists no `apt:` entry, as root or with a `user:` line from [Running without root](#running-without-root). Nothing inside the container can then change the image's own files. It needs one `tmpfs` beside the four folders, which is a folder kept in memory that is emptied when the container stops. Add these lines to the service:
 
 ```yaml
     read_only: true
@@ -115,7 +115,7 @@ The [command sandbox](sandbox.md) is separate from this setting. It makes the sy
 | `keys/` | The key that locks the secrets in the settings. A backup does not hold it |
 | `tls/` | The key and the certificate the server made for itself |
 | `tls-public/` | The certificate for your devices to trust. It is no secret |
-| `admin/` | Where the commands of `web-terminal-kiro admin` reach the server |
+| `admin/` | Where the commands of `senechal-kiro admin` reach the server |
 
 Keep a copy of `keys/key` somewhere else. Without it a backup still comes back, but you type each secret again.
 

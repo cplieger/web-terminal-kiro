@@ -1,5 +1,5 @@
 # What `go build` and Vite write.
-/web-terminal-kiro
+/senechal-kiro
 /dist/
 /page/dist/
 node_modules/

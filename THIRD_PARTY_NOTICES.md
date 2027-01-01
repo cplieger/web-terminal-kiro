@@ -6,8 +6,8 @@ The two security profiles in `sandbox/` are modified copies of Docker's default 
 
 <https://github.com/moby/profiles>, copyright The Moby Authors, Apache License 2.0. The project ships no NOTICE file.
 
-- `sandbox/seccomp.json` is `seccomp/default.json` at commit `6fe7deb1b9fb7c0397a4593480d7d22b9ee8caef`, with three rules added by cplieger in 2026. Each added rule carries a `comment` field that starts with "web-terminal-kiro sandbox".
-- `sandbox/web-terminal-kiro-sandbox` is the AppArmor profile `apparmor/template.go` renders at commit `a21872828a8e5745d79e2fc1a07ee6dad8aedffa`, with three changes by cplieger in 2026: its name, one signal rule for the host and dockerd in place of two, and the mounts the command sandbox makes in place of `deny mount`.
+- `sandbox/seccomp.json` is `seccomp/default.json` at commit `6fe7deb1b9fb7c0397a4593480d7d22b9ee8caef`, with three rules added by cplieger in 2026. Each added rule carries a `comment` field that starts with "senechal-kiro sandbox".
+- `sandbox/senechal-kiro-sandbox` is the AppArmor profile `apparmor/template.go` renders at commit `a21872828a8e5745d79e2fc1a07ee6dad8aedffa`, with three changes by cplieger in 2026: its name, one signal rule for the host and dockerd in place of two, and the mounts the command sandbox makes in place of `deny mount`.
 
 ```text
 

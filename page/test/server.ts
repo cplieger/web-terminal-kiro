@@ -85,14 +85,14 @@ export interface Server {
   readonly home: string;
   /** Ends the server and starts it again over the same data. */
   readonly restart: () => Promise<void>;
-  /** Runs `web-terminal-kiro admin`. */
+  /** Runs `senechal-kiro admin`. */
   readonly admin: (...args: readonly string[]) => string;
   readonly stop: () => Promise<void>;
 }
 
 export async function startServer(): Promise<Server> {
   const program = process.env["WEB_TERMINAL"] ?? "";
-  const folder = mkdtempSync(join(tmpdir(), "web-terminal-kiro-"));
+  const folder = mkdtempSync(join(tmpdir(), "senechal-kiro-"));
   const [product, plain, ops] = [await freePort(), await freePort(), await freePort()];
   const home = join(folder, "home");
   for (const name of ["run", "data", "home", "bin"]) {

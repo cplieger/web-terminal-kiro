@@ -48,7 +48,7 @@ def code_of(text: str) -> str:
     return f"{(struct.unpack('>I', mac[at : at + 4])[0] & 0x7FFFFFFF) % 1_000_000:06}"
 
 
-token = run("web-terminal-kiro", "admin", "setup-token").strip()
+token = run("senechal-kiro", "admin", "setup-token").strip()
 owner = {"token": token, "username": "owner@example.org", "password": secrets.token_urlsafe(24)}
 ticket = {"ticket": call("/api/auth/setup/password", owner)["pending"]["ticket"]}
 call("/api/auth/pending/totp/finish", ticket | {"code": code_of(call("/api/auth/pending/totp/begin", ticket)["text"])})

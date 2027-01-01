@@ -1,4 +1,4 @@
-# Web Terminal for Kiro 1.0
+# Sénéchal for Kiro 1.0
 
 Version\: `1.0`
 
@@ -370,7 +370,7 @@ Version\: `1.0`
 
 ## Overview
 
-The API of Web Terminal for Kiro\: everything a person can do has a call, and a program does the same with an API key.
+The API of Sénéchal for Kiro\: everything a person can do has a call, and a program does the same with an API key.
 
 ## Shared concepts
 

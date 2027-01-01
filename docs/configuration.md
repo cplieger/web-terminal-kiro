@@ -1,6 +1,6 @@
 # Configuration
 
-This page explains every setting of Web Terminal for Kiro, how to open it by a name of your own, and which settings belong to kiro-cli. It is for whoever runs the server.
+This page explains every setting of Sénéchal for Kiro, how to open it by a name of your own, and which settings belong to kiro-cli. It is for whoever runs the server.
 
 Settings are on the page itself, at `/settings`. A change counts at once and on every open page. When a value cannot work, its field says why, and nothing is saved.
 
@@ -58,7 +58,7 @@ The address is the name you open the page by, such as `https://kiro.example.com`
 
 The last step has to happen on the page of the new name, so a typing mistake cannot shut you out.
 
-When only a proxy can reach the server, run `docker exec web-terminal-kiro web-terminal-kiro admin set-address https://kiro.example.com` before you set it up.
+When only a proxy can reach the server, run `docker exec senechal-kiro senechal-kiro admin set-address https://kiro.example.com` before you set it up.
 
 ## Behind a reverse proxy
 
@@ -132,7 +132,7 @@ These are read once at the start, because the server needs them before anybody c
 | `LISTEN_ADDR` | The HTTPS port, as `host:port`. | `:9848` |
 | `PLAIN_LISTEN_ADDR` | The port without encryption. It leads a browser to the HTTPS port and serves a reverse proxy you trust. | `:9849` |
 | `OPS_LISTEN_ADDR` | The port that answers `/healthz`, `/readyz` and `/metrics`. | `:9850` |
-| `ADMIN_SOCKET` | Where the commands of `web-terminal-kiro admin` reach the server. | `/data/admin/admin.sock` |
+| `ADMIN_SOCKET` | Where the commands of `senechal-kiro admin` reach the server. | `/data/admin/admin.sock` |
 
 The programs in your tabs see every variable you add here. [From version 5 to 6](upgrade.md) names the variables of earlier versions that are settings of the page now. The log names each one it still finds, without its value.
 

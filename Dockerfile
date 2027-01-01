@@ -55,13 +55,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -o /tmp/wirecheck ./scripts/wirecheck && /tmp/wirecheck -manifest /tmp/wire.json
 
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
+    go build -trimpath -ldflags="-s -w" -o /senechal-kiro .
 # v1.0.0-dev.65
 ADD https://github.com/escarcelle/ci.git#dc8bc2c86bba97c9b8adb278ac22863bcd83ea39:licenses /ci/
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh /ci/collect-licenses.sh --name web-terminal-kiro . && \
-    mkdir -p /out/usr/share/licenses/web-terminal-kiro/page && \
-    cp -R dist/licenses/. /out/usr/share/licenses/web-terminal-kiro/page/ && \
+    sh /ci/collect-licenses.sh --name senechal-kiro . && \
+    mkdir -p /out/usr/share/licenses/senechal-kiro/page && \
+    cp -R dist/licenses/. /out/usr/share/licenses/senechal-kiro/page/ && \
     mkdir /out/data
 
 # --- What runs ---
@@ -112,10 +112,10 @@ RUN echo "OS package refresh: ${PKG_REFRESH}" \
     unzip \
     xz-utils \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -m 0755 /opt/web-terminal-kiro/libexec \
-    && dpkg-divert --local --rename --divert /opt/web-terminal-kiro/libexec/bwrap --add /usr/bin/bwrap \
+    && install -d -m 0755 /opt/senechal-kiro/libexec \
+    && dpkg-divert --local --rename --divert /opt/senechal-kiro/libexec/bwrap --add /usr/bin/bwrap \
     && test ! -e /usr/bin/bwrap \
-    && /opt/web-terminal-kiro/libexec/bwrap --version
+    && /opt/senechal-kiro/libexec/bwrap --version
 
 # Language servers and developer tools are not baked into the image: the
 # tools engine installs them at runtime from /config/tools/tools.json, as
@@ -150,7 +150,7 @@ ENV GOPATH="/config/tools/go"
 RUN sed -i 's|^root:x:0:0:root:/root:|root:x:0:0:root:/config/home:|' /etc/passwd && \
     grep -q '^root:.*:/config/home:' /etc/passwd
 
-COPY --from=builder /web-terminal-kiro /app/web-terminal-kiro
+COPY --from=builder /senechal-kiro /app/senechal-kiro
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
 COPY --from=builder /tmp/tool-catalog.json /app/tool-catalog.json
 # The bundled-tools file the engine merges over EVERY catalog it loads
@@ -158,11 +158,11 @@ COPY --from=builder /tmp/tool-catalog.json /app/tool-catalog.json
 # runtime catalog refresh. It is the same file the verify step above gates
 # against, so the build cannot ship a catalog its own required set fails.
 COPY bundled-tools.json /app/bundled-tools.json
-COPY --chmod=755 entrypoint.sh /opt/web-terminal-kiro/entrypoint.sh
+COPY --chmod=755 entrypoint.sh /opt/senechal-kiro/entrypoint.sh
 # With the command sandbox on, a tab's PATH leads with one of these two, so the
 # bwrap kiro-cli resolves is the checked shim or one that refuses (internal/sandbox).
-COPY --chmod=755 sandbox/bwrap.sh /opt/web-terminal-kiro/sandbox/bin/bwrap
-COPY --chmod=755 sandbox/bwrap-unavailable.sh /opt/web-terminal-kiro/sandbox/unavailable/bwrap
+COPY --chmod=755 sandbox/bwrap.sh /opt/senechal-kiro/sandbox/bin/bwrap
+COPY --chmod=755 sandbox/bwrap-unavailable.sh /opt/senechal-kiro/sandbox/unavailable/bwrap
 # Where a pasted picture lands, and the parent of the server's /run/user/<uid> for the command
 # sandbox. Made at build time and sticky world-writable like /tmp, because the container may
 # run as a non-root user. A volume mounted at /uploads hides it and must be writable by that
@@ -177,9 +177,9 @@ COPY --from=builder --chmod=1777 /out/data /data
 # the terminal as DECPS notes the browser plays (internal/tone).
 # dpkg overwrites a path no package owns, so installing the real xclip (apt:xclip)
 # or paplay (apt:pulseaudio-utils) replaces its link.
-RUN ln -s /app/web-terminal-kiro /usr/bin/xclip && \
-    ln -s /app/web-terminal-kiro /usr/bin/paplay && \
-    ln -s /app/web-terminal-kiro /usr/local/bin/web-terminal-kiro
+RUN ln -s /app/senechal-kiro /usr/bin/xclip && \
+    ln -s /app/senechal-kiro /usr/bin/paplay && \
+    ln -s /app/senechal-kiro /usr/local/bin/senechal-kiro
 
 WORKDIR /workspace
 # HTTPS, the plain port that leads there, and health and metrics.
@@ -192,10 +192,10 @@ EXPOSE 9848 9849 9850
 # converges. tests/image-smoke.conf sizes SMOKE_TIMEOUT from it and carries the
 # derivation.
 HEALTHCHECK --interval=30s --timeout=6s --retries=3 --start-period=20m \
-    CMD ["/app/web-terminal-kiro", "health"]
+    CMD ["/app/senechal-kiro", "health"]
 
 # tini collects what a session leaves behind: a process whose parent ended goes to the
 # container's first process, and the server waits only for those it started itself. -s
 # lets it do so also behind another init, which `init: true` in compose puts first. The
 # entrypoint ends in `exec`, so the server is tini's child and gets the signals.
-ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/opt/web-terminal-kiro/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/opt/senechal-kiro/entrypoint.sh"]

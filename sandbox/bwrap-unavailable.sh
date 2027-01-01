@@ -5,5 +5,5 @@
 # sandbox. It reports most other probe failures as a sandbox that is on
 # (https://github.com/kirodotdev/Kiro/issues/11941). kiro-cli 2.32.0, KAS
 # LocalSandbox isAvailable.
-printf '%s\n' 'web-terminal-kiro: the kiro-cli sandbox could not run in this container when this tab was opened; the server log says why' >&2
+printf '%s\n' 'senechal-kiro: the kiro-cli sandbox could not run in this container when this tab was opened; the server log says why' >&2
 exit 127

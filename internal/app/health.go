@@ -5,9 +5,9 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
-	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
-	"github.com/cplieger/web-terminal-kiro/internal/toolset"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/sandbox"
+	"go.escarcelle.dev/senechal-kiro/internal/toolset"
 	"golang.org/x/sys/unix"
 )
 

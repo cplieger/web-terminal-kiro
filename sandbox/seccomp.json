@@ -1089,7 +1089,7 @@
           "op": "SCMP_CMP_MASKED_EQ"
         }
       ],
-      "comment": "web-terminal-kiro sandbox: bubblewrap creates new mount, user, PID and network namespaces for a command with the network blocked",
+      "comment": "senechal-kiro sandbox: bubblewrap creates new mount, user, PID and network namespaces for a command with the network blocked",
       "excludes": {
         "arches": [
           "s390",
@@ -1110,7 +1110,7 @@
           "op": "SCMP_CMP_MASKED_EQ"
         }
       ],
-      "comment": "web-terminal-kiro sandbox: bubblewrap creates new mount, user and PID namespaces for a command with the network allowed",
+      "comment": "senechal-kiro sandbox: bubblewrap creates new mount, user and PID namespaces for a command with the network allowed",
       "excludes": {
         "arches": [
           "s390",
@@ -1125,7 +1125,7 @@
         "umount2"
       ],
       "action": "SCMP_ACT_ALLOW",
-      "comment": "web-terminal-kiro sandbox: bubblewrap builds the command's file system view inside its own user and mount namespaces"
+      "comment": "senechal-kiro sandbox: bubblewrap builds the command's file system view inside its own user and mount namespaces"
     },
     {
       "names": [

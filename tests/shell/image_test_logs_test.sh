@@ -21,7 +21,7 @@ load_function log_has
 load_function wait_for_log
 load_function loaded_profile_blocker
 
-aa_public=web-terminal-kiro-sandbox
+aa_public=senechal-kiro-sandbox
 
 # 1 MiB of filler, far past a pipe buffer, so a writer feeding an early-exiting
 # reader is still writing when the reader closes the pipe.
@@ -33,11 +33,11 @@ awk 'BEGIN { for (i = 0; i < 16384; i++) printf "%063d\n", i }' >"$filler"
   cat "$filler"
 } >"$WORK/big.log"
 {
-  printf '%s\n' 'web-terminal-kiro-sandbox (enforce)'
+  printf '%s\n' 'senechal-kiro-sandbox (enforce)'
   cat "$filler"
 } >"$WORK/loaded.profiles"
 {
-  printf '%s\n' 'web-terminal-kiro-sandbox-test-1 (enforce)' 'docker-default (enforce)'
+  printf '%s\n' 'senechal-kiro-sandbox-test-1 (enforce)' 'docker-default (enforce)'
   cat "$filler"
 } >"$WORK/other.profiles"
 for f in big.log loaded.profiles other.profiles; do
@@ -106,7 +106,7 @@ sudo_list() {
 }
 sudo_list "$WORK/loaded.profiles"
 out=$(loaded_profile_blocker)
-[ "$out" = "a host that has not loaded AppArmor profile web-terminal-kiro-sandbox" ] \
+[ "$out" = "a host that has not loaded AppArmor profile senechal-kiro-sandbox" ] \
   && ok "a loaded profile listed first, before 1 MiB of list, blocks the suite" \
   || no "a loaded profile listed first, before 1 MiB of list, blocks the suite" "printed \"$out\""
 sudo_list ""

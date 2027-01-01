@@ -1,13 +1,13 @@
-# Web Terminal for Kiro
+# Sénéchal for Kiro
 
-[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/size.json)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/cplieger/web-terminal-kiro/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/mutation.json)](https://github.com/cplieger/web-terminal-kiro/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/web-terminal-kiro/releases)
+[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/size.json)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/escarcelle/senechal-kiro/blob/dev/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/mutation.json)](https://github.com/escarcelle/senechal-kiro/issues?q=is%3Aissue+%22Changes+that+no+test+notices%22) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/escarcelle/senechal-kiro/releases)
 
-> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/web-terminal-kiro/blob/main/README.md).
+> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/escarcelle/senechal-kiro/blob/main/README.md).
 
 <!-- hub-overview BEGIN -->
-Web Terminal for Kiro runs the Kiro CLI (`kiro-cli`) in your browser, from any laptop, tablet or phone, on a server you host. It shows kiro-cli's own terminal screen, with no chat layer on top.
+Sénéchal for Kiro is the Kiro CLI (`kiro-cli`) in a web terminal, on phone, tablet and computer. It runs on a server you host and shows kiro-cli's own terminal screen in your browser, with no chat layer on top. Until January 2027 it was called Web Terminal for Kiro.
 
-![Web Terminal for Kiro running a kiro-cli chat that has fixed a bug and rerun the tests in a small Go project, with three more sessions open in the tab bar](docs/images/header.png)
+![Sénéchal for Kiro running a kiro-cli chat that has fixed a bug and rerun the tests in a small Go project, with three more sessions open in the tab bar](docs/images/header.png)
 
 ## What it does
 
@@ -22,11 +22,11 @@ Work with the Kiro agent from any device and pick up each session where you left
 
 ## Who it is for
 
-Web Terminal for Kiro is for kiro-cli users who want it on every device, with nothing to install there. You need a Kiro account and a Docker host.
+Sénéchal for Kiro is for kiro-cli users who want it on every device, with nothing to install there. You need a Kiro account and a Docker host.
 
 Consider [ttyd](https://github.com/tsl0922/ttyd) if you want a command-line tool that shares any program over the web. Consider [marotte](https://github.com/cplieger/marotte), by the same author, if you want Kiro with a chat, a file editor and git in the browser.
 
-Web Terminal for Kiro is free software under the MPL-2.0 license.
+Sénéchal for Kiro is free software under the MPL-2.0 license.
 <!-- hub-overview END -->
 
 ## Quick start
@@ -35,9 +35,9 @@ The image is on GitHub Container Registry, for `amd64` and `arm64`. This is the 
 
 ```yaml
 services:
-  web-terminal-kiro:
-    image: ghcr.io/cplieger/web-terminal-kiro:v6
-    container_name: web-terminal-kiro
+  senechal-kiro:
+    image: ghcr.io/escarcelle/senechal-kiro:dev
+    container_name: senechal-kiro
     restart: unless-stopped
 
     ports:
@@ -45,18 +45,18 @@ services:
 
     volumes:
       # The account, the settings, the open tabs and their backups. Without it the server does not start.
-      - "/opt/appdata/web-terminal-kiro/data:/data"
+      - "/opt/appdata/senechal-kiro/data:/data"
       # kiro-cli with its sign-in, and the installed tools. The disk must allow running programs.
-      - "/opt/appdata/web-terminal-kiro/config:/config"
+      - "/opt/appdata/senechal-kiro/config:/config"
       # Your repositories. Each new tab starts in this folder.
-      - "/opt/appdata/web-terminal-kiro/workspace:/workspace"
+      - "/opt/appdata/senechal-kiro/workspace:/workspace"
       # Images you paste into a tab. Optional. Without it, they are lost when the container is recreated.
-      - "/opt/appdata/web-terminal-kiro/uploads:/uploads"
+      - "/opt/appdata/senechal-kiro/uploads:/uploads"
 ```
 
 1. Save the file as `compose.yaml`, and run `docker compose up -d` in the same folder.
 2. Open `https://<server address>:9848` from another device on your network, such as `https://192.0.2.5:9848`. Your browser warns about the certificate, because the server has made it itself. Go on past the warning.
-3. Make your account, with a password and an authenticator app or a passkey. From outside your network, the page asks for a code first, which `docker exec web-terminal-kiro web-terminal-kiro admin setup-token` prints.
+3. Make your account, with a password and an authenticator app or a passkey. From outside your network, the page asks for a code first, which `docker exec senechal-kiro senechal-kiro admin setup-token` prints.
 4. In the first tab, choose how you sign in to Kiro: with a Builder ID, Google, GitHub or your organization. kiro-cli then prints an address and a one-time code. Open the address on any device, and enter the code. The chat then starts in that tab.
 
 Until the download of kiro-cli has finished, a new tab says that the server is installing it. Run `docker ps`. You should see `healthy` once it is done.
@@ -73,25 +73,25 @@ The image ships `git` and basic utilities. Every other tool is listed in `/confi
 
 ## Adding MCP servers
 
-kiro-cli reads MCP servers from `/config/home/.kiro/settings/mcp.json`, which stays on the volume. Edit that file, or run `docker exec -it web-terminal-kiro kiro-cli mcp add --scope global <name> ...`. Use `--scope global`, because the default scope applies only under `/workspace`. kiro-cli reads the file when a session starts, so open a new tab afterwards.
+kiro-cli reads MCP servers from `/config/home/.kiro/settings/mcp.json`, which stays on the volume. Edit that file, or run `docker exec -it senechal-kiro kiro-cli mcp add --scope global <name> ...`. Use `--scope global`, because the default scope applies only under `/workspace`. kiro-cli reads the file when a session starts, so open a new tab afterwards.
 
 ## Turning on the command sandbox
 
 kiro-cli can run each command the agent starts in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox, which keeps the system read-only, hides SSH keys and tokens, and blocks the network unless you allow it. Docker's default security profiles block bubblewrap. The sandbox needs the two profiles in this repository and a host with AppArmor, such as Debian or Ubuntu.
 
-1. Copy [`sandbox/seccomp.json`](sandbox/seccomp.json) and [`sandbox/web-terminal-kiro-sandbox`](sandbox/web-terminal-kiro-sandbox) to `/opt/appdata/web-terminal-kiro/sandbox/`.
-2. Run `sudo apparmor_parser -r -W /opt/appdata/web-terminal-kiro/sandbox/web-terminal-kiro-sandbox`, and copy that file to `/etc/apparmor.d/` so it loads after a reboot.
+1. Copy [`sandbox/seccomp.json`](sandbox/seccomp.json) and [`sandbox/senechal-kiro-sandbox`](sandbox/senechal-kiro-sandbox) to `/opt/appdata/senechal-kiro/sandbox/`.
+2. Run `sudo apparmor_parser -r -W /opt/appdata/senechal-kiro/sandbox/senechal-kiro-sandbox`, and copy that file to `/etc/apparmor.d/` so it loads after a reboot.
 3. Add these lines to the service, and recreate the container.
 4. In the settings of the page, under **Kiro**, turn on **Run Kiro's commands in a sandbox**.
 5. In a new tab, run `/sandbox` and turn it on.
 
 ```yaml
     security_opt:
-      - "seccomp=/opt/appdata/web-terminal-kiro/sandbox/seccomp.json"
-      - "apparmor=web-terminal-kiro-sandbox"
+      - "seccomp=/opt/appdata/senechal-kiro/sandbox/seccomp.json"
+      - "apparmor=senechal-kiro-sandbox"
 ```
 
-When it cannot run, the sign at the top of the page says so, and the log has the reason. The sandbox stays unavailable until the container runs under the `web-terminal-kiro-sandbox` AppArmor profile in enforce mode. The seccomp profile alone does not limit mounts. [Command sandbox](docs/sandbox.md) explains that check and each profile rule.
+When it cannot run, the sign at the top of the page says so, and the log has the reason. The sandbox stays unavailable until the container runs under the `senechal-kiro-sandbox` AppArmor profile in enforce mode. The seccomp profile alone does not limit mounts. [Command sandbox](docs/sandbox.md) explains that check and each profile rule.
 
 ## Configuration reference
 
@@ -119,7 +119,7 @@ The compose file has only what the server needs before anybody can reach it.
 | `LISTEN_ADDR` | The HTTPS port, as `host:port`. | `:9848` |
 | `PLAIN_LISTEN_ADDR` | The port without encryption. It leads a browser to the HTTPS port and serves a reverse proxy you trust. | `:9849` |
 | `OPS_LISTEN_ADDR` | The port that answers `/healthz`, `/readyz` and `/metrics`. | `:9850` |
-| `ADMIN_SOCKET` | Where the commands of `web-terminal-kiro admin` reach the server. | `/data/admin/admin.sock` |
+| `ADMIN_SOCKET` | Where the commands of `senechal-kiro admin` reach the server. | `/data/admin/admin.sock` |
 
 ## Security
 
@@ -133,19 +133,19 @@ Whoever is signed in gets a shell with your files, your kiro-cli sign-in and you
 
 ## Troubleshooting
 
-The sign at the top of the page says what is wrong, and `docker logs web-terminal-kiro` says more.
+The sign at the top of the page says what is wrong, and `docker logs senechal-kiro` says more.
 
 - **The container restarts again and again.** Read the last line of its log. Most often `/data` is not mounted.
 - **A new tab says that the server is installing what the terminals need.** The first download needs internet access. When it stays that way, fix the network and restart the container.
 - **The kiro-cli install fails with a permission error.** The disk behind `/config` must allow running programs.
 - **No tab starts, and the page asks you to look at the settings.** Open them, look at what stands under **Kiro**, and confirm. This happens after a backup was brought back, and once after the update from version 5.
-- **You cannot sign in any more.** `docker exec web-terminal-kiro web-terminal-kiro admin` lists the commands that help, such as a new password that works once.
+- **You cannot sign in any more.** `docker exec senechal-kiro senechal-kiro admin` lists the commands that help, such as a new password that works once.
 
 [How it works](docs/how-it-works.md#startup-failures) explains startup failures.
 
 ## Monitoring
 
-Web Terminal for Kiro serves Prometheus metrics at `/metrics` on port `9850`, with one figure for each thing that can be wrong. The image has a Docker healthcheck. [Monitoring and alerts](docs/monitoring.md) says what to watch.
+Sénéchal for Kiro serves Prometheus metrics at `/metrics` on port `9850`, with one figure for each thing that can be wrong. The image has a Docker healthcheck. [Monitoring and alerts](docs/monitoring.md) says what to watch.
 
 ## Documentation
 
@@ -162,7 +162,7 @@ Web Terminal for Kiro serves Prometheus metrics at `/metrics` on port `9850`, wi
 
 ## Credits
 
-Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui). Its sign-in, its settings and its toasts come from [@cplieger/ui](https://github.com/cplieger/ui) and [access](https://github.com/cplieger/access), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All five are by the same author.
+Sénéchal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui). Its sign-in, its settings and its toasts come from [@cplieger/ui](https://github.com/cplieger/ui) and [access](https://github.com/cplieger/access), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All five are by the same author.
 
 ## Contributing
 
@@ -176,7 +176,7 @@ This project was built with AI assistance. The human maintainer defines architec
 
 ## License
 
-MPL-2.0. See [LICENSE](LICENSE). The image carries the license text of every bundled component under `/usr/share/licenses/`, those of the page's parts in `web-terminal-kiro/page/`.
+MPL-2.0. See [LICENSE](LICENSE). The image carries the license text of every bundled component under `/usr/share/licenses/`, those of the page's parts in `senechal-kiro/page/`.
 
 The page redistributes fonts and icons under their own licenses: Monaspace Neon NF and Atkinson Hyperlegible under the SIL Open Font License 1.1, Web Terminal Glyphs under Apache-2.0, and icons drawn from Lucide and Feather under ISC and MIT.
 

@@ -1,4 +1,4 @@
-# Contributing to web-terminal-kiro
+# Contributing to senechal-kiro
 
 The [shared contributing rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md) apply. This page has what is special here.
 
@@ -38,7 +38,7 @@ You need Go and Node.js in the versions of `go.mod` and `page/package.json`.
 To run it by hand, build the page with `npx vite build` in `page`, copy `page/dist` to `dist`, and run `go build`. Then start it with a data folder of its own:
 
 ```sh
-DATA_DIR=/path/to/data HOME=/path/to/home ./web-terminal-kiro
+DATA_DIR=/path/to/data HOME=/path/to/home ./senechal-kiro
 ```
 
 With `KIRO_CLI_VERSION` or `KIRO_CLI_TOOLS_DIR` unset, the server installs nothing and runs the `kiro-cli` on your `PATH`. That can be a shell script, as in `page/test/server.ts`.

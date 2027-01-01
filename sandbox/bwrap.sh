@@ -6,4 +6,4 @@
 # kiro-cli's probe omits --unshare-pid, so bwrap bind-mounts the container's
 # /proc for its --proc (bubblewrap.c SETUP_MOUNT_PROC) and can pass while every
 # command, which unshares pid and needs a fresh /proc, fails.
-exec /opt/web-terminal-kiro/libexec/bwrap --unshare-user --unshare-pid "$@"
+exec /opt/senechal-kiro/libexec/bwrap --unshare-user --unshare-pid "$@"

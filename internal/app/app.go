@@ -1,4 +1,4 @@
-// Package app is Web Terminal for Kiro: what web-terminal-engine/terminalapp serves, with a
+// Package app is Sénéchal for Kiro: what web-terminal-engine/terminalapp serves, with a
 // kiro-cli chat in each tab, the tools it needs, and tabs that come back after a restart.
 package app
 
@@ -21,13 +21,13 @@ import (
 	"github.com/cplieger/go/storewire/settingsapi"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
-	"github.com/cplieger/web-terminal-kiro/docs"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
-	"github.com/cplieger/web-terminal-kiro/internal/sandbox"
-	"github.com/cplieger/web-terminal-kiro/internal/toolset"
+	"go.escarcelle.dev/senechal-kiro/docs"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/sandbox"
+	"go.escarcelle.dev/senechal-kiro/internal/toolset"
 )
 
-const program = "web-terminal-kiro"
+const program = "senechal-kiro"
 
 // App is the app before it runs.
 type App struct {
@@ -63,7 +63,7 @@ type parts struct {
 func New(version string, page fs.FS) *App {
 	a := &App{settings: newSettings()}
 	a.Config = &terminalapp.Config{
-		Program: program, ID: "senechal_kiro", Title: "Web Terminal for Kiro", Version: version,
+		Program: program, ID: "senechal_kiro", Title: "Sénéchal for Kiro", Version: version,
 		Ports: terminalapp.Ports{Product: ":9848", Plain: ":9849", Ops: ":9850"},
 		Page:  page, PageStyle: "app",
 		Health: a.health, Codes: Codes, Conditions: a.conditions, Status: terminalapp.StatusAs[ConditionCode](), HasData: usedBefore,

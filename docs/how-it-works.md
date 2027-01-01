@@ -51,11 +51,11 @@ A kiro-cli session starts language servers, `git` processes and node runtimes wh
 
 ## Health
 
-The image runs `web-terminal-kiro health` every 30 seconds, after a 20-minute start period that covers the first kiro-cli download. It is a readiness check, which waits for kiro-cli and not only for the listener. Nothing restarts on an unhealthy state, so a broken install shows as `unhealthy` in `docker ps` without a restart loop. [Knowing the app is alive](monitoring.md#knowing-the-app-is-alive) gives the answers, the fields beside them and who is told.
+The image runs `senechal-kiro health` every 30 seconds, after a 20-minute start period that covers the first kiro-cli download. It is a readiness check, which waits for kiro-cli and not only for the listener. Nothing restarts on an unhealthy state, so a broken install shows as `unhealthy` in `docker ps` without a restart loop. [Knowing the app is alive](monitoring.md#knowing-the-app-is-alive) gives the answers, the fields beside them and who is told.
 
 ## The version
 
-`docker exec web-terminal-kiro web-terminal-kiro version` prints the version of the image, or `dev` for an image that has none, such as one you built yourself. `app.service.ready` in the log has it too.
+`docker exec senechal-kiro senechal-kiro version` prints the version of the image, or `dev` for an image that has none, such as one you built yourself. `app.service.ready` in the log has it too.
 
 ## Startup failures
 
@@ -71,17 +71,17 @@ A server that cannot start writes one `ERROR` line, `app.service.failed`, whose 
 **A store that does not open** is no such failure: when a file in `/data` is damaged, the server starts and says so on the page and on `/healthz`. No tab opens, and the files stay as they are. While the accounts are intact, you can still sign in and bring a backup back on the page. Without the page, stop the server and use its commands:
 
 ```sh
-docker compose stop web-terminal-kiro
-docker compose run --rm web-terminal-kiro store backups
-docker compose run --rm web-terminal-kiro store restore NAME NAME
-docker compose up -d web-terminal-kiro
+docker compose stop senechal-kiro
+docker compose run --rm senechal-kiro store backups
+docker compose run --rm senechal-kiro store restore NAME NAME
+docker compose up -d senechal-kiro
 ```
 
 `store backups` lists the backups, each with two files. Give `store restore` both names, or only that of the damaged file. What was there before is kept for 30 days, and `store back` returns to it. When it cannot read the damaged file, it says what would be lost, and which option to add.
 
-**Without its key file** (`KEY_PATH`) the server goes on without what the key had locked: the authenticator apps and the GitHub token. Tabs, API keys and passkeys work as before, and `/healthz` says what is wrong with the file. It does the same with a key file that is damaged, too old, belongs to another user or comes from another installation. No backup is deleted until you can sign in again. Stop the container, put the right file back, and start it again. If it is lost for good, `docker exec web-terminal-kiro web-terminal-kiro admin new-key` makes a new one, or goes on with an older copy that lies there. After a restart, set up your authenticator app and enter the token again.
+**Without its key file** (`KEY_PATH`) the server goes on without what the key had locked: the authenticator apps and the GitHub token. Tabs, API keys and passkeys work as before, and `/healthz` says what is wrong with the file. It does the same with a key file that is damaged, too old, belongs to another user or comes from another installation. No backup is deleted until you can sign in again. Stop the container, put the right file back, and start it again. If it is lost for good, `docker exec senechal-kiro senechal-kiro admin new-key` makes a new one, or goes on with an older copy that lies there. After a restart, set up your authenticator app and enter the token again.
 
-**A store that is gone** while a backup or the key is still there makes the page ask for the code of `web-terminal-kiro admin setup-token`. It then offers to bring a backup back or to begin with nothing. Until somebody has chosen, no backup is made and `/healthz` answers `503`, also after a restart. Setting the app up anew is the choice to begin with nothing, and the old backups stay.
+**A store that is gone** while a backup or the key is still there makes the page ask for the code of `senechal-kiro admin setup-token`. It then offers to bring a backup back or to begin with nothing. Until somebody has chosen, no backup is made and `/healthz` answers `503`, also after a restart. Setting the app up anew is the choice to begin with nothing, and the old backups stay.
 
 ## Refusals
 

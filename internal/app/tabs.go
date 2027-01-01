@@ -9,7 +9,7 @@ import (
 
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/web-terminal-engine/v6/terminal"
-	"github.com/cplieger/web-terminal-kiro/internal/kiro"
+	"go.escarcelle.dev/senechal-kiro/internal/kiro"
 )
 
 // tabsPart holds the open tabs over a restart: their order, their names, and the conversation

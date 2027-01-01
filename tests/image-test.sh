@@ -13,14 +13,14 @@ set -euo pipefail
 image=${1:-ci-smoke:latest}
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 seccomp="$repo/sandbox/seccomp.json"
-aa_src="$repo/sandbox/web-terminal-kiro-sandbox"
-aa_public=web-terminal-kiro-sandbox
+aa_src="$repo/sandbox/senechal-kiro-sandbox"
+aa_public=senechal-kiro-sandbox
 # The startup check accepts only the shipped profile name, which is host-wide,
 # so the suite refuses a host that already loads it rather than replace or
 # unload a deployment's. Its copy under another name serves the rest.
 aa_name="$aa_public-test-$$-$RANDOM"
-shim=/opt/web-terminal-kiro/sandbox/bin/bwrap
-refuser=/opt/web-terminal-kiro/sandbox/unavailable/bwrap
+shim=/opt/senechal-kiro/sandbox/bin/bwrap
+refuser=/opt/senechal-kiro/sandbox/unavailable/bwrap
 api=https://127.0.0.1:9848/api
 healthz=http://127.0.0.1:9850/healthz
 declare -A keys=()
@@ -95,7 +95,7 @@ EOF
   # shares it, and the trap removes only the container this run created.
   # Create and start are split because docker run -d can fail its start
   # before printing the id, leaving the container behind.
-  sound_cid=$(docker create --entrypoint /app/web-terminal-kiro --tmpfs /data -v "$sound_dir:/opt/sound:ro" \
+  sound_cid=$(docker create --entrypoint /app/senechal-kiro --tmpfs /data -v "$sound_dir:/opt/sound:ro" \
     -e PATH="/opt/sound:$image_path" "$image") || sound_fail "" "docker create failed"
   docker start "$sound_cid" >/dev/null || sound_fail "$sound_cid" "docker start failed"
   own "$sound_cid" || sound_fail "$sound_cid" "the server has no owner after its first setup"
@@ -340,7 +340,7 @@ load_profile "$aa_src"
 load_profile "$aa_file"
 
 # ---- P: the shipped profiles and the switch ----------------------------------
-p=smoke-web-terminal-kiro-sbx-P-$$
+p=smoke-senechal-kiro-sbx-P-$$
 start_server "$p" "${profile_args[@]}"
 turn_on "$p"
 state=$(sandbox_state "$p")
@@ -355,7 +355,7 @@ if docker exec "$p" sh -c 'command -v bwrap' >/dev/null 2>&1; then
   fail "bwrap resolves on the image PATH; kiro-cli must only find it through the checked shim"
 fi
 docker exec "$p" test ! -e /usr/bin/bwrap || fail "/usr/bin/bwrap exists; the package was not diverted"
-version=$(docker exec "$p" /opt/web-terminal-kiro/libexec/bwrap --version) || fail "the diverted bwrap does not run"
+version=$(docker exec "$p" /opt/senechal-kiro/libexec/bwrap --version) || fail "the diverted bwrap does not run"
 case "$version" in
   "bubblewrap "*) : ;;
   *) fail "the diverted bwrap printed \"$version\", want its version" ;;
@@ -386,7 +386,7 @@ sandboxed "$p" allow 'curl -s --max-time 2 -o /dev/null http://127.0.0.1:9850/he
   || fail "an allow-all sandboxed command could not reach the server (exit $?)"
 tab=$(tab_path "$p")
 case "$tab" in
-  /opt/web-terminal-kiro/sandbox/bin:*) : ;;
+  /opt/senechal-kiro/sandbox/bin:*) : ;;
   *) fail "a tab's PATH is \"$tab\", want the shim directory first" ;;
 esac
 # Each arm's server downloads kiro-cli in the background; stop it once checked.
@@ -395,7 +395,7 @@ docker rm -f "$p" >/dev/null
 # ---- C: the shipped profiles with CAP_SYS_ADMIN granted ----------------------
 # The entrypoint drops the capability before the server starts; the sandbox
 # must still come up.
-c=smoke-web-terminal-kiro-sbx-C-$$
+c=smoke-senechal-kiro-sbx-C-$$
 start_server "$c" "${profile_args[@]}" --cap-add SYS_ADMIN
 turn_on "$c"
 state=$(sandbox_state "$c")
@@ -413,13 +413,13 @@ docker rm -f "$c" >/dev/null
 # file's mount rules are limited by nothing: both must stay unavailable. Under
 # the shipped AppArmor profile with Docker's default seccomp profile, the check
 # runs bwrap, whose own error must reach the warning.
-r=smoke-web-terminal-kiro-sbx-R-$$
+r=smoke-senechal-kiro-sbx-R-$$
 start_server "$r" --security-opt "seccomp=$seccomp" --security-opt "apparmor=$aa_name" \
   --security-opt no-new-privileges
-u=smoke-web-terminal-kiro-sbx-U-$$
+u=smoke-senechal-kiro-sbx-U-$$
 start_server "$u" --security-opt "seccomp=$seccomp" --security-opt apparmor=unconfined \
   --security-opt no-new-privileges
-s=smoke-web-terminal-kiro-sbx-S-$$
+s=smoke-senechal-kiro-sbx-S-$$
 start_server "$s" --security-opt "apparmor=$aa_public" --security-opt no-new-privileges
 for pair in "$r:$aa_name (enforce)" "$u:unconfined"; do
   arm=${pair%%:*}
@@ -447,7 +447,7 @@ docker rm -f "$s" >/dev/null
 jq '(.syscalls[] | select(any(.names[]; . == "prctl")) | .names) -= ["prctl"]
   | .syscalls += [{names: ["prctl"], action: "SCMP_ACT_ALLOW", args: [{index: 0, value: 22, op: "SCMP_CMP_NE"}]}]' \
   "$seccomp" >"$tmp/no-filter-load.json"
-f=smoke-web-terminal-kiro-sbx-F-$$
+f=smoke-senechal-kiro-sbx-F-$$
 start_server "$f" --security-opt "seccomp=$tmp/no-filter-load.json" --security-opt "apparmor=$aa_public" \
   --security-opt no-new-privileges
 turn_on "$f"
@@ -467,7 +467,7 @@ image_path=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{
 mkdir -p "$tmp/stray"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/stray/bwrap"
 chmod 755 "$tmp/stray" "$tmp/stray/bwrap"
-d=smoke-web-terminal-kiro-sbx-D-$$
+d=smoke-senechal-kiro-sbx-D-$$
 start_server "$d" -v "$tmp/stray:/opt/stray:ro" -e PATH="/opt/stray:$image_path"
 turn_on "$d"
 state=$(sandbox_state "$d")
@@ -481,7 +481,7 @@ wait_for_log "$d" 'sandbox.bwrap.unexpected' \
   || fail "the stray bwrap is not on the container's PATH, so the next checks prove nothing"
 tab=$(tab_path "$d")
 case "$tab" in
-  /opt/web-terminal-kiro/sandbox/unavailable:*) : ;;
+  /opt/senechal-kiro/sandbox/unavailable:*) : ;;
   *) fail "a tab's PATH is \"$tab\", want the refusing bwrap's directory first" ;;
 esac
 docker exec "$d" sh -c 'mkdir -p /config/tools/bin && printf "#!/bin/sh\nexit 0\n" >/config/tools/bin/bwrap && chmod 755 /config/tools/bin/bwrap' \
@@ -500,7 +500,7 @@ esac
 docker rm -f "$d" >/dev/null
 
 # ---- O: the profiles without the switch --------------------------------------
-o=smoke-web-terminal-kiro-sbx-O-$$
+o=smoke-senechal-kiro-sbx-O-$$
 start_server "$o" "${profile_args[@]}"
 state=$(sandbox_state "$o")
 [ "$state" = off ] || fail "with the setting off /healthz reports sandbox \"$state\", want off"
@@ -569,5 +569,5 @@ done < <(grep -E '^  (mount |remount |pivot_root,)' "$aa_src" | sed 's/^  //')
 [ "$n" -eq 7 ] || fail "red-checked $n AppArmor allowances, want the 7 the profile adds"
 
 ok=1
-printf 'web-terminal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, unavailable with bwrap'\''s prctl error logged under a seccomp profile refusing PR_SET_SECCOMP, off while the setting is; %s allowances red-checked\n' "$proc" "$checked"
-printf 'web-terminal-kiro image test: ok\n'
+printf 'senechal-kiro payload: sandbox available under the shipped profiles (proc=%s, credential folders and files hidden) with and without CAP_SYS_ADMIN and a tab finds the shim first, unavailable under Docker defaults with tabs resolving only the refusing bwrap (exit 127) over strays from before and after start, unavailable under a renamed AppArmor profile, with AppArmor off, and with the bwrap error logged under the default seccomp profile, unavailable with bwrap'\''s prctl error logged under a seccomp profile refusing PR_SET_SECCOMP, off while the setting is; %s allowances red-checked\n' "$proc" "$checked"
+printf 'senechal-kiro image test: ok\n'

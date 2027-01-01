@@ -19,10 +19,10 @@ export default function build(): (() => void) | undefined {
   const dist = join(root, "dist");
   rmSync(dist, { recursive: true, force: true });
   cpSync(join(page, "dist"), dist, { recursive: true });
-  const folder = mkdtempSync(join(tmpdir(), "web-terminal-kiro-"));
-  process.env["WEB_TERMINAL"] = join(folder, "web-terminal-kiro");
+  const folder = mkdtempSync(join(tmpdir(), "senechal-kiro-"));
+  process.env["WEB_TERMINAL"] = join(folder, "senechal-kiro");
   // The folder for pictures is one of the image, which nobody may write to here.
-  const pictures = `github.com/cplieger/web-terminal-kiro/internal/app.pictures=${join(folder, "pictures")}`;
+  const pictures = `go.escarcelle.dev/senechal-kiro/internal/app.pictures=${join(folder, "pictures")}`;
   run(root, "go", "build", "-ldflags", `-X ${pictures}`, "-o", process.env["WEB_TERMINAL"], ".");
   return () => {
     rmSync(folder, { recursive: true, force: true });
