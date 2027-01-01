@@ -58,7 +58,7 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `key_file_missing`, `key_file_foreign`, `key_file_older`, `key_file_unusable` | The [key file](how-it-works.md) is gone, is another or an older one, or cannot be read, so authenticator apps and the GitHub token do not work |
 | `key_file_gone` | The key file went away while the server runs. Write it back before you stop the server, which still has the key |
 | `second_factor_off_outside` | Somebody has used the app from the internet while no second factor is asked for |
-| `store_gone`, `store_saves_failing`, `store_limit_reached`, `store_damaged` | Something is wrong with the data |
+| `store_lost`, `store_gone`, `store_saves_failing`, `store_limit_reached`, `store_damaged` | Something is wrong with the data |
 | `backup_failed`, `backup_late`, `backup_folder_gone` | The backups have stopped |
 | `tls_files_failing`, `tls_files_expiring` | Your own certificate does not work, or runs out soon |
 
@@ -71,7 +71,7 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | Alert | Fires when | Severity |
 | --- | --- | --- |
 | `WebTerminalKiroDown` | the server has not answered for 5 minutes | critical |
-| `WebTerminalKiroDataFailing` | its data does not open, is damaged or cannot be saved for 5 minutes | critical |
+| `WebTerminalKiroDataFailing` | its data is gone, does not open, is damaged or cannot be saved for 5 minutes | critical |
 | `WebTerminalKiroNoTabs` | kiro-cli is not installed or cannot run for 20 minutes | warning |
 | `WebTerminalKiroSandboxUnavailable` | the sandbox is turned on and has not worked for 10 minutes | warning |
 | `WebTerminalKiroBackupFailed` | no backup could be made for an hour | warning |
