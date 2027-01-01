@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/web-terminal-engine/terminalapp"
+	"github.com/cplieger/web-terminal-engine/terminalapp/terminalapptest"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
 )
 
@@ -50,6 +51,7 @@ func TestEachReasonOfKiroIsAFaultOrAnInstallation(t *testing.T) {
 
 // Each figure and each code that a shipped alert reads is one that the app has.
 func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
+	terminalapptest.SameAlerts(t, "../../alerts/promql.yaml", "../../docs/monitoring.md")
 	rules, err := os.ReadFile("../../alerts/promql.yaml")
 	if err != nil {
 		t.Fatal(err)

@@ -79,11 +79,8 @@ const (
 // Rows are what the app adds to the calls of every terminal app. p is nil for the program that
 // writes the documents.
 func (a *App) rows(p *parts) terminalapp.Rows {
-	all := codes()
-	all[codeRescanStopped] = httpwire.Spec{Status: http.StatusServiceUnavailable, NoEffect: true, RetryAfter: time.Second, Remediation: "The look was given up before it had an answer. Ask again."}
-	all[codePictureNotKept] = httpwire.Spec{Status: http.StatusInternalServerError, Remediation: "The folder for pictures cannot be written to. The log of the server says why."}
 	return terminalapp.Rows{
-		Codes: all, Endpoints: endpoints(),
+		Endpoints: endpoints(),
 		Areas: []httpwire.Area{
 			{Name: nameKiro, Description: "The kiro-cli that runs in each tab."},
 			{Name: "pictures", Description: "Pictures for kiro-cli."},

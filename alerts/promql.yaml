@@ -52,3 +52,19 @@ groups:
         annotations:
           summary: "The certificate of Web Terminal for Kiro needs you"
           description: "{{ $labels.code }}: the certificate you gave it does not work or runs out."
+      - alert: WebTerminalKiroKeyFileAway
+        expr: senechal_kiro_condition{code=~"key_file_missing|key_file_foreign"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Web Terminal for Kiro runs without its key file"
+          description: "{{ $labels.code }}: stop the app, put the file back that it was used with, and start it again. Authenticator apps and the GitHub token do not work until then."
+      - alert: WebTerminalKiroOpenToTheInternet
+        expr: senechal_kiro_condition{code="second_factor_off_outside"} == 1
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Web Terminal for Kiro is used from the internet with a password alone"
+          description: "Turn the second factor on in the settings, or close the way in from outside."

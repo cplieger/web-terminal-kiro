@@ -473,3 +473,11 @@ func TestAnUnknownWordStartsNoServer(t *testing.T) {
 		t.Errorf("it answers %v with %q, want 2 and the usage alone", err, out)
 	}
 }
+
+// On the day the file with the settings is damaged, its owner still gets in.
+func TestADamagedFileLeavesTheSignIn(t *testing.T) {
+	h := at(t, t.TempDir(), standIn)
+	h.Start()
+	secret := h.SetUp()
+	h.OutlivesADamagedFile(h.Key("everything", all...), secret)
+}

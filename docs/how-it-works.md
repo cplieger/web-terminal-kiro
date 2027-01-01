@@ -64,9 +64,18 @@ A server that cannot start writes one `ERROR` line, `app.service.failed`, whose 
 | another copy is running on the data folder | Stop the other container. Two servers cannot share one `/data` |
 | the address is in use | Another program has the port. Publish another one |
 
-**A store that does not open** is no such failure: when a file in `/data` is damaged, the server starts and says so on the page and on `/healthz`. No tab opens, and the files stay as they are. While the accounts are intact, you can still sign in and bring a backup back on the page. `docker exec web-terminal-kiro web-terminal-kiro store` lists the commands that do it on the server.
+**A store that does not open** is no such failure: when a file in `/data` is damaged, the server starts and says so on the page and on `/healthz`. No tab opens, and the files stay as they are. While the accounts are intact, you can still sign in and bring a backup back on the page. Without the page, stop the server and use its commands:
 
-**Without its key file** (`KEY_PATH`) the server goes on without what the key had locked: the authenticator apps and the GitHub token. Tabs, API keys and passkeys work as before, and `/healthz` says that the file is missing. Put it back and restart the container. If it is lost for good, `docker exec web-terminal-kiro web-terminal-kiro admin new-key` makes a new one. After a restart, set up your authenticator app and enter the token again.
+```sh
+docker compose stop web-terminal-kiro
+docker compose run --rm web-terminal-kiro store backups
+docker compose run --rm web-terminal-kiro store restore NAME NAME
+docker compose up -d web-terminal-kiro
+```
+
+`store backups` lists the backups, each with two files. Give `store restore` both names, or only that of the damaged file. What was there before is kept for 30 days, and `store back` returns to it. When it cannot read the damaged file, it says what would be lost, and which option to add.
+
+**Without its key file** (`KEY_PATH`) the server goes on without what the key had locked: the authenticator apps and the GitHub token. Tabs, API keys and passkeys work as before, and `/healthz` says that the file is missing. Stop the container, put the file back, and start it again. If it is lost for good, `docker exec web-terminal-kiro web-terminal-kiro admin new-key` makes a new one. After a restart, set up your authenticator app and enter the token again.
 
 **A store that is gone** while a backup or the key is still there makes the page ask for the code of `web-terminal-kiro admin setup-token`. It then offers to bring a backup back or to begin with nothing.
 

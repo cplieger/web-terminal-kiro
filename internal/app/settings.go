@@ -31,7 +31,8 @@ const (
 	codeAddressNotOpen errcode.Code = "catalog_url_not_usable"
 )
 
-func codes() map[errcode.Code]httpwire.Spec {
+// refusals are the codes that the app's own settings and calls answer with.
+func refusals() map[errcode.Code]httpwire.Spec {
 	refused := func(remediation string) httpwire.Spec {
 		return httpwire.Spec{Status: http.StatusUnprocessableEntity, NoEffect: true, Remediation: remediation}
 	}
@@ -39,6 +40,8 @@ func codes() map[errcode.Code]httpwire.Spec {
 		codeFolderNotThere: refused("There is no such folder in the container. Give the full path of one that is mounted into it."),
 		codeFolderClosed:   refused("The user that the container runs as cannot enter this folder. Change its owner or its mode."),
 		codeAddressNotOpen: refused("Give an address that begins with https://, at a host on the internet and without a port."),
+		codeRescanStopped:  {Status: http.StatusServiceUnavailable, NoEffect: true, RetryAfter: time.Second, Remediation: "The look was given up before it had an answer. Ask again."},
+		codePictureNotKept: {Status: http.StatusInternalServerError, Remediation: "The folder for pictures cannot be written to. The log of the server says why."},
 	}
 }
 
