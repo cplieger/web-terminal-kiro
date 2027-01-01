@@ -76,3 +76,23 @@ groups:
         annotations:
           summary: "Web Terminal for Kiro waits for you"
           description: "{{ $labels.code }}: the page of the app says what to do."
+      # The lines left out have an alert of their own above, or are tried again.
+      - alert: WebTerminalKiroErrorLogged
+        expr: |-
+          increase(senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"}[15m]) > 0
+          or (senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"} unless senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"} offset 15m) > 0 and on (job, instance) senechal_kiro_errors_logged_total{event="other"} offset 15m
+          or senechal_kiro_errors_logged_total{event!="backup.failed",event!="condition.state.began",event!="condition.state.changed",event!="condition.state.stands",event!="sqlitestore.damage.found",event!="sqlitestore.file.not_in_place",event!="store.files.open_failed",event!="store.key_file.away"} > 0 and on (job, instance) process_start_time_seconds > time() - 900
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Web Terminal for Kiro logged an error"
+          description: "{{ $labels.event }}: the container's log has the line and says more."
+      - alert: WebTerminalKiroKeepsRestarting
+        expr: changes(process_start_time_seconds{job="web-terminal-kiro"}[1h]) > 3
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Web Terminal for Kiro keeps ending and starting again"
+          description: "The last lines of the container's log say why it ends."

@@ -16,7 +16,6 @@ import (
 
 	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/core/lifecycle"
-	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/kirocli"
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/storewire/settingsapi"
@@ -93,7 +92,7 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	kiro.StripInheritedToken()
-	a.Config.Level = slogx.Setup(slogx.Options{Output: stderr})
+	a.Config.SetUpLog(stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := a.serve(ctx); err != nil && !errors.Is(err, terminalapp.ErrStopped) {

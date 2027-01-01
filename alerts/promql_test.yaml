@@ -109,3 +109,44 @@ tests:
             exp_annotations:
               summary: "Web Terminal for Kiro does not answer"
               description: "The container is stopped, or its port for monitoring cannot be reached."
+  - interval: 1m
+    input_series:
+      - series: 'up{job="web-terminal-kiro", instance="a"}'
+        values: '1x60'
+      - series: 'process_start_time_seconds{job="web-terminal-kiro", instance="a"}'
+        values: '-90000x60'
+      - series: 'senechal_kiro_errors_logged_total{event="other", job="web-terminal-kiro", instance="a"}'
+        values: '0x60'
+      - series: 'senechal_kiro_errors_logged_total{event="terminal.callback.panicked", job="web-terminal-kiro", instance="a"}'
+        values: '_x20 1x40'
+      - series: 'senechal_kiro_errors_logged_total{event="backup.failed", job="web-terminal-kiro", instance="a"}'
+        values: '_x20 1x40'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: WebTerminalKiroErrorLogged
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: WebTerminalKiroErrorLogged
+        exp_alerts:
+          - exp_labels: { severity: warning, event: terminal.callback.panicked, job: web-terminal-kiro, instance: a }
+            exp_annotations:
+              summary: "Web Terminal for Kiro logged an error"
+              description: "terminal.callback.panicked: the container's log has the line and says more."
+      - eval_time: 50m
+        alertname: WebTerminalKiroErrorLogged
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: WebTerminalKiroKeepsRestarting
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="web-terminal-kiro", instance="a"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WebTerminalKiroKeepsRestarting
+        exp_alerts:
+          - exp_labels: { severity: critical, job: web-terminal-kiro, instance: a }
+            exp_annotations:
+              summary: "Web Terminal for Kiro keeps ending and starting again"
+              description: "The last lines of the container's log say why it ends."

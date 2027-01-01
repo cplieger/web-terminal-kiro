@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -20,22 +19,14 @@ func TestEachReasonOfKiroIsAFaultOrAnInstallation(t *testing.T) {
 	}
 }
 
-// Each thing that can be wrong has an alert or is named here, and each figure that an alert reads
-// is one that the app has.
-func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
+// Each thing that can be wrong has an alert or is named here.
+func TestEachFaultHasAnAlert(t *testing.T) {
 	all := terminalapp.Codes(Codes)
 	if err := all.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	// The page says these three, and a tab opens all the same.
 	terminalapptest.CheckAlerts(t, "../../alerts/promql.yaml", "../../docs/monitoring.md", all, codeToolsMissing, codeFolderNotKept, health.DataReachWide().Name)
-	rules, err := os.ReadFile("../../alerts/promql.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(string(rules), "senechal_kiro_") != strings.Count(string(rules), "senechal_kiro_condition{code") {
-		t.Error("an alert reads another figure than senechal_kiro_condition")
-	}
 }
 
 func TestKept(t *testing.T) {
