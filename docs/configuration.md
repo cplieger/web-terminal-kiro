@@ -62,7 +62,7 @@ When only a proxy can reach the server, run `docker exec web-terminal-kiro web-t
 
 ## Behind a reverse proxy
 
-A reverse proxy takes care of the name and the certificate, such as Caddy, nginx or Traefik. [Running an app behind a reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) shows the proxy's side.
+A reverse proxy takes care of the name and the certificate, such as Caddy, nginx or Traefik. [Running an app behind a reverse proxy](https://github.com/escarcelle/docs/blob/main/docs/reverse-proxy.md) shows the proxy's side.
 
 1. Point the proxy at port `9849`, which has no encryption, or at `9848` when it lies on another machine. The proxy has to pass on the `Host` header and say `X-Forwarded-Proto: https`.
 2. Add the proxy's address to the trusted proxies, such as `172.18.0.5`. Only then does the server believe what the proxy says about a visitor.

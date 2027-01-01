@@ -81,7 +81,7 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `WebTerminalKiroKeyFileAway` | the file at `KEY_PATH` is gone, is another one or cannot be read for 5 minutes | warning |
 | `WebTerminalKiroOpenToTheInternet` | somebody has used the app from the internet while no second factor is asked for | critical |
 
-A container that starts again and again looks the same for every app. The rule `ContainerRestarting` in the [guide on monitoring](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#container-rules) covers all of them.
+A container that starts again and again looks the same for every app. The rule `ContainerRestarting` in the [guide on monitoring](https://github.com/escarcelle/docs/blob/main/docs/monitoring.md#container-rules) covers all of them.
 
 ## Logs
 
