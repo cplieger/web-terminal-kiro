@@ -228,6 +228,9 @@ const chatArgsAt = 4
 // cannot read locally (tui.js Lgn), and no option forbids that.
 const resumeRecordKey = "WT_RESUME_RECORD"
 
+// version comes with the finished image, which is built and tested before it has one.
+var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+
 // main is the process's ONLY exit site. Everything else lives in run, which
 // reports failure by returning an error, so no startup branch can exit past a
 // pending defer and skip the subsystem teardown.
@@ -250,7 +253,7 @@ func main() {
 		os.Exit(toneMain(os.Args[1:], openControllingTTY, os.Stderr))
 	}
 	if len(os.Args) > 1 {
-		os.Exit(command(os.Args[1:], os.Stderr))
+		os.Exit(command(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if err := run(); err != nil {
 		reportStartupFailure(os.Stderr, err)
@@ -260,16 +263,19 @@ func main() {
 
 // command runs the verb args names. Any other word would have started a second server on the
 // same folder. It is not repeated in the answer, since it can be a secret.
-func command(args []string, stderr io.Writer) int {
+func command(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 {
 		switch args[0] {
 		case resumeCheckArg:
 			return resumeCheckMain()
 		case "health":
 			return healthMain(stderr)
+		case "version":
+			fmt.Fprintln(stdout, version)
+			return 0
 		}
 	}
-	fmt.Fprintln(stderr, "usage: web-terminal-kiro [health]\nWithout a word it starts the server.")
+	fmt.Fprintln(stderr, "usage: web-terminal-kiro [health | version]\nWithout a word it starts the server.")
 	return 2
 }
 
@@ -584,7 +590,7 @@ func run() error {
 		os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	slog.Info("web-terminal-kiro listening", "addr", addr, "work_dir", workDir)
+	slog.Info("web-terminal-kiro listening", "version", version, "addr", addr, "work_dir", workDir)
 	ready.Store(true)
 
 	// The pre-drain hook flips readiness false and cancels baseCtx, which ends the

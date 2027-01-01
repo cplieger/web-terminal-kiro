@@ -50,6 +50,10 @@ A kiro-cli session starts language servers, `git` processes and node runtimes wh
 
 The image runs `web-terminal-kiro health` every 30 seconds, after a 20-minute start period that covers the first kiro-cli download. It is a readiness check, which waits for kiro-cli and not only for the listener. Nothing restarts on an unhealthy state, so a broken install shows as `unhealthy` in `docker ps` without a restart loop. [Knowing the app is alive](monitoring.md#knowing-the-app-is-alive) gives the answers, the fields beside them and who is told.
 
+## The version
+
+`docker exec web-terminal-kiro /app/web-terminal-kiro version` prints the version of the image, or `dev` for an image that has none, such as one you built yourself. The `web-terminal-kiro listening` line of the log has it too.
+
 ## Startup failures
 
 A startup failure writes exactly one `ERROR` line, `web-terminal-kiro exited with error`. Its `error` field carries the remedy, and its `stage` field names the step that failed:

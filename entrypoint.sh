@@ -12,6 +12,11 @@ set -u
 # helper below, and not the server, may inherit it. The engine mints each tab's own.
 unset OSC7577_TOKEN
 
+# The server's own commands need nothing of what follows.
+case "${1:-}" in
+  health | version) exec /app/web-terminal-kiro "$@" ;;
+esac
+
 # Must NOT resolve this script's own commands through /config/tools/bin: it
 # leads PATH and lives on the persistent mount, so a planted binary there would
 # be the oracle every directory check below trusts.
