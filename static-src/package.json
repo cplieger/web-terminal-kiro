@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@cplieger/httpwire": "1.0.0-dev.127",
+    "@cplieger/httpwire": "1.0.0-dev.142",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@stryker-mutator/core": "10.3.0",

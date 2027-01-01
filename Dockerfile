@@ -199,9 +199,9 @@ ARG CPLIEGER_REACTIVE_VERSION=3.0.0-dev.22
 ARG CPLIEGER_REACTIVE_SHA256=78f18c9241389515a4cc712a6ea0e4345d0fc3328012ff538eb2a2bf4f55ae83
 # Only for tsc: ui and reactive name httpwire's types, and nothing of it is served.
 # renovate: datasource=npm depName=@cplieger/httpwire
-ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.127
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0-dev.142
 # repin: dep=@cplieger/httpwire url=https://registry.npmjs.org/@cplieger/httpwire/-/httpwire-{version}.tgz dest=httpwire.tgz
-ARG CPLIEGER_HTTPWIRE_SHA256=0fc230da2b8a8e0faeb15fc7e2c1f5a196589b165364353f5d0e679944b22d7f
+ARG CPLIEGER_HTTPWIRE_SHA256=87d67c7a57861e583223770800f1d850141d6b3977c23ac5cd5382db6d5b321e
 # The served bundle is built from the ARG pins while local dev compiles against
 # static-src/package.json, and nothing else fails when the two disagree. go.mod
 # is deliberately not compared: the engine's Go module and npm package version
