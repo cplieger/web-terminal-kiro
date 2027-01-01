@@ -1,43 +1,12 @@
 # check=error=true
 
 # --- Builder stage: compile Go server + vendor the web-terminal engine/UI TS ---
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS builder
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# Official Go tarballs currently set GOTOOLCHAIN=auto in $GOROOT/go.env; keep it
-# explicit here so the builder's policy does not depend on that packaged default. A
-# downloaded toolchain is checksum-database verified, so the tarball sha gate keeps
-# its meaning when go.mod requires a newer toolchain.
+# The golang image sets GOTOOLCHAIN=local. With auto, a go.mod that asks for a newer
+# toolchain gets it, checked against the checksum database.
 ENV GOTOOLCHAIN=auto
-
-# hadolint ignore=DL3008
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
-
-# Go for building the web server. GO_VERSION and both per-arch tarball sha256
-# pins move together, maintained by Renovate: the golang-amd64 / golang-arm64
-# custom datasources (in cplieger/.github default.json) read go.dev's
-# ?mode=json and rewrite GO_SHA256_AMD64 / GO_SHA256_ARM64 alongside GO_VERSION
-# in one grouped "golang toolchain" PR (CI builds amd64 and arm64 natively).
-# The `# go<version>` trailer on each sha line is the anchor Renovate uses to
-# resolve that arch's digest — do not hand-edit; Renovate owns these lines.
-# renovate: datasource=golang-version depName=golang
-ARG GO_VERSION=1.27.5
-# renovate: datasource=custom.golang-amd64 depName=golang-amd64
-ARG GO_SHA256_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  # go1.27.5
-# renovate: datasource=custom.golang-arm64 depName=golang-arm64
-ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb  # go1.27.5
-RUN ARCH=$(dpkg --print-architecture) && \
-    case "$ARCH" in \
-      amd64) GO_SHA256="$GO_SHA256_AMD64" ;; \
-      arm64) GO_SHA256="$GO_SHA256_ARM64" ;; \
-      *) echo "unsupported arch: $ARCH" >&2; exit 1 ;; \
-    esac && \
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" && \
-    printf '%s  /tmp/go.tar.gz\n' "$GO_SHA256" | sha256sum -c - && \
-    tar -C /usr/local -xzf /tmp/go.tar.gz && \
-    rm /tmp/go.tar.gz
-ENV PATH="/usr/local/go/bin:${PATH}"
 
 # tsc, the TypeScript 7 native compiler (a Go binary), compiles the browser
 # client at build time; its emit lands in static/app.js for go:embed. It is the
@@ -108,7 +77,7 @@ ARG WEB_TERMINAL_GLYPHS_NOTICE_SHA256=a5ac4badcc25b16fd3faed99e48caa48113a491cef
 
 WORKDIR /build
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # Only the files the network-heavy steps below actually need are copied
 # before them, so a source edit doesn't invalidate the catalog compile,
 # font fetch, or npm vendor fetch layers. The full tree lands after.
@@ -127,11 +96,10 @@ ARG TOOL_CATALOG_VERSION=v2026.12.31
 ARG TOOL_CATALOG_SHA256=952af6495ffb0764fc44917eda94012f0c4a35dd3760318d225c7e2281c22963 # tool-catalog v2026.07.24.1907
 ARG TOOL_CATALOG_URL=https://github.com/cplieger/tool-catalog/releases/download/${TOOL_CATALOG_VERSION}/tool-catalog.json
 # The verifier is the toolbelt module go.mod requires (a `tool` directive), so
-# `go tool toolcatalog` is always the version the engine links, and resolving it
-# through go.mod needs no VCS query (this stage has no git). Not `GOPROXY=off`:
+# `go tool toolcatalog` is always the version the engine links. Not `GOPROXY=off`:
 # `go mod download` writes into a cache mount, which a layer-cache hit does not
 # restore, so a cold module cache must stay able to fetch.
-RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 300 --retry 7 --retry-max-time 150 --retry-all-errors -fsSL -o /tmp/tool-catalog.json "${TOOL_CATALOG_URL}" && \
     printf '%s  /tmp/tool-catalog.json\n' "$TOOL_CATALOG_SHA256" | sha256sum -c - && \
     go tool toolcatalog verify -catalog /tmp/tool-catalog.json -require required-tools.txt \
@@ -273,7 +241,7 @@ COPY . ./
 # vendored package's wire-compatibility.json, the server floors from the engine's
 # Go API in scripts/wirecheck. Built, then invoked: `go run` reports 1 for any
 # non-zero exit, and the gate's 2 means "fix the gate, move no pin".
-RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=tmpfs,target=/tmp/wirecheck-bin \
     go build -o /tmp/wirecheck-bin/wirecheck ./scripts/wirecheck && \
     /tmp/wirecheck-bin/wirecheck -manifest static-src/node_modules/@cplieger/web-terminal-engine/wire-compatibility.json
@@ -325,18 +293,18 @@ RUN sh scripts/css-bundle.sh static-src/node_modules/@cplieger/web-terminal-ui/c
 # after the fonts and the CSS bundle because it compares the bundle this build
 # serves with the assets beside it; `fontcheck -h` states what it checks. Built,
 # not `go run`, for the wire-floor gate's reason; the binary stays in tmpfs.
-RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=tmpfs,target=/tmp/fontcheck-bin \
     go build -o /tmp/fontcheck-bin/fontcheck ./scripts/fontcheck && \
     /tmp/fontcheck-bin/fontcheck -cell static/vendor/fonts/WebTerminalGlyphs-cell.json -css static/style.css -fonts static/vendor/fonts
 
 # Build the Go binary with static assets embedded via go:embed.
 # CGO disabled so the binary runs on any glibc.
-RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
 
 COPY scripts/collect-licenses.sh scripts/
-RUN --mount=type=cache,target=/root/go/pkg/mod \
+RUN --mount=type=cache,target=/go/pkg/mod \
     sh scripts/collect-licenses.sh --name web-terminal-kiro .
 
 # --- Final stage: minimal runtime with kiro-cli + git ---
