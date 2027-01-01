@@ -22,7 +22,7 @@ require (
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.56 // indirect
 	github.com/cplieger/go/keyenc v1.4.0-dev.4 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.5 // indirect
-	github.com/cplieger/go/sse/v3 v3.0.0-dev.55 // indirect
+	github.com/cplieger/go/sse/v3 v3.0.0-dev.56 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31 // indirect
 	github.com/cplieger/go/textfold v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/unpack v1.0.0-dev.5 // indirect
