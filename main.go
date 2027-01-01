@@ -6,11 +6,11 @@
 package main
 
 import (
-	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/v6/osc52copy"
 	"github.com/cplieger/web-terminal-kiro/internal/app"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
@@ -18,7 +18,7 @@ import (
 )
 
 // version comes with the finished image, which is built and tested before it has one.
-var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+var version = terminalapp.BuildVersion()
 
 func main() { os.Exit(run()) }
 
