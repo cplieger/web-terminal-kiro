@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs each *_test.sh as its own process, so stubs, traps and shell options
-# cannot leak, and runs all of them after a failure. This filename opts into
-# cplieger/ci's shell-ci.yaml and its sync of lib.sh and harness_test.sh. Scope:
+# cannot leak, and runs all of them after a failure. The CI runs this
+# file. Scope:
 # entrypoint.sh branches a healthy boot never takes, tests/image-test.sh's
 # log and profile-list matching and its sound check's cleanup,
 # since that suite runs only in CI, and scripts/assert-emit.sh's refusals,

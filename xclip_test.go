@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/web-terminal-kiro/internal/testchild"
+	"go.escarcelle.dev/senechal-kiro/internal/testchild"
 )
 
 // xclipCommand runs the program as the image's xclip link, in a new

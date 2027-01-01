@@ -1,6 +1,6 @@
 # Tools
 
-This page covers how Web Terminal for Kiro installs tools beyond kiro-cli, for readers who want language servers, the GitHub CLI or their own tools in every tab.
+This page covers how Sénéchal for Kiro installs tools beyond kiro-cli, for readers who want language servers, the GitHub CLI or their own tools in every tab.
 
 ## The tool list
 
@@ -169,7 +169,7 @@ curl -s -X POST  localhost:9848/api/tools/update -d '{"names": ["ripgrep"]}'   #
 
 These routes have no login. They admit a request made from inside the container's own network namespace to `localhost` or another loopback address, and refuse a request that carries a browser's or a proxy's headers (`Origin`, `Sec-Fetch-Site`, `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Real-Ip`). So any process in that namespace can add, change and remove tools, including a `manual` tool whose install commands run as the server's user.
 
-Docker gives each container its own namespace, and compose.yaml keeps that default. Keep it that way. Do not run Web Terminal for Kiro with `network_mode: host`, do not put it in another container's namespace with `network_mode: "container:<name>"` or `network_mode: "service:<service>"`, and do not let another service join its namespace that way. In Kubernetes, the containers of one Pod share a namespace, `hostNetwork: true` uses the host's, and `kubectl port-forward` to the Pod connects from inside it, so grant `pods/portforward` only to people who may install tools.
+Docker gives each container its own namespace, and compose.yaml keeps that default. Keep it that way. Do not run Sénéchal for Kiro with `network_mode: host`, do not put it in another container's namespace with `network_mode: "container:<name>"` or `network_mode: "service:<service>"`, and do not let another service join its namespace that way. In Kubernetes, the containers of one Pod share a namespace, `hostNetwork: true` uses the host's, and `kubectl port-forward` to the Pod connects from inside it, so grant `pods/portforward` only to people who may install tools.
 
 Do not forward a port from inside the namespace either, with socat or a sidecar for example: whoever reaches the forward reaches these routes. A caller outside the container that comes through a port Docker publishes on a bridge network, the setup compose.yaml uses, arrives from outside the namespace, so these routes refuse it.
 

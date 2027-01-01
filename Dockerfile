@@ -56,14 +56,17 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
+# v1.0.0-dev.65
+ADD https://github.com/escarcelle/ci.git#dc8bc2c86bba97c9b8adb278ac22863bcd83ea39:licenses /ci/
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh scripts/collect-licenses.sh --name web-terminal-kiro . && \
+    sh /ci/collect-licenses.sh --name web-terminal-kiro . && \
     mkdir -p /out/usr/share/licenses/web-terminal-kiro/page && \
     cp -R dist/licenses/. /out/usr/share/licenses/web-terminal-kiro/page/ && \
     mkdir /out/data
 
 # --- What runs ---
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+LABEL org.opencontainers.image.licenses="MPL-2.0 AND OFL-1.1"
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
