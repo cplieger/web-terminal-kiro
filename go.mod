@@ -7,8 +7,8 @@ require (
 	github.com/cplieger/forgeapi/v3 v3.0.0-dev.138
 	github.com/cplieger/go/core v1.0.0-dev.25
 	github.com/cplieger/go/health/v2 v2.1.0-dev.28
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.98
-	github.com/cplieger/go/httpwire v1.0.0-dev.121
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.100
+	github.com/cplieger/go/httpwire v1.0.0-dev.144
 	github.com/cplieger/go/kirocli v1.0.0-dev.10
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.39
 	github.com/cplieger/toolbelt/v3 v3.16.0-dev.251
