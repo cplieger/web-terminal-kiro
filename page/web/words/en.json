@@ -21,9 +21,6 @@
       "catalog_url": "Address of the tool list",
       "refresh_every_ms": "Look for a new list every",
       "github_token": "GitHub token"
-    },
-    "signin.factors.save": {
-      "refuse_breached": "Refuse passwords that were leaked somewhere"
     }
   },
   "help": {
@@ -41,9 +38,6 @@
       "catalog_url": "Empty is the published one.",
       "refresh_every_ms": "0 never looks.",
       "github_token": "For more downloads from GitHub in an hour. It needs no rights."
-    },
-    "signin.factors.save": {
-      "refuse_breached": "The app then asks haveibeenpwned.com about each new password. It sends five characters of its hash and never the password."
     }
   },
   "conditions": {
@@ -51,18 +45,12 @@
     "sandbox_unavailable": "The sandbox does not work on this host, so Kiro cannot run commands. Turn it off, or allow it in the compose file.",
     "tools_missing": "Some tools are not installed: {missing_count}.",
     "folder_not_kept": "The folder where tabs start is not mounted, so what Kiro writes there is gone with the container. Mount it, or choose another one.",
-    "data_reach_wide": "Another account can reach the folder with your sign-ins and keys.",
-    "key_file_missing": "The key file is gone, so the app goes on without the secrets it has stored. Stop the app, put it back at {path}, and start it again.",
-    "key_file_foreign": "The key file at {path} belongs to another installation. Stop the app, put the right one back, and start it again.",
-    "key_file_unusable": "The app cannot read a key out of the key file at {path}, so it goes on without the secrets it has stored. Its log says why. Stop the app, put the right file there, and start it again.",
-    "key_file_older": "The key file at {path} is one from before. The one that is needed is of {later_key_at}. Stop the app, put that one in its place, and start it again. If it is lost for good, the command “admin new-key” goes on with this one, and what was saved since has to be typed in again."
+    "data_reach_wide": "Another account can reach the folder with your sign-ins and keys."
   },
   "errors": {
     "folder_not_there": "There is no such folder in the container.",
     "folder_not_enterable": "The server may not open this folder.",
-    "catalog_url_not_usable": "Give an address that begins with https://, at a host on the internet and without a port.",
-    "provider_needs_address": "The login service sends people back to this address, so the app needs one. Keep it while the login service is on.",
-    "provider_new_return_address": "The login service has to learn the new address to come back to. Nobody can sign in through it until then."
+    "catalog_url_not_usable": "Give an address that begins with https://, at a host on the internet and without a port."
   },
   "first_start": {
     "end": "Kiro is being installed, which takes a few minutes the first time. Then the first tab opens and asks for your sign-in at AWS.",
