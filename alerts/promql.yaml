@@ -45,13 +45,13 @@ groups:
           summary: "Web Terminal for Kiro makes no backups"
           description: "{{ $labels.code }}: look at the backups on the page of the app."
       - alert: WebTerminalKiroCertificateFailing
-        expr: senechal_kiro_condition{code=~"tls_files_failing|tls_files_expiring"} == 1
+        expr: senechal_kiro_condition{code=~"tls_files_failing|tls_files_expiring|tls_reissue_failed"} == 1
         for: 1h
         labels:
           severity: warning
         annotations:
           summary: "The certificate of Web Terminal for Kiro needs you"
-          description: "{{ $labels.code }}: the certificate you gave it does not work or runs out."
+          description: "{{ $labels.code }}: the page of the app says which certificate it is and what to do."
       - alert: WebTerminalKiroKeyFileAway
         expr: senechal_kiro_condition{code=~"key_file_missing|key_file_foreign|key_file_older|key_file_unusable|key_file_gone"} == 1
         for: 5m
@@ -68,3 +68,11 @@ groups:
         annotations:
           summary: "Web Terminal for Kiro is used from the internet with a password alone"
           description: "Turn the second factor on in the settings, or close the way in from outside."
+      - alert: WebTerminalKiroNeedsYou
+        expr: senechal_kiro_condition{code=~"host_list_empty|settings_invalid|settings_unconfirmed|store_disk_low|store_limit_near|tls_root_expiring|trusted_proxies_refused|trusted_proxies_unverifiable"} == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Web Terminal for Kiro waits for you"
+          description: "{{ $labels.code }}: the page of the app says what to do."

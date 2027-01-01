@@ -2,11 +2,10 @@ package app
 
 import (
 	"os"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/web-terminal-engine/terminalapp"
 	"github.com/cplieger/web-terminal-engine/terminalapp/terminalapptest"
 	"github.com/cplieger/web-terminal-kiro/internal/kiro"
@@ -21,31 +20,21 @@ func TestEachReasonOfKiroIsAFaultOrAnInstallation(t *testing.T) {
 	}
 }
 
-// Each figure and each code that a shipped alert reads is one that the app has.
+// Each thing that can be wrong has an alert or is named here, and each figure that an alert reads
+// is one that the app has.
 func TestTheAlertsReadWhatTheAppHas(t *testing.T) {
-	terminalapptest.SameAlerts(t, "../../alerts/promql.yaml", "../../docs/monitoring.md")
-	rules, err := os.ReadFile("../../alerts/promql.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	all := terminalapp.Codes(Codes)
 	if err := all.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	known, seen := all.Names(), 0
-	for _, m := range regexp.MustCompile(`senechal_kiro_(\w+)\{code=~?"([^"]+)"\}`).FindAllStringSubmatch(string(rules), -1) {
-		if m[1] != "condition" {
-			t.Errorf("an alert reads senechal_kiro_%s", m[1])
-		}
-		for code := range strings.SplitSeq(m[2], "|") {
-			seen++
-			if !slices.Contains(known, code) {
-				t.Errorf("an alert waits for %s, which nothing says", code)
-			}
-		}
+	// The page says these three, and a tab opens all the same.
+	terminalapptest.CheckAlerts(t, "../../alerts/promql.yaml", "../../docs/monitoring.md", all, codeToolsMissing, codeFolderNotKept, health.DataReachWide().Name)
+	rules, err := os.ReadFile("../../alerts/promql.yaml")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if seen < 10 || strings.Count(string(rules), "senechal_kiro_") != strings.Count(string(rules), "senechal_kiro_condition{code") {
-		t.Errorf("only %d codes were read from the rules", seen)
+	if strings.Count(string(rules), "senechal_kiro_") != strings.Count(string(rules), "senechal_kiro_condition{code") {
+		t.Error("an alert reads another figure than senechal_kiro_condition")
 	}
 }
 

@@ -66,7 +66,7 @@ tests:
           - exp_labels: { severity: warning, code: tls_files_expiring, job: web-terminal-kiro }
             exp_annotations:
               summary: "The certificate of Web Terminal for Kiro needs you"
-              description: "tls_files_expiring: the certificate you gave it does not work or runs out."
+              description: "tls_files_expiring: the page of the app says which certificate it is and what to do."
       - eval_time: 10m
         alertname: WebTerminalKiroKeyFileAway
         exp_alerts:
@@ -74,6 +74,13 @@ tests:
             exp_annotations:
               summary: "Web Terminal for Kiro runs without its key file"
               description: "key_file_missing: stop the app, put the file back that it was used with, and start it again. Authenticator apps and the GitHub token do not work until then."
+      - eval_time: 80m
+        alertname: WebTerminalKiroNeedsYou
+        exp_alerts:
+          - exp_labels: { severity: warning, code: store_limit_near, id: accounts, job: web-terminal-kiro }
+            exp_annotations:
+              summary: "Web Terminal for Kiro waits for you"
+              description: "store_limit_near: the page of the app says what to do."
       - eval_time: 2m
         alertname: WebTerminalKiroOpenToTheInternet
         exp_alerts:
