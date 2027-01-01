@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/web-terminal-kiro/internal/testchild"
+	"go.escarcelle.dev/senechal-kiro/internal/testchild"
 )
 
 // The fixture is a MINIMAL stand-in for the served bundle, not a copy of it:

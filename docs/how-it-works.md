@@ -1,4 +1,4 @@
-# How Web Terminal for Kiro works
+# How Sénéchal for Kiro works
 
 This page covers how the kiro-cli install and the startup log work, and which projects the app is built on, for readers running or debugging it.
 

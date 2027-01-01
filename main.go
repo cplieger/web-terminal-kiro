@@ -1,4 +1,4 @@
-// Package main serves Web Terminal for Kiro, a browser terminal around kiro-cli.
+// Package main serves Sénéchal for Kiro, a browser terminal around kiro-cli.
 // Each created session launches one `kiro-cli chat` process in a PTY; WebSocket
 // connections attach and reconnect to that session through web-terminal-engine.
 package main

@@ -303,12 +303,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
 
-COPY scripts/collect-licenses.sh scripts/
+# v1.0.0-dev.65
+ADD https://github.com/escarcelle/ci.git#dc8bc2c86bba97c9b8adb278ac22863bcd83ea39:licenses /ci/
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh scripts/collect-licenses.sh --name web-terminal-kiro .
+    sh /ci/collect-licenses.sh --name senechal-kiro .
 
 # --- Final stage: minimal runtime with kiro-cli + git ---
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+LABEL org.opencontainers.image.licenses="MPL-2.0 AND OFL-1.1"
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
