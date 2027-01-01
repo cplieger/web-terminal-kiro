@@ -32,8 +32,8 @@ github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31 h1:39fEz2lLEMObaMsdYAsHC4a+F/1Nc7sz
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.31/go.mod h1:iaz8hn/TxI1xkGvkelIV7ZvuXECQa07JnCTvfHJl05M=
 github.com/cplieger/go/textfold v1.0.0-dev.2 h1:o6d6j0QPWPln7HuVkBlv+KvUp8wnLPcDLoOMv+C8jVQ=
 github.com/cplieger/go/textfold v1.0.0-dev.2/go.mod h1:jwHNCuvW8wlPcYijK0ustcylA/qS+bV8VExQ3hRT78c=
-github.com/cplieger/go/unpack v1.0.0-dev.4 h1:jmkjcrT6XwdKU8zdr9FLEMeQn2g/Lp9cwdK9POHKcs8=
-github.com/cplieger/go/unpack v1.0.0-dev.4/go.mod h1:ILUydybDqEHSquMY7xdG+o1CEYH/L85VoX2INMxR9NQ=
+github.com/cplieger/go/unpack v1.0.0-dev.5 h1:IZicIEXyMBasEXjJOP9BYa6xBYTAFQ7D5D11hgn8dgs=
+github.com/cplieger/go/unpack v1.0.0-dev.5/go.mod h1:4/Ebjpe/hLbHbUcAn5cTriUYUeM9l+HpClFSlPtxyzk=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.251 h1:i3cCE+wU083lMp8EDx2V/BwyLY1iFhjTzEYUg8OXBB4=
 github.com/cplieger/toolbelt/v3 v3.16.0-dev.251/go.mod h1:BOPiwTKjrvQubtTY+JedNPlzbIp+u4Xv4jmSEoSTpg4=
 github.com/cplieger/web-terminal-engine/v6 v6.6.0-dev.147 h1:VwiqV43URKSwyDnDDIGd4qD62JJ1hzWnOP7iao219DM=
