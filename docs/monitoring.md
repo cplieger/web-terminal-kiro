@@ -18,6 +18,8 @@ Port `9850` has no sign-in and tells nothing private. Publish it only where your
 
 `GET /healthz` answers `200` with `{"status":"ok"}`, or `503` with `{"status":"unhealthy","reasons":[...]}`. It is healthy while the server serves, its store is open and kiro-cli is installed. During the first download, and for a while after an update that brings a new kiro-cli, it answers `503` with `kiro-cli installing`. So let an alert wait 20 minutes.
 
+It also answers `503` when it cannot write to a folder that you mounted for it: the disk is full, `/data` is gone, or the last backup could not be written. The server goes on all the same, and is healthy again once the folder is.
+
 Four more fields say something and decide nothing:
 
 | Field | Values |
