@@ -78,9 +78,10 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `WebTerminalKiroCertificateFailing` | your own certificate does not work or runs out, or the app could not renew its own | warning |
 | `WebTerminalKiroNeedsYou` | something else waits for you for an hour: a setting that does not count, an address or a proxy that is not valid, or a disk that is nearly full | warning |
 | `WebTerminalKiroErrorLogged` | the log has a line at `ERROR` that none of the rules above is for | warning |
-| `WebTerminalKiroKeepsRestarting` | it has started more than three times in an hour | critical |
 | `WebTerminalKiroKeyFileAway` | the file at `KEY_PATH` is gone, is another one or cannot be read for 5 minutes | warning |
 | `WebTerminalKiroOpenToTheInternet` | somebody has used the app from the internet while no second factor is asked for | critical |
+
+A container that starts again and again looks the same for every app. The rule `ContainerRestarting` in the [guide on monitoring](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#container-rules) covers all of them.
 
 ## Logs
 

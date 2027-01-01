@@ -88,11 +88,3 @@ groups:
         annotations:
           summary: "Web Terminal for Kiro logged an error"
           description: "{{ $labels.event }}: the container's log has the line and says more."
-      - alert: WebTerminalKiroKeepsRestarting
-        expr: changes(process_start_time_seconds{job="web-terminal-kiro"}[1h]) > 3
-        for: 0m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Web Terminal for Kiro keeps ending and starting again"
-          description: "The last lines of the container's log say why it ends."
