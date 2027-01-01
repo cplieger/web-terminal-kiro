@@ -51,7 +51,8 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `sandbox_unavailable` | The sandbox is turned on and does not work, so Kiro cannot run commands |
 | `tools_missing` | A tool of your list is not installed |
 | `store_unavailable` | The data does not open, so no tab does |
-| `key_file_missing`, `key_file_foreign`, `key_file_unusable` | The [key file](how-it-works.md) is gone, is another one or cannot be read, so authenticator apps and the GitHub token do not work |
+| `key_file_missing`, `key_file_foreign`, `key_file_older`, `key_file_unusable` | The [key file](how-it-works.md) is gone, is another or an older one, or cannot be read, so authenticator apps and the GitHub token do not work |
+| `key_file_gone` | The key file went away while the server runs. Write it back before you stop the server, which still has the key |
 | `second_factor_off_outside` | Somebody has used the app from the internet while no second factor is asked for |
 | `store_gone`, `store_saves_failing`, `store_limit_reached`, `store_damaged` | Something is wrong with the data |
 | `backup_failed`, `backup_late`, `backup_folder_gone` | The backups have stopped |
