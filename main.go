@@ -228,8 +228,13 @@ const chatArgsAt = 4
 // cannot read locally (tui.js Lgn), and no option forbids that.
 const resumeRecordKey = "WT_RESUME_RECORD"
 
-// version comes with the finished image, which is built and tested before it has one.
-var version = cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+// version comes with the finished image, which is built and tested before it has one. A tab must
+// not inherit the variable: a program that somebody builds there can read the same one.
+var version = func() string {
+	v := cmp.Or(os.Getenv("BUILD_VERSION"), "dev")
+	_ = os.Unsetenv("BUILD_VERSION")
+	return v
+}()
 
 // main is the process's ONLY exit site. Everything else lives in run, which
 // reports failure by returning an error, so no startup branch can exit past a
