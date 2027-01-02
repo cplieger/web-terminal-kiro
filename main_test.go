@@ -230,8 +230,8 @@ func TestWithoutTheRightKeyFileNoSecretIsTaken(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		h.StartUntil("msg=store.key_file.away ")
-		h.WaitFor("msg=app.service.ready ")
+		h.StartUntil(`"msg":"store.key_file.away"`)
+		h.WaitFor(`"msg":"app.service.ready"`)
 		h.Refused(503, "secret_without_key", "PUT", "/settings/tools", key, body, "If-Match", h.Tag("/settings/tools", key))
 		if _, answer := h.Try("GET", "/settings/tools", key, nil); strings.Contains(string(answer), `"github_token":"usable"`) {
 			t.Errorf("with %s the token is called usable: %s", name, answer)
@@ -396,7 +396,7 @@ func homeOf(h *kit.Home) string {
 func TestAnOldComposeFileStartsTheApp(t *testing.T) {
 	h, _ := opened(t, "KIRO_CLI_CHAT_ARGS=--sentinel-made-up", "KIRO_CLI_SANDBOX=nonsense", "MAX_SESSIONS=x")
 	log := h.Stop()
-	if !strings.Contains(log, "msg=app.env.not_read") || !strings.Contains(log, "KIRO_CLI_CHAT_ARGS KIRO_CLI_SANDBOX MAX_SESSIONS") || strings.Contains(log, "sentinel-made-up") {
+	if !strings.Contains(log, `"msg":"app.env.not_read"`) || !strings.Contains(log, `"KIRO_CLI_CHAT_ARGS","KIRO_CLI_SANDBOX","MAX_SESSIONS"`) || strings.Contains(log, "sentinel-made-up") {
 		t.Errorf("the log:\n%s", log)
 	}
 }
@@ -407,7 +407,7 @@ func TestAKiroThatEndsAtOnceIsInTheLog(t *testing.T) {
 	h.Start()
 	h.SetUp()
 	h.Open(h.Key("everything", all...))
-	h.WaitFor("msg=kiro.tab.ended_early")
+	h.WaitFor(`"msg":"kiro.tab.ended_early"`)
 }
 
 // Neither of these variables is set by the app: with one of the first a kiro-cli reports no

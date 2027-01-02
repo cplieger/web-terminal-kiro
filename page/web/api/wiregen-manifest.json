@@ -2105,6 +2105,16 @@
     {
       "go": {
         "package": "github.com/cplieger/web-terminal-engine/terminalapp",
+        "name": "LogFormat"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "LogFormat"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/web-terminal-engine/terminalapp",
         "name": "LogLevel"
       },
       "ts": {

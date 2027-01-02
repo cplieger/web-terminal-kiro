@@ -54,7 +54,7 @@ The codes are those of `GET /api/status`. These are the ones to watch:
 | `kiro_unavailable` | No tab can start, because kiro-cli is not installed or cannot run |
 | `sandbox_unavailable` | The sandbox is turned on and does not work, so Kiro cannot run commands |
 | `tools_missing` | A tool of your list is not installed |
-| `store_unavailable` | The data does not open, so no tab does |
+| `store_unreadable` | A file of the data does not open. `id` names it, and the page and the log say why and what helps. Without `accounts` nobody can sign in, and without `senechal_kiro` no tab opens |
 | `key_file_missing`, `key_file_foreign`, `key_file_older`, `key_file_unusable` | The [key file](how-it-works.md) is gone, is another or an older one, or cannot be read, so authenticator apps and the GitHub token do not work |
 | `key_file_gone` | The key file went away while the server runs. Write it back before you stop the server, which still has the key |
 | `second_factor_off_outside` | Somebody has used the app from the internet while no second factor is asked for |
@@ -85,7 +85,7 @@ A container that starts again and again looks the same for every app. The rule `
 
 ## Logs
 
-The server and the container's start script write logfmt lines to standard error. The lines of the start script carry `component=entrypoint`. The level is a setting, `info` at first. [Log lines](logs.md) lists every line of the server. These matter most:
+The server and the container's start script write one line of JSON for each event to standard error. Those of the start script have `"component":"entrypoint"`. The level and the form are settings: `info` and JSON at first, and **Text** writes `name=value` lines. [Log lines](logs.md) lists every line of the server. These matter most:
 
 - `app.service.ready` says that the server serves, with its version and addresses.
 - `app.service.failed` says why it does not start.

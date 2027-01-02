@@ -3,7 +3,7 @@
 export type BackupCondition = "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay";
 
 /** The values ConditionCode lists. An answer may carry another one, which a later server added: show it as it is. */
-export type ConditionCodeListed = "store_unavailable" | "settings_unconfirmed" | "settings_invalid" | "second_factor_off" | "second_factor_off_outside" | "key_file_missing" | "key_file_foreign" | "key_file_older" | "key_file_unusable" | "key_file_gone" | "store_lost" | "store_end_unknown" | "store_gone" | "store_damaged" | "store_saves_failing" | "store_limit_reached" | "store_limit_near" | "store_disk_low" | "store_log_long" | "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay" | "tls_root_expiring" | "tls_reissue_failed" | "tls_leaf_file_unwritten" | "tls_candidate_root_invalid" | "tls_files_failing" | "tls_files_expiring" | "trusted_proxies_refused" | "trusted_proxies_unverifiable" | "host_list_refused" | "host_list_empty" | "host_setting_refused" | "kiro_unavailable" | "sandbox_unavailable" | "tools_missing" | "folder_not_kept" | "data_reach_wide";
+export type ConditionCodeListed = "settings_unconfirmed" | "settings_invalid" | "second_factor_off" | "second_factor_off_outside" | "key_file_missing" | "key_file_foreign" | "key_file_older" | "key_file_unusable" | "key_file_gone" | "store_unreadable" | "store_lost" | "store_end_unknown" | "store_gone" | "store_damaged" | "store_saves_failing" | "store_limit_reached" | "store_limit_near" | "store_disk_low" | "store_log_long" | "backup_folder_gone" | "backup_failed" | "backup_late" | "backup_old_stay" | "tls_root_expiring" | "tls_reissue_failed" | "tls_leaf_file_unwritten" | "tls_candidate_root_invalid" | "tls_files_failing" | "tls_files_expiring" | "trusted_proxies_refused" | "trusted_proxies_unverifiable" | "host_list_refused" | "host_list_empty" | "host_setting_refused" | "kiro_unavailable" | "sandbox_unavailable" | "tools_missing" | "folder_not_kept" | "data_reach_wide";
 
 export type ConditionCode = ConditionCodeListed | (string & {});
 
@@ -12,6 +12,8 @@ export type Effect = "deletes" | "trusts" | "shares" | "starts";
 export type FactKind = "number" | "text" | "instant";
 
 export type Level = "problem" | "warning";
+
+export type LogFormat = "json" | "text";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -44,10 +46,11 @@ export type Why = "nightly" | "by_hand" | "by_key" | "unknown";
 
 export const ENUM_VALUES = {
   BackupCondition: ["backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay"],
-  ConditionCode: ["store_unavailable", "settings_unconfirmed", "settings_invalid", "second_factor_off", "second_factor_off_outside", "key_file_missing", "key_file_foreign", "key_file_older", "key_file_unusable", "key_file_gone", "store_lost", "store_end_unknown", "store_gone", "store_damaged", "store_saves_failing", "store_limit_reached", "store_limit_near", "store_disk_low", "store_log_long", "backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay", "tls_root_expiring", "tls_reissue_failed", "tls_leaf_file_unwritten", "tls_candidate_root_invalid", "tls_files_failing", "tls_files_expiring", "trusted_proxies_refused", "trusted_proxies_unverifiable", "host_list_refused", "host_list_empty", "host_setting_refused", "kiro_unavailable", "sandbox_unavailable", "tools_missing", "folder_not_kept", "data_reach_wide"],
+  ConditionCode: ["settings_unconfirmed", "settings_invalid", "second_factor_off", "second_factor_off_outside", "key_file_missing", "key_file_foreign", "key_file_older", "key_file_unusable", "key_file_gone", "store_unreadable", "store_lost", "store_end_unknown", "store_gone", "store_damaged", "store_saves_failing", "store_limit_reached", "store_limit_near", "store_disk_low", "store_log_long", "backup_folder_gone", "backup_failed", "backup_late", "backup_old_stay", "tls_root_expiring", "tls_reissue_failed", "tls_leaf_file_unwritten", "tls_candidate_root_invalid", "tls_files_failing", "tls_files_expiring", "trusted_proxies_refused", "trusted_proxies_unverifiable", "host_list_refused", "host_list_empty", "host_setting_refused", "kiro_unavailable", "sandbox_unavailable", "tools_missing", "folder_not_kept", "data_reach_wide"],
   Effect: ["deletes", "trusts", "shares", "starts"],
   FactKind: ["number", "text", "instant"],
   Level: ["problem", "warning"],
+  LogFormat: ["json", "text"],
   LogLevel: ["debug", "info", "warn", "error"],
   NeedLevel: ["broken", "decide", "stale"],
   NotReadyReason: ["starting", "installing", "retrying", "settings", "failed"],
@@ -524,6 +527,7 @@ export interface ListsWord {
 /** Log is the section "log". */
 export interface Log {
   level: LogLevel;
+  format: LogFormat;
 }
 
 /** Marked is an entry as somebody has seen it. */

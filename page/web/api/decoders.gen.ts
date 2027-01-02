@@ -7,6 +7,7 @@ const BACKUP_CONDITIONS = ["backup_folder_gone", "backup_failed", "backup_late",
 const EFFECTS = ["deletes", "trusts", "shares", "starts"] as const;
 const FACT_KINDS = ["number", "text", "instant"] as const;
 const LEVELS = ["problem", "warning"] as const;
+const LOG_FORMATS = ["json", "text"] as const;
 const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 const NEED_LEVELS = ["broken", "decide", "stale"] as const;
 const OUTCOMES = ["too_late", "cut_short", "unknown", "newer", "older", "damaged", "foreign", "today_unreadable", "no_room", "folder_gone", "withdrawn", "failed"] as const;
@@ -458,6 +459,7 @@ export const decodeLog: Decoder<Log> = (v) => {
   const o = asObject(v, "$.log");
   const out: Log = {
     level: reqOneOf(o, "level", LOG_LEVELS, "$.log"),
+    format: reqOneOf(o, "format", LOG_FORMATS, "$.log"),
   };
   return out;
 };
