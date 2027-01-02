@@ -1,6 +1,6 @@
 # Contributing to senechal-kiro
 
-The [shared contributing rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md) apply. This page has what is special here.
+The [shared contributing rules](https://github.com/escarcelle/.github/blob/dev/CONTRIBUTING.md) apply. This page has what is special here.
 
 ## Scope
 

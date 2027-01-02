@@ -2,7 +2,7 @@ name: Release
 on:
   push:
     branches: [dev, "release/**"]
-    tags: ["v*", "**/v*", "!v*-dev.*", "!**/v*-dev.*"]
+    tags: ["v*", "**/v*", "!v*-dev.*", "!**/v*-dev.*", "!legacy/**"]
   workflow_dispatch:
     inputs:
       start:
@@ -24,7 +24,7 @@ jobs:
       id-token: write
       issues: write
       packages: write
-    uses: escarcelle/ci/.github/workflows/publish.yaml@dc8bc2c86bba97c9b8adb278ac22863bcd83ea39 # v1.0.0-dev.65
+    uses: escarcelle/ci/.github/workflows/publish.yaml@c15ef3032d579df1b7e58e641bf948d1bbb72834 # v1.0.0-dev.70
     with:
       start: ${{ inputs.start }}
       rebuild: ${{ inputs.rebuild || false }}

@@ -272,7 +272,7 @@ warn_legacy_tool_metadata() {
 # https://desktop-release.q.us-east-1.amazonaws.com/index.json, with auto-update
 # disabled so what runs matches the image tag. KIRO_CLI_SHA256 (x86_64) and
 # KIRO_CLI_SHA256_ARM64 (aarch64) are the per-arch headless-zip digests, enforced at
-# install; cplieger/.github's kiro-cli packageRule groups all three literals into one
+# install; escarcelle/ci's kiro-cli packageRule groups all three literals into one
 # PR so neither arch's gate lands stale. They stay shell literals for Renovate's custom
 # datasource; exported below for the server's install manager (internal/kiro/install.go).
 

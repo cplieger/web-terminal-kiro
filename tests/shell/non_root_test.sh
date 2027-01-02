@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A compose `user:` uid: the passwd entry ssh needs, and the boot paths that must
-# degrade rather than stop. tests/image-smoke.sh runs as root, so none of these
+# degrade rather than stop. The image test (tests/image-smoke.conf) runs as root, so none of these
 # branches is reachable there.
 # Lint directives, each against a stated guarantee:
 #   SC2015 - `[ cond ] && ok || no` cannot mis-fire: lib.sh's ok/no return 0.

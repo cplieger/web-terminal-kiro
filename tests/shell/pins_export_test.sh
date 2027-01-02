@@ -30,7 +30,7 @@ if [ ! -r "$README" ] || [ ! -r "$COMPOSE" ] || [ ! -d "$GO_SOURCE_ROOT" ]; then
 fi
 
 # --- the Renovate literals still look the way the datasource expects ----------
-# cplieger/.github's customDatasources match on these exact comment anchors.
+# escarcelle/ci's customDatasources match on these exact comment anchors.
 grep -q '^# renovate: datasource=custom.kiro-cli depName=kiro-cli$' "$ENTRYPOINT" \
   && ok "the amd64 Renovate anchor comment is intact" \
   || no "amd64 Renovate anchor" "the '# renovate: datasource=custom.kiro-cli depName=kiro-cli' line is gone; the version + sha pair will stop being bumped"

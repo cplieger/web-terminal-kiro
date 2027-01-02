@@ -31,7 +31,7 @@ Four more fields say something and decide nothing:
 
 `GET /readyz` answers `200` as soon as the page can be opened, whatever Kiro does. Use it where something waits for the server alone.
 
-The image asks `/healthz` every 30 seconds. Docker marks the container `unhealthy` after three failures, tells nobody by itself, and does not restart it. A tab whose kiro-cli hangs concerns that tab alone.
+The image asks `/healthz` every 30 seconds. Docker shows `starting` while kiro-cli is being installed, for 20 minutes at most, and marks the container `unhealthy` after three failures from then on. It tells nobody by itself, and does not restart it. A tab whose kiro-cli hangs concerns that tab alone.
 
 Traefik's Docker provider sends nobody to a container that is unhealthy. While the server is red, open it by its own port to see what is wrong.
 
