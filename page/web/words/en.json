@@ -21,6 +21,9 @@
       "catalog_url": "Address of the tool list",
       "refresh_every_ms": "Look for a new list every",
       "github_token": "GitHub token"
+    },
+    "settings.log.save": {
+      "format": "Form of a line"
     }
   },
   "help": {
@@ -38,6 +41,9 @@
       "catalog_url": "Empty is the published one.",
       "refresh_every_ms": "0 never looks.",
       "github_token": "For more downloads from GitHub in an hour. It needs no rights."
+    },
+    "settings.log.save": {
+      "format": "A log store or an alert reads JSON best."
     }
   },
   "conditions": {
@@ -56,6 +62,12 @@
     "end": "Kiro is being installed, which takes a few minutes the first time. Then the first tab opens and asks for your sign-in at AWS.",
     "why": {
       "tools": "You can skip this. With a token, GitHub allows more downloads in an hour when Kiro's tools are installed."
+    }
+  },
+  "values": {
+    "LogFormat": {
+      "json": "JSON",
+      "text": "Text, a name and its value in turn"
     }
   }
 }

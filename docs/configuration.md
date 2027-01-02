@@ -121,8 +121,8 @@ A backup holds the account, the settings and the list of open tabs. **It does no
 | Setting | What it does | At first |
 | --- | --- | --- |
 | Time zone | Whose night the backup waits for, such as `Europe/Paris` | the container's |
-| Log level | `debug`, `info`, `warn` or `error` | `info` |
-| Log format | `json`, or `text` for `name=value` lines | `json` |
+| What the log holds | Every step (`debug`), what the app does (`info`), warnings (`warn`) or errors (`error`) | What the app does |
+| Form of a line | JSON, or text with a name and its value in turn | JSON |
 
 ## What stands in the compose file
 

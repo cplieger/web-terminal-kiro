@@ -52,7 +52,7 @@ This page is for readers who run version 5 of Web Terminal for Kiro and want Sé
 | `TOOL_CATALOG_URL` | Tools, **Address of the tool list** |
 | `ALLOWED_HOSTS` | The names under [Address](configuration.md#address). The server's number needs no entry |
 | `TRUSTED_PROXIES` | The [trusted proxies](configuration.md#behind-a-reverse-proxy) |
-| `LOG_LEVEL` | Log, **Log level** |
+| `LOG_LEVEL` | Log, **What the log holds** |
 | `TOOL_CATALOG_PATH`, `BUNDLED_TOOLS_PATH` | Gone. The image has both files at a fixed place |
 
 `LISTEN_ADDR` stays a variable, and names the HTTPS port now.

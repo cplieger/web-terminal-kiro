@@ -85,13 +85,13 @@ A container that starts again and again looks the same for every app. The rule `
 
 ## Logs
 
-The server and the container's start script write one line of JSON for each event to standard error. Those of the start script have `"component":"entrypoint"`. The level and the form are settings: `info` and JSON at first, and **Text** writes `name=value` lines. [Log lines](logs.md) lists every line of the server. These matter most:
+The server and the container's start script write one line of JSON for each event to standard error. Those of the start script have `"component":"entrypoint"`. The level and the form are settings: `info` and JSON at first. [Log lines](logs.md) lists every line of the server. These matter most:
 
 - `app.service.ready` says that the server serves, with its version and addresses.
 - `app.service.failed` says why it does not start.
 - `store.files.open_failed` says that the data does not open, and which command helps.
 - `sandbox.check.passed` and `sandbox.check.failed` follow each change of the sandbox.
 - `condition.state.began` and `condition.state.ended` say when something goes wrong and when it is over, with the `code` of the list above.
-- One line for each call has who made it as `client_ip`, and the `request_id` that a refused call answers too. A call of `/healthz` is written at `debug` alone.
+- Each line about a request names the address it came from, as `client_ip`, and the `request_id` that a refused call answers too. A call of `/healthz` is written at `debug` alone.
 
 The log never holds what stands in a tab, your flags, a password, a key or a token.
