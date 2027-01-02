@@ -310,7 +310,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # --- Final stage: minimal runtime with kiro-cli + git ---
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-LABEL org.opencontainers.image.licenses="MPL-2.0 AND OFL-1.1"
+# The server and its font, then what the packages below add: git and socat, bash, bubblewrap, libasound2.
+LABEL org.opencontainers.image.licenses="MPL-2.0 AND OFL-1.1 AND GPL-2.0-only AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later"
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

@@ -152,7 +152,7 @@ Sénéchal for Kiro has no login. Anyone who reaches the port gets a shell with 
 
 ## Troubleshooting
 
-The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `unhealthy` while kiro-cli is still installing, or after its install or setup failed. Docker does not restart it, so you can repair it.
+The healthcheck passes once kiro-cli is installed and ready. While kiro-cli is being installed, `docker ps` shows `starting`, for 20 minutes at most. After that it shows `unhealthy` until kiro-cli is ready, also when its install or setup failed. Docker does not restart it, so you can repair it.
 
 - A new tab keeps saying `kiro-cli installing`, `kiro-cli install retrying` or `kiro-cli unavailable`. The first download needs internet access, so fix the network and restart the container.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.

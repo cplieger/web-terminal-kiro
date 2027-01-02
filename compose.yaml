@@ -1,4 +1,4 @@
-# Example compose for web-terminal-kiro. See the README for all configuration options and hardening.
+# Example compose for Sénéchal for Kiro. See the README for all configuration options and hardening.
 services:
   web-terminal-kiro:
     image: ghcr.io/cplieger/web-terminal-kiro:v5

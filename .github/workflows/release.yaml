@@ -2,7 +2,7 @@ name: Release
 on:
   push:
     branches: [dev, "release/**"]
-    tags: ["v*", "**/v*", "!v*-dev.*", "!**/v*-dev.*"]
+    tags: ["v*", "**/v*", "!v*-dev.*", "!**/v*-dev.*", "!legacy/**"]
   workflow_dispatch:
     inputs:
       start:
