@@ -12,7 +12,8 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 new_workdir >/dev/null
 
-load_function logfmt_value
+load_function json_text
+load_function say
 load_function sweep_legacy_dispatchers
 
 # --- 1. ordinary sweep: dispatcher files and dirs go, other binaries stay -------
@@ -47,7 +48,7 @@ rc=$?
 [ -f "$VICTIM/kiro-cli-victim" ] && ok "symlinked dir: the link target's kiro-cli* entry survives" \
   || no "symlinked dir" "the sweep deleted through the symlink"
 case "$err" in
-  *'level=warn msg="legacy kiro-cli residue dir is a symlink or not a directory; refusing to sweep through it"'*)
+  *'"level":"WARN","msg":"entrypoint.old_kiro.skipped"'*)
     ok "symlinked dir: the refusal is logged"
     ;;
   *) no "symlinked dir refusal" "missing warning: $err" ;;
@@ -59,7 +60,7 @@ err=$(sweep_legacy_dispatchers "$WORK/notadir" 2>&1)
 rc=$?
 [ "$rc" -eq 0 ] && ok "non-directory returns 0" || no "non-directory" "returned $rc"
 case "$err" in
-  *'refusing to sweep through it'*) ok "non-directory: the refusal is logged" ;;
+  *'"msg":"entrypoint.old_kiro.skipped"'*) ok "non-directory: the refusal is logged" ;;
   *) no "non-directory refusal" "missing warning: $err" ;;
 esac
 

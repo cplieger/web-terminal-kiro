@@ -14,6 +14,8 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 new_workdir >/dev/null
 
+load_function json_text
+load_function say
 load_function warn_legacy_tool_metadata
 
 # fatal() must never be called: this notice runs on the boot path of a container
@@ -78,7 +80,7 @@ attempt "$OLD" "$NEW"
 # old files", and an operator cannot act on a warning that does not say which.
 mk tools.json
 attempt "$OLD" "$NEW"
-if [ "$RC" -eq 0 ] && warned 'files="tools.json"'; then
+if [ "$RC" -eq 0 ] && warned '"files":"tools.json"'; then
   ok "one legacy file: warns and names it"
 else
   no "one legacy file" "rc=$RC, log: $(cat "$WARNLOG")"
@@ -89,9 +91,9 @@ fi
 # "ignored" the operator reads a warning about a file the container might still be
 # using, and without the remedy they have no reason to think their enabled tools
 # need re-applying.
-warned 'IGNORED' && ok "the notice says the old file is ignored" \
+warned 'where nothing reads them' && ok "the notice says the old file is ignored" \
   || no "ignored wording" "log: $(cat "$WARNLOG")"
-warned 'Re-apply your selections in the new manifest, then delete the old files' \
+warned 'Turn them on again in the new list, then delete the old files' \
   && ok "the notice states the operator's remedy" \
   || no "remedy wording" "log: $(cat "$WARNLOG")"
 
@@ -101,7 +103,7 @@ warned 'Re-apply your selections in the new manifest, then delete the old files'
 mk tools.json tools-state.json tool-catalog.cached.json
 attempt "$OLD" "$NEW"
 LINES=$(wc -l <"$WARNLOG")
-if [ "$LINES" -eq 1 ] && warned 'files="tools.json tools-state.json tool-catalog.cached.json"'; then
+if [ "$LINES" -eq 1 ] && warned '"files":"tools.json tools-state.json tool-catalog.cached.json"'; then
   ok "all three legacy files: one line naming all three"
 else
   no "three legacy files" "lines=$LINES, log: $(cat "$WARNLOG")"
@@ -147,7 +149,7 @@ NEWCOUNT=$(find "$NEW" -mindepth 1 | wc -l)
 mk
 ln -s /nonexistent-target "$OLD/tools-state.json"
 attempt "$OLD" "$NEW"
-if [ "$RC" -eq 0 ] && warned 'files="tools-state.json"'; then
+if [ "$RC" -eq 0 ] && warned '"files":"tools-state.json"'; then
   ok "dangling symlink at the old path: still reported"
 else
   no "dangling symlink" "rc=$RC, log: $(cat "$WARNLOG")"

@@ -14,7 +14,8 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 new_workdir >/dev/null
 
-load_function logfmt_value
+load_function json_text
+load_function say
 load_function warn_if_tools_noexec
 
 # Exec permission is a mount property, so no fixture can fake it: the probe runs
@@ -65,7 +66,7 @@ probes_left "$GOOD" && no "probe removed" "an .exec-probe file was left in the t
 if NOEXEC=$(noexec_mountpoint); then
   rc=0
   warn_if_tools_noexec "$NOEXEC" >"$WORK/out.log" 2>"$WORK/warn.log" || rc=$?
-  grep -q 'a test program in the tools tree did not run' "$WORK/warn.log" \
+  grep -q '"msg":"entrypoint.tools.not_executable"' "$WORK/warn.log" \
     && ok "a noexec tools tree is reported" \
     || no "noexec tree reported" "no warning naming the refused execution: $(cat "$WORK/warn.log")"
   # The message is the deliverable, so the assertion names the part that carries
@@ -76,9 +77,9 @@ if NOEXEC=$(noexec_mountpoint); then
     || no "warning names noexec" "the hint is missing: $(cat "$WORK/warn.log")"
   # The captured interpreter message is what separates a noexec mount from a
   # mangled binary, so the field has to reach the line rather than stderr.
-  grep -q 'error="[^"]*ermission denied' "$WORK/warn.log" \
+  grep -q '"error":"[^"]*ermission denied' "$WORK/warn.log" \
     && ok "the warning carries the errno the interpreter reported" \
-    || no "warning carries the errno" "no error= field: $(cat "$WORK/warn.log")"
+    || no "warning carries the errno" "no field error: $(cat "$WORK/warn.log")"
   [ ! -s "$WORK/out.log" ] && ok "nothing leaks onto stdout" \
     || no "stdout is clean" "wrote: $(cat "$WORK/out.log")"
   [ "$rc" -eq 0 ] && ok "a noexec tools tree still returns 0 (warn, never fatal)" \

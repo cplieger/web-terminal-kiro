@@ -13,7 +13,8 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 new_workdir >/dev/null
 
-load_function logfmt_value
+load_function json_text
+load_function say
 load_function provide_passwd_entry
 
 fixture() {
@@ -91,7 +92,7 @@ cmp -s "$WORK/etc/passwd" <(printf '%s\n' 'root:x:0:0:root:/config/home:/bin/bas
   && ok "the source passwd file is never written" \
   || no "the source passwd file is never written" "$(cat "$WORK/etc/passwd")"
 case "$out" in
-  *level=info*uid=1000*gid=1000*) ok "the overlay is logged at info with the uid and gid" ;;
+  *'"level":"INFO"'*'"uid":"1000","gid":"1000"'*) ok "the overlay is logged at info with the uid and gid" ;;
   *) no "the overlay is logged at info with the uid and gid" "got: $out" ;;
 esac
 
@@ -124,7 +125,7 @@ for bad in '/config/ho:me' $'/config/ho\nme'; do
     && ok "HOME $(printf '%q' "$bad") exports and writes nothing" \
     || no "HOME $(printf '%q' "$bad") exports and writes nothing" "rc=$rc LD_PRELOAD=$preload"
   case "$out" in
-    *level=warn*'No user exists for uid'*) ok "HOME $(printf '%q' "$bad") warns with the ssh consequence" ;;
+    *'"level":"WARN"'*'No user exists for uid'*) ok "HOME $(printf '%q' "$bad") warns with the ssh consequence" ;;
     *) no "HOME $(printf '%q' "$bad") warns with the ssh consequence" "got: $out" ;;
   esac
 done
@@ -135,7 +136,7 @@ out=$(provide_passwd_entry 1000 1000 /config/home "$WORK/absent" "$WORK/etc/pass
 rc=$?
 [ "$rc" -eq 0 ] && ok "an unwritable temp dir still returns 0" || no "an unwritable temp dir returns 0" "rc=$rc"
 case "$out" in
-  *level=warn*'No user exists for uid'*) ok "an unwritable temp dir warns with the ssh consequence" ;;
+  *'"level":"WARN"'*'No user exists for uid'*) ok "an unwritable temp dir warns with the ssh consequence" ;;
   *) no "an unwritable temp dir warns with the ssh consequence" "got: $out" ;;
 esac
 provide_passwd_entry 1000 1000 /config/home "$WORK/absent" "$WORK/etc/passwd" "$WORK/etc/group" 2>/dev/null
@@ -145,7 +146,7 @@ take_preload
 
 # --- 7. call site: once HOME is proven, with the running identity --------------
 call_line=$(grep -nE '^provide_passwd_entry "\$EUID" "\$\(id -g\)" "\$HOME"' "$ENTRYPOINT" | head -1 | cut -d: -f1)
-home_line=$(grep -n "HOME does not resolve beneath the /config mount" "$ENTRYPOINT" | head -1 | cut -d: -f1)
+home_line=$(grep -n "HOME leads out of the /config mount" "$ENTRYPOINT" | head -1 | cut -d: -f1)
 def_line=$(grep -n '^provide_passwd_entry() {' "$ENTRYPOINT" | head -1 | cut -d: -f1)
 [ -n "$call_line" ] && [ -n "$home_line" ] && [ "$call_line" -gt "$home_line" ] \
   && ok "the entry is written with the running uid and gid after HOME is proven beneath /config" \
@@ -156,20 +157,20 @@ def_line=$(grep -n '^provide_passwd_entry() {' "$ENTRYPOINT" | head -1 | cut -d:
 
 # --- 8. an unwritable /config names the uid that could not write it -------------
 fatal() {
-  printf 'FATAL %s %s\n' "$1" "${2:-}"
+  printf 'FATAL %s\n' "$*"
   exit 1
 }
 load_function make_config_dir
 : >"$WORK/file"
 out=$( (make_config_dir "$WORK/file/sub") 2>&1)
 case "$out" in
-  *FATAL*"uid=$EUID"*) ok "a failed config mkdir names the running uid" ;;
+  *FATAL*"uid $EUID"*) ok "a failed config mkdir names the running uid" ;;
   *) no "a failed config mkdir names the running uid" "got: $out" ;;
 esac
 load_function require_writable
 out=$( (require_writable "$WORK/absent/tools") 2>&1)
 case "$out" in
-  *FATAL*"cannot write"*"dir=\"$WORK/absent/tools\" uid=$EUID"*) ok "a failed write probe names the folder and the running uid" ;;
+  *FATAL*"cannot write"*"dir $WORK/absent/tools uid $EUID"*) ok "a failed write probe names the folder and the running uid" ;;
   *) no "a failed write probe names the folder and the running uid" "got: $out" ;;
 esac
 
@@ -183,7 +184,7 @@ fi
 block_src=$(extract_range '^if \[ "\${CONTAINMENT_CAPS_DROPPED:-}" != "1" \]; then' '^fi$' "$WORK/block.sh") || exit 1
 {
   printf '%s\n' 'set -u'
-  cat "$WORK/logfmt_value.sh" "$(extract_function enable_session_containment "$WORK/esc.sh")"
+  cat "$WORK/json_text.sh" "$WORK/say.sh" "$(extract_function enable_session_containment "$WORK/esc.sh")"
   printf '%s\n' 'fatal() { printf "FATAL %s\n" "$1"; exit 1; }'
   cat "$block_src"
   printf '%s\n' 'printf "REACHED\n"'
@@ -195,11 +196,11 @@ rc=$?
 [ "$rc" -eq 0 ] && [ "${out##*$'\n'}" = REACHED ] && ok "a non-root boot passes the containment block" \
   || no "a non-root boot passes the containment block" "rc=$rc out=$out"
 case "$out" in
-  *'level=warn msg="cannot remount /sys/fs/cgroup rw'*) ok "a non-root boot warns that containment cannot engage" ;;
+  *'"level":"WARN","msg":"entrypoint.cgroup.not_mounted"'*) ok "a non-root boot warns that containment cannot engage" ;;
   *) no "a non-root boot warns that containment cannot engage" "got: $out" ;;
 esac
 case "$out" in
-  *'CAP_SYS_ADMIN not held and containment unavailable'*) ok "a non-root boot warns it continues without containment" ;;
+  *'"level":"WARN","msg":"entrypoint.cgroup.not_used"'*) ok "a non-root boot warns it continues without containment" ;;
   *) no "a non-root boot warns it continues without containment" "got: $out" ;;
 esac
 
@@ -244,7 +245,7 @@ chmod 700 "$WORK/need/good"
 chmod 500 "$WORK/need/closed"
 chmod 755 "$WORK/need"
 {
-  printf '%s\n' 'fatal() { printf "FATAL %s %s\n" "$1" "$2"; exit 1; }'
+  printf '%s\n' 'fatal() { printf "FATAL %s\n" "$*"; exit 1; }'
   cat "$WORK/require_writable.sh"
   printf '%s\n' 'require_writable "$@" 2>/dev/null && printf "REACHED\n"'
 } >"$WORK/need.sh"
@@ -257,7 +258,7 @@ out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" 2>&1)
   || no "a writable folder passes and keeps no probe" "out=$out left=$(ls -A "$WORK/need/good")"
 out=$("${nonroot[@]}" bash "$WORK/need.sh" "$WORK/need/good" "$WORK/need/closed" 2>&1)
 case "$out" in
-  FATAL*"dir=\"$WORK/need/closed\""*) ok "a folder this uid cannot write to ends the start by name" ;;
+  FATAL*"dir $WORK/need/closed "*) ok "a folder this uid cannot write to ends the start by name" ;;
   *) no "a folder this uid cannot write to ends the start by name" "got: $out" ;;
 esac
 
@@ -270,7 +271,7 @@ fi
 chmod 500 "$own"
 {
   cat "$WORK/close_home_dirs.sh" "$WORK/require_writable.sh"
-  printf '%s\n' 'fatal() { printf "FATAL %s\n" "$2"; exit 1; }' 'HOME=$1 TOOLS=$1/tools'
+  printf '%s\n' 'fatal() { printf "FATAL %s\n" "$*"; exit 1; }' 'HOME=$1 TOOLS=$1/tools'
   grep -E '^(close_home_dirs|require_writable) ' "$ENTRYPOINT"
   printf '%s\n' 'printf "REACHED\n"'
 } >"$WORK/both.sh"

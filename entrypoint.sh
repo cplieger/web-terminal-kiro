@@ -31,27 +31,35 @@ PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 TOOLS="/config/tools"
 
-# Log a fatal boot error and end at once: Docker makes the pause before each new
-# start longer, and begins anew once one has run for ten seconds. $2 carries any
-# extra structured fields, already formatted.
-fatal() {
-  printf 'level=error msg="%s" %scomponent=entrypoint\n' "$1" "${2:+$2 }" >&2
-  exit 1
+# say LEVEL NAME DETAIL [FIELD VALUE]... writes one line of the log in JSON, as the
+# server writes its own at first.
+say() {
+  local line
+  line="{\"time\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"level\":\"$1\",\"msg\":\"$2\",\"component\":\"entrypoint\",\"detail\":\"$(json_text "$3" 2000)\""
+  shift 3
+  while [ "$#" -ge 2 ]; do
+    line+=",\"$1\":\"$(json_text "$2")\""
+    shift 2
+  done
+  printf '%s}\n' "$line" >&2
 }
 
-# Makes a value this script did not author safe inside a quoted logfmt
-# field: an attacker-chosen filename off the /config bind mount could
-# otherwise close the field early and append forged logfmt keys. Bounds the
-# raw length first ($2, default 200) before doubling backslashes, so
-# truncation cannot split a `\\` pair and leave an escaping trailing
-# backslash.
-logfmt_value() {
-  local raw=$1 safe
-  safe=${raw:0:${2:-200}}
+# Makes a value this script did not author safe inside a string of JSON: a file name
+# off the /config mount that somebody else chose could otherwise close the string and
+# add fields. Bounds the raw length first ($2, default 400), so that no escape is cut
+# in two.
+json_text() {
+  local safe=${1:0:${2:-400}}
   safe=${safe//\\/\\\\}
-  safe=${safe//[![:print:]]/?}
-  safe=${safe//\"/\'}
-  printf '%s' "$safe"
+  safe=${safe//\"/\\\"}
+  printf '%s' "${safe//[![:print:]]/ }"
+}
+
+# fatal DETAIL [FIELD VALUE]... ends the start at once: Docker makes the pause before
+# each new start longer, and begins anew once one has run for ten seconds.
+fatal() {
+  say ERROR app.start.failed "$1" stage entrypoint "${@:2}"
+  exit 1
 }
 
 # Gives the running uid a passwd entry homed at $HOME when it has none: OpenSSH
@@ -91,14 +99,14 @@ provide_passwd_entry() {
     reason="cannot write the passwd and group copies under $dir"
   fi
   if [ -n "$reason" ]; then
-    printf 'level=warn msg="cannot give this uid a passwd entry, so git and gh over ssh fail with '\''No user exists for uid'\''" uid=%s gid=%s reason="%s" component=entrypoint\n' \
-      "$uid" "$gid" "$(logfmt_value "${reason//$'\n'/ }")" >&2
+    say WARN entrypoint.passwd.not_served "This uid gets no passwd entry, so git and gh over ssh fail with 'No user exists for uid'." \
+      uid "$uid" gid "$gid" reason "$reason"
     return 0
   fi
   export NSS_WRAPPER_PASSWD="$dir/passwd" NSS_WRAPPER_GROUP="$dir/group"
   export LD_PRELOAD="libnss_wrapper.so${LD_PRELOAD:+:$LD_PRELOAD}"
-  printf 'level=info msg="serving a passwd entry homed at HOME for this uid through nss_wrapper" uid=%s gid=%s home="%s" passwd="%s" component=entrypoint\n' \
-    "$uid" "$gid" "$(logfmt_value "$home")" "$dir/passwd" >&2
+  say INFO entrypoint.passwd.served "This uid has a passwd entry homed at HOME now, through nss_wrapper." \
+    uid "$uid" gid "$gid" home "$home" passwd "$dir/passwd"
 }
 
 # Remounts the container's own cgroup tree rw so the server can put each tab's
@@ -114,12 +122,10 @@ enable_session_containment() {
   # host's real /sys/fs/cgroup.
   local cg_root=${1:-/sys/fs/cgroup} mount_err
   if ! mount_err=$(mount -o remount,rw "$cg_root" 2>&1); then
-    # Carry mount's own error into the warn: it is the only discriminator between
-    # "add the capability" and "this host cannot do this at all". Sanitized
-    # through the shared logfmt_value; the newline flatten is a presentation
-    # choice, done before the call so the RAW value is bounded first.
-    mount_err=$(logfmt_value "${mount_err//$'\n'/ }")
-    printf 'level=warn msg="cannot remount /sys/fs/cgroup rw; per-session containment cannot engage, so per-session peak memory and task counts will not be reported. Closed-tab process trees are still reaped without it" error="%s" hint="OPTIONAL, and only for a container running as root (a non-root uid cannot use the capability): add cap_add: [SYS_ADMIN] to the compose service to enable containment; the server and every terminal session drop the capability immediately after this remount. The grant is not fully transient: the container init at PID 1 keeps it for the container lifetime (inert -- it executes nothing; reaching its capability set needs code execution as root INSIDE the container, which is what this terminal already hands to anyone who can reach the port), docker exec processes receive it, and the widened seccomp profile persists. Not granted by default, because marker-based session reaping in the engine closes the process leak without it" component=entrypoint\n' "$mount_err" >&2
+    # mount's own error is the only thing that tells "add the capability" from "this
+    # host cannot do this at all".
+    say WARN entrypoint.cgroup.not_mounted "/sys/fs/cgroup stays read-only, so tabs get no cgroup of their own, and their memory and task counts are not reported. The processes of a closed tab end all the same." \
+      error "$mount_err" hint "OPTIONAL, and only for a container running as root (a non-root uid cannot use the capability): add cap_add: [SYS_ADMIN] to the compose service to enable containment; the server and every terminal session drop the capability immediately after this remount. The grant is not fully transient: the container init at PID 1 keeps it for the container lifetime (inert -- it executes nothing; reaching its capability set needs code execution as root INSIDE the container, which is what this terminal already hands to anyone who can reach the port), docker exec processes receive it, and the widened seccomp profile persists. Not granted by default, because marker-based session reaping in the engine closes the process leak without it"
     return 1
   fi
   # Report ONLY what the remount proved, never that containment is available:
@@ -129,7 +135,7 @@ enable_session_containment() {
   # on a cgroup still holding processes, NewContainment.vacateRoot already moves
   # every pid into its "wt-server" leaf, and an entrypoint-created leaf would make
   # verifyOwnRoot refuse the whole root for holding a child not prefixed "wt-".
-  printf 'level=info msg="cgroup tree remounted rw, which is the only step here that needs privilege; whether per-session process containment engages is decided and logged by the server at startup" component=entrypoint\n' >&2
+  say INFO entrypoint.cgroup.mounted "The cgroup tree is writable, the only step here that needs a privilege. Whether each tab gets a cgroup of its own is the server's to say."
   return 0
 }
 
@@ -159,10 +165,10 @@ if [ "${CONTAINMENT_CAPS_DROPPED:-}" != "1" ]; then
   # container's life -- a security regression this whole re-exec exists to
   # avoid, so it is one of the two cases "Failure posture" reserves fatal for.
   if [ "$((0x$(awk '$1 == "CapEff:" { print $2 }' /proc/self/status) & (1 << 21)))" -ne 0 ]; then
-    fatal "CAP_SYS_ADMIN is held and cannot be dropped; refusing to run the server and terminal sessions with it" \
-      'hint="setpriv could not drop the bounding set (needs CAP_SETPCAP). Remove cap_add: [SYS_ADMIN] from the compose service to run without containment."'
+    fatal "CAP_SYS_ADMIN is held and cannot be dropped, so neither the server nor a tab is started with it." \
+      hint "setpriv could not drop the bounding set, which needs CAP_SETPCAP. Take cap_add: [SYS_ADMIN] out of the compose file to run without cgroups for the tabs."
   fi
-  printf 'level=warn msg="CAP_SYS_ADMIN not held and containment unavailable; continuing without it" component=entrypoint\n' >&2
+  say WARN entrypoint.cgroup.not_used "CAP_SYS_ADMIN is not held, so tabs get no cgroup of their own. Everything else works."
 fi
 
 # Creates ONE level of a persistent directory and proves it is a real directory,
@@ -172,13 +178,13 @@ fi
 make_config_dir() {
   local dir=$1
   if [ -L "$dir" ]; then
-    fatal 'refusing to use a symlinked config path; its target may be outside the /config mount' "dir=\"$dir\""
+    fatal 'This path is a link, and what it leads to can lie outside the /config mount.' dir "$dir"
   fi
   if ! mkdir -p "$dir"; then
-    fatal 'failed to create config directory (is /config mounted and writable by this uid?)' "dir=\"$dir\" uid=$EUID"
+    fatal 'This folder cannot be made. Is /config mounted, and may this uid write there?' dir "$dir" uid "$EUID"
   fi
   if [ ! -d "$dir" ]; then
-    fatal 'config path is not a directory' "dir=\"$dir\""
+    fatal 'This path is no folder.' dir "$dir"
   fi
 }
 
@@ -198,7 +204,7 @@ require_writable() {
   local dir probe
   for dir in "$@"; do
     if ! probe=$(mktemp "$dir/.write-probe.XXXXXX") || ! rm -f "$probe"; then
-      fatal 'this uid cannot write to a folder the terminal needs (a read-only bind mount, or a host folder another uid owns?)' "dir=\"$dir\" uid=$EUID gid=$(id -g)"
+      fatal 'This uid cannot write to a folder that the terminal needs. Is it mounted read-only, or does another uid own it on the host?' dir "$dir" uid "$EUID" gid "$(id -g)"
     fi
   done
 }
@@ -219,11 +225,11 @@ warn_if_tools_noexec() {
   # from a mangled binary, so it rides the structured line instead of stderr.
   # A share that keeps its own modes refuses chmod and may run the file all the same.
   if ! out=$({ printf '#!/bin/sh\nexit 0\n' >"$probe" && { chmod 700 "$probe" 2>/dev/null || :; } && timeout -k 2 10 "$probe"; } 2>&1); then
-    printf 'level=warn msg="a test program in the tools tree did not run; kiro-cli and the tools are started from there" dir="%s" error="%s" hint="on a permission error the filesystem is mounted noexec, or a share gives its files no right to run; use a disk or a mount that allows both" component=entrypoint\n' \
-      "$dir" "$(logfmt_value "$out")" >&2
+    say WARN entrypoint.tools.not_executable "A test program in the folder of the tools did not run, and kiro-cli and the tools are started from there." \
+      dir "$dir" error "$out" hint "On a permission error the file system is mounted noexec, or a share gives its files no right to run. Use a disk or a mount that allows both."
   fi
   if ! rm -f "$probe"; then
-    printf 'level=warn msg="failed to remove the boot-time exec probe; it keeps occupying the /config volume" path="%s" component=entrypoint\n' "$probe" >&2
+    say WARN entrypoint.probe.not_removed "The test program stays where it is and takes room there." path "$probe"
   fi
 }
 
@@ -239,12 +245,12 @@ sweep_legacy_dispatchers() {
   # Never expand to /kiro-cli* on an unset/empty argument.
   [ -n "$dir" ] || return 0
   if [ -L "$dir" ] || [ ! -d "$dir" ]; then
-    printf 'level=warn msg="legacy kiro-cli residue dir is a symlink or not a directory; refusing to sweep through it" dir="%s" component=entrypoint\n' "$(logfmt_value "$dir")" >&2
+    say WARN entrypoint.old_kiro.skipped "This path is a link or no folder, so old copies of kiro-cli behind it stay." dir "$dir"
     return 0
   fi
   # find follows no link, the folder itself included.
   if ! find "$dir" -mindepth 1 -maxdepth 1 -name 'kiro-cli*' -exec rm -rf {} +; then
-    printf 'level=warn msg="failed to remove legacy kiro-cli residue" dir="%s" component=entrypoint\n' "$dir" >&2
+    say WARN entrypoint.old_kiro.not_removed "An old copy of kiro-cli stays in this folder." dir "$dir"
   fi
   return 0
 }
@@ -263,8 +269,8 @@ warn_legacy_tool_metadata() {
     fi
   done
   [ -n "$found" ] || return 0
-  printf 'level=warn msg="tool metadata found at its OLD location and IGNORED: it now lives beside the tools tree it describes, so the engine seeded a fresh manifest -- previously enabled tools are back to disabled templates, and tools added by name are not in it at all. Their binaries still resolve on PATH, but the engine no longer records, updates or uninstalls them. Re-apply your selections in the new manifest, then delete the old files to silence this" files="%s" old="%s" new="%s" component=entrypoint\n' \
-    "$found" "$from" "$to/tools.json" >&2
+  say WARN entrypoint.tool_lists.not_read "These lists of tools lie at their old place, where nothing reads them, so the tools you had turned on are off. Turn them on again in the new list, then delete the old files." \
+    files "$found" old "$from" new "$to/tools.json"
   return 0
 }
 
@@ -298,7 +304,7 @@ export KIRO_CLI_TOOLS_DIR
 # `mkdir -p "$HOME/.ssh"` would silently FOLLOW a symlinked $HOME outside the
 # /config mount. Check the boundary before any child path is created.
 if [ -L "$HOME" ]; then
-  fatal 'refusing to use a symlinked HOME; its target may be outside the /config mount' "home=\"$HOME\""
+  fatal 'HOME is a link, and what it leads to can lie outside the /config mount.' home "$HOME"
 fi
 # Asserted on the RESOLVED path (-m, so a not-yet-created HOME still
 # resolves), which accepts a HOME that lexically sits outside /config but
@@ -309,7 +315,7 @@ fi
 home_real=$(realpath -m "$HOME" 2>/dev/null) || home_real=""
 case "$home_real" in
   /config/?*) ;;
-  *) fatal 'HOME does not resolve beneath the /config mount' "home=\"$HOME\" resolved=\"${home_real:-unknown}\"" ;;
+  *) fatal 'HOME leads out of the /config mount.' home "$HOME" resolved "${home_real:-unknown}" ;;
 esac
 
 provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
@@ -318,7 +324,7 @@ provide_passwd_entry "$EUID" "$(id -g)" "$HOME"
 # is a real directory before its child is created: a single `mkdir -p` would
 # follow a symlink planted at any component, and the sweep below deletes in
 # $HOME/.local/bin.
-printf 'level=info msg="preparing persistent directories" dir="%s" component=entrypoint\n' /config >&2
+say INFO entrypoint.folders.preparing "The folders below /config are made and checked." dir /config
 make_config_dir /config
 make_config_dir "$TOOLS"
 # The install manager's own link dir, ahead of $TOOLS/bin on PATH.
@@ -360,15 +366,14 @@ sweep_legacy_dispatchers "$HOME/.local/bin"
 # tree prints nothing.
 dpkg_audit_rc=0
 dpkg_audit_out=$(timeout --signal=TERM --kill-after=30s 300s dpkg --audit 2>/dev/null) || dpkg_audit_rc=$?
-dpkg_audit_summary=$(printf '%s' "${dpkg_audit_out:0:400}" | tr '\n' ' ')
 if [ "$dpkg_audit_rc" -ne 0 ] || [ -n "$dpkg_audit_out" ] \
   || [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ]; then
-  printf 'level=warn msg="dpkg is in an interrupted state (an install was killed mid-transaction); reconfiguring" audit_rc=%d audit="%s" component=entrypoint\n' \
-    "$dpkg_audit_rc" "$(logfmt_value "$dpkg_audit_summary" 400)" >&2
+  say WARN entrypoint.packages.interrupted "An install of a Debian package was cut off. It is finished now." \
+    audit_rc "$dpkg_audit_rc" audit "$dpkg_audit_out"
   dpkg_fix_rc=0
   timeout --signal=TERM --kill-after=30s 300s dpkg --configure -a || dpkg_fix_rc=$?
   if [ "$dpkg_fix_rc" -ne 0 ]; then
-    printf 'level=warn msg="dpkg --configure -a failed; apt installs will keep failing until the container is recreated" rc=%d component=entrypoint\n' "$dpkg_fix_rc" >&2
+    say WARN entrypoint.packages.not_repaired "Debian packages cannot be installed until the container is made anew." rc "$dpkg_fix_rc"
   fi
 fi
 
@@ -385,5 +390,5 @@ unset WT_SESSION_PATH
 # Same reason and lifetime as the PATH carry above: the setpriv re-exec
 # marker, meaningful only until that exec has happened.
 unset CONTAINMENT_CAPS_DROPPED
-printf 'level=info msg="entrypoint complete; starting the web server" component=entrypoint\n' >&2
+say INFO entrypoint.server.starting "Everything is prepared, and the server starts."
 exec /app/senechal-kiro

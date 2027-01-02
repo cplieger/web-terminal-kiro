@@ -16,7 +16,8 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 new_workdir >/dev/null
 
-load_function logfmt_value
+load_function json_text
+load_function say
 load_function enable_session_containment
 
 # --- 1. the success path: a writable tree reports the REMOUNT, nothing more -----
@@ -32,7 +33,7 @@ rc=$?
 [ "$rc" -eq 0 ] && ok "a successful remount returns 0" \
   || no "a successful remount returns 0" "rc=$rc"
 case "$out" in
-  *level=info*"remounted rw"*) ok "success logs the remount at info" ;;
+  *'"level":"INFO","msg":"entrypoint.cgroup.mounted"'*) ok "success logs the remount at info" ;;
   *) no "success logs the remount at info" "got: $out" ;;
 esac
 # The remount alone cannot prove containment (the server can still fail with
@@ -43,7 +44,7 @@ case "$out" in
   *) ok "the remount report does not claim containment is available" ;;
 esac
 case "$out" in
-  *"by the server"*) ok "the remount report names the server as the reporter of the verdict" ;;
+  *"the server's to say"*) ok "the remount report names the server as the reporter of the verdict" ;;
   *) no "the remount report names who reports the verdict" "got: $out" ;;
 esac
 
@@ -56,11 +57,11 @@ rc=$?
 [ "$rc" -ne 0 ] && ok "a refused remount reports failure to its caller" \
   || no "a refused remount reports failure" "rc=0"
 case "$out" in
-  *level=warn*) ok "refusal logs at warn, not error" ;;
+  *'"level":"WARN","msg":"entrypoint.cgroup.not_mounted"'*) ok "refusal logs at warn, not error" ;;
   *) no "refusal logs at warn" "got: $out" ;;
 esac
 case "$out" in
-  *level=error* | *fatal*) no "refusal is never fatal" "the message escalates: $out" ;;
+  *'"level":"ERROR"'* | *fatal*) no "refusal is never fatal" "the message escalates: $out" ;;
   *) ok "refusal is never fatal" ;;
 esac
 case "$out" in
@@ -69,9 +70,9 @@ case "$out" in
 esac
 # 2a. mount's message is the only text in this line the script did not author;
 # each assertion here is red-checked (fails with its rule removed). A lone
-# trailing backslash escapes the closing quote and swallows hint=; a bare CR
-# splits/overwrites the record; an unescaped quote closes the error field early
-# and lets mount's text forge a logfmt key.
+# trailing backslash escapes the closing quote and swallows the hint; a bare CR
+# is no JSON; an unescaped quote closes the error field early and lets mount's
+# text add a field.
 #
 # shellcheck disable=SC1003  # the trailing \\ is a literal backslash for printf
 # to emit -- the malformed value under test, not an attempt to escape a quote.
@@ -80,9 +81,9 @@ mount() {
   return 32
 }
 out=$(enable_session_containment "$WORK/cg" 2>&1)
-case "$out" in
-  *'\\" hint='*) ok "a backslash is doubled, so the error field closes and hint= survives" ;;
-  *) no "a backslash is doubled before the field closes" "got: $out" ;;
+case "$(jq -r '"\(.error) \(.hint[0:8])"' <<<"$out" 2>/dev/null)" in
+  'mount: /x: "denied" a \ OPTIONAL') ok "the line is JSON, with mount's words as they were and the hint behind them" ;;
+  *) no "the line is JSON with a quote and a backslash in it" "got: $out" ;;
 esac
 case "$out" in
   *$'\r'*) no "a carriage return must not reach the log record" "got: $out" ;;
@@ -117,7 +118,7 @@ rc=$?
   || no "the remount writes nothing below the cgroup root" "tree changed"
 # An occupied root is now ORDINARY (the server vacates it), so this must not warn.
 case "$out" in
-  *level=warn*) no "an occupied root must not warn: the server vacates it" "got: $out" ;;
+  *'"level":"WARN"'*) no "an occupied root must not warn: the server vacates it" "got: $out" ;;
   *) ok "an occupied root does not warn; it is the expected pre-vacate state" ;;
 esac
 unset -f mount
@@ -177,7 +178,7 @@ printf '%s' "$tail_block" | grep -Eq 'CapEff' \
 printf '%s' "$tail_block" | grep -Eq 'fatal ' \
   && ok "holding an undroppable CAP_SYS_ADMIN is fatal, not a warn" \
   || no "holding an undroppable CAP_SYS_ADMIN is fatal" "the server would run with it held"
-printf '%s' "$tail_block" | grep -Eq 'level=warn.*not held' \
+printf '%s' "$tail_block" | grep -q 'say WARN entrypoint.cgroup.not_used' \
   && ok "not holding it warns and continues (the public compose example path)" \
   || no "not holding it warns and continues" "the default compose path must not be fatal"
 
