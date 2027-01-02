@@ -326,7 +326,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   and proxy (dpkg-divert moves bwrap off PATH, and a later upgrade lands there).
 
 # PKG_REFRESH busts this layer's cache so `apt-get upgrade` runs on each release
-# build (CI passes today's UTC date); the `echo` consumes it, because BuildKit
+# build (the CI passes the number of its run); the `echo` consumes it, because BuildKit
 # keys a RUN only on the build args it uses.
 ARG PKG_REFRESH=static
 # Re-declared after the ARG above: hadolint >= 2.15.0 drops a stage's SHELL
