@@ -12,7 +12,7 @@ A workflow that you start in a tab runs each step in a conversation of its own. 
 
 ## Tabs after a restart
 
-The server writes down which tabs are open after every change, and once more as it stops. At the next start it opens the same tabs in the same order, each at its old address and with the split view as it was. Each one goes on with its conversation, which kiro-cli shows again. An open page waits until the tabs are back.
+The server writes down which tabs are open after every change, and once more as it stops. At the next start it opens the same tabs in the same order, each at its old address, and an open page shows its split view again. Each one goes on with its conversation, which kiro-cli shows again. An open page waits until the tabs are back.
 
 A restart ends every kiro-cli, so an answer or a command that was under way does not continue. A workflow that was cut off goes on by itself once its tab is back, and tries the step again, as long as kiro-cli's `chat.workflow.continueInterrupted` is on, which it is at first. One that you had paused, or that waits for your answer, stays as it is. kiro-cli asks again for a permission you gave for that session alone.
 
