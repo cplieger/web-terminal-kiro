@@ -1,4 +1,3 @@
-// Synced from cplieger/ci/configs/eslint.config.base.mjs. Change it there.
 // Strict typed-linting config.
 // References:
 //   https://typescript-eslint.io/users/configs/#strict-type-checked
@@ -91,8 +90,7 @@ export default [
       sourceType: "module",
       parserOptions: {
         projectService: {
-          // "*.mjs" covers THIS file, synced beside each consumer's
-          // eslint.config.mjs as `eslint.config.base.mjs`, which the
+          // "*.mjs" covers THIS file beside eslint.config.mjs, which the
           // "*.config.mjs" glob below does not match: without it the lint run
           // fails with "was not found by the project service" on this file.
           allowDefaultProject: ["*.mjs", "*.test.ts", "*.property.test.ts"],

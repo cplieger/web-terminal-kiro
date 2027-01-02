@@ -1,10 +1,10 @@
 # Security
 
-This page is for anyone opening Web Terminal for Kiro beyond their own machine. It covers what an exposed terminal gives away, how to put it behind a reverse proxy, how to run it without root or with a read-only root, and what the image contains.
+This page is for anyone opening Sénéchal for Kiro beyond their own machine. It covers what an exposed terminal gives away, how to put it behind a reverse proxy, how to run it without root or with a read-only root, and what the image contains.
 
 ## What a tab can reach
 
-A browser tab is an interactive shell, running as root unless the service has a `user:` line. It reads and writes your files under `/workspace`, and it can read kiro-cli's stored sign-in plus the SSH keys and git config under `/config/home`. Anyone who can reach the port can use it, and Web Terminal for Kiro has no login of its own. Everyone who opens it shares one kiro-cli sign-in and one set of files. Before you expose it beyond your own machine, do at least one of these, and ideally both:
+A browser tab is an interactive shell, running as root unless the service has a `user:` line. It reads and writes your files under `/workspace`, and it can read kiro-cli's stored sign-in plus the SSH keys and git config under `/config/home`. Anyone who can reach the port can use it, and Sénéchal for Kiro has no login of its own. Everyone who opens it shares one kiro-cli sign-in and one set of files. Before you expose it beyond your own machine, do at least one of these, and ideally both:
 
 - Put it behind a reverse proxy that asks for a login, such as Caddy forward-auth, oauth2-proxy or Authentik.
 - Keep the published port on loopback or a private network.
@@ -29,7 +29,7 @@ Closing the folder does not undo what such an account has already put there. If 
 
 ## Behind a reverse proxy
 
-Terminate TLS at the proxy and require a login there: HTTP Basic auth at minimum, or forward auth with Authentik, oauth2-proxy or Caddy forward-auth for single sign-on. [Running an app behind a reverse proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md) has complete Caddy, nginx, Traefik and Nginx Proxy Manager setups for the WebSocket and the headers. Its examples add no login, so add one as below.
+Terminate TLS at the proxy and require a login there: HTTP Basic auth at minimum, or forward auth with Authentik, oauth2-proxy or Caddy forward-auth for single sign-on. [Running an app behind a reverse proxy](https://github.com/escarcelle/docs/blob/main/docs/reverse-proxy.md) has complete Caddy, nginx, Traefik and Nginx Proxy Manager setups for the WebSocket and the headers. Its examples add no login, so add one as below.
 
 This Caddy site asks for a password and passes WebSocket connections through on its own:
 
@@ -51,7 +51,7 @@ Put `webterm.example.com` in `ALLOWED_HOSTS`. The terminal has no login of its o
 
 Never run the proxy in this container's network namespace. The tools API admits every process in that namespace, as [From inside a session](tools.md#from-inside-a-session) explains.
 
-Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/cplieger/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
+Set [`TRUSTED_PROXIES`](configuration.md#trusted_proxies) to the proxy's address or its network, as [Telling the app about the proxy](https://github.com/escarcelle/docs/blob/main/docs/reverse-proxy.md#telling-the-app-about-the-proxy) explains.
 
 ### The session id in the proxy log
 
@@ -110,7 +110,7 @@ Under another user, these things change:
 
 ## Read-only root
 
-Web Terminal for Kiro runs with `read_only: true` as long as `tools.json` lists no `apt:` entry, as root or with a `user:` line from [Running without root](#running-without-root). `read_only: true` stops anything inside the container from changing the image's own files. The image then needs one `tmpfs` beside the three folders the example already mounts. A `tmpfs` is a folder kept in memory that is emptied when the container stops. Add `read_only: true` and the `tmpfs:` line to the service:
+Sénéchal for Kiro runs with `read_only: true` as long as `tools.json` lists no `apt:` entry, as root or with a `user:` line from [Running without root](#running-without-root). `read_only: true` stops anything inside the container from changing the image's own files. The image then needs one `tmpfs` beside the three folders the example already mounts. A `tmpfs` is a folder kept in memory that is emptied when the container stops. Add `read_only: true` and the `tmpfs:` line to the service:
 
 ```yaml
 services:

@@ -303,12 +303,15 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
 
-COPY scripts/collect-licenses.sh scripts/
+# v1.0.0-dev.70
+ADD https://github.com/escarcelle/ci.git#c15ef3032d579df1b7e58e641bf948d1bbb72834:licenses /ci/
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh scripts/collect-licenses.sh --name web-terminal-kiro .
+    sh /ci/collect-licenses.sh --name senechal-kiro .
 
 # --- Final stage: minimal runtime with kiro-cli + git ---
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# The server and its font, then what the packages below add: git and socat, bash, bubblewrap, libasound2.
+LABEL org.opencontainers.image.licenses="MPL-2.0 AND OFL-1.1 AND GPL-2.0-only AND GPL-3.0-or-later AND LGPL-2.0-or-later AND LGPL-2.1-or-later"
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -323,7 +326,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   and proxy (dpkg-divert moves bwrap off PATH, and a later upgrade lands there).
 
 # PKG_REFRESH busts this layer's cache so `apt-get upgrade` runs on each release
-# build (CI passes today's UTC date); the `echo` consumes it, because BuildKit
+# build (the CI passes the number of its run); the `echo` consumes it, because BuildKit
 # keys a RUN only on the build args it uses.
 ARG PKG_REFRESH=static
 # Re-declared after the ARG above: hadolint >= 2.15.0 drops a stage's SHELL

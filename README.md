@@ -1,13 +1,13 @@
-# Web Terminal for Kiro
+# Sénéchal for Kiro
 
-[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/size.json)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/web-terminal-kiro/pkgs/container/web-terminal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/cplieger/web-terminal-kiro/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/web-terminal-kiro/badges/mutation.json)](https://github.com/cplieger/web-terminal-kiro/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/web-terminal-kiro/releases)
+[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/size.json)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/escarcelle/senechal-kiro/blob/dev/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/mutation.json)](https://github.com/escarcelle/senechal-kiro/issues?q=is%3Aissue+%22Changes+that+no+test+notices%22) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/escarcelle/senechal-kiro/releases)
 
-> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/web-terminal-kiro/blob/main/README.md).
+> This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/escarcelle/senechal-kiro/blob/main/README.md).
 
 <!-- hub-overview BEGIN -->
-Web Terminal for Kiro runs the Kiro CLI (`kiro-cli`) in your browser, from any laptop, tablet or phone, on a server you host. It shows kiro-cli's own terminal screen, with no chat layer on top.
+Sénéchal for Kiro is the Kiro CLI (`kiro-cli`) in a web terminal, on phone, tablet and computer. It runs on a server you host and shows kiro-cli's own terminal screen in your browser, with no chat layer on top. Until January 2027 it was called Web Terminal for Kiro.
 
-![Web Terminal for Kiro running a kiro-cli chat that has fixed a bug and rerun the tests in a small Go project, with three more sessions open in the tab bar](docs/images/header.png)
+![Sénéchal for Kiro running a kiro-cli chat that has fixed a bug and rerun the tests in a small Go project, with three more sessions open in the tab bar](docs/images/header.png)
 
 ## What it does
 
@@ -22,18 +22,18 @@ Work with the Kiro agent from any device and pick up each session where you left
 
 ## Who it is for
 
-Web Terminal for Kiro is built for kiro-cli users who want it on every device, with nothing to install there.
+Sénéchal for Kiro is built for kiro-cli users who want it on every device, with nothing to install there.
 
 You need a Kiro account, a Docker host, and a private network or a reverse proxy with a login in front of it.
 
 Consider [ttyd](https://github.com/tsl0922/ttyd) if you want a command-line tool that shares a terminal over the web and runs any command you give it, read-only unless you pass `--writable`. Consider [marotte](https://github.com/cplieger/marotte), by the same author, if you want Kiro in the browser as a self-hosted agentic IDE, with a chat, a file editor, a terminal and git in the same tab.
 
-Web Terminal for Kiro is free software under the MPL-2.0 license.
+Sénéchal for Kiro is free software under the MPL-2.0 license.
 <!-- hub-overview END -->
 
 ## Quick start
 
-The image is on GitHub Container Registry and on Docker Hub as `cplieger/web-terminal-kiro`, for `amd64` and `arm64`. This is the [`compose.yaml`](compose.yaml) in this repository.
+The image is on GitHub Container Registry, for `amd64` and `arm64`. The example takes the newest stable version. To try the newest test version, take `ghcr.io/escarcelle/senechal-kiro:dev` instead. This is the [`compose.yaml`](compose.yaml) in this repository.
 
 ```yaml
 services:
@@ -53,7 +53,7 @@ services:
 
     ports:
       # Anyone who can reach this port gets a root shell, and there is no login. To add one, delete this port
-      # and follow https://github.com/cplieger/docs/blob/main/docs/proxy-login.md
+      # and follow https://github.com/escarcelle/docs/blob/main/docs/proxy-login.md
       - "9848:9848"
 
     volumes:
@@ -143,16 +143,16 @@ Settings are environment variables, read once at start, so recreate the containe
 
 ## Security
 
-Web Terminal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys.
+Sénéchal for Kiro has no login. Anyone who reaches the port gets a shell with your files, your kiro-cli sign-in and SSH keys.
 
-- Put it behind a [reverse proxy with a login](https://github.com/cplieger/docs/blob/main/docs/proxy-login.md) that passes WebSockets through. That guide has ready files. Behind its password, the terminal does not connect in Safari and most iPhone and iPad browsers, which need [single sign-on](docs/hardening.md#behind-a-reverse-proxy). Keep the port on loopback or a private network.
+- Put it behind a [reverse proxy with a login](https://github.com/escarcelle/docs/blob/main/docs/proxy-login.md) that passes WebSockets through. That guide has ready files. Behind its password, the terminal does not connect in Safari and most iPhone and iPad browsers, which need [single sign-on](docs/hardening.md#behind-a-reverse-proxy). Keep the port on loopback or a private network.
 - Set `ALLOWED_HOSTS` to the exact names you open it at. The server refuses every other name, which stops a malicious web page from using your browser to reach even a loopback-only terminal.
 - A terminal connects at `/ws?session=<id>`, and anyone with that id can join the session. Keep the query string out of your proxy's access log.
 - Each tab's newest 200 lines stay in your browser's storage for up to seven days. Use a private window on a shared device.
 
 ## Troubleshooting
 
-The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `unhealthy` while kiro-cli is still installing, or after its install or setup failed. Docker does not restart it, so you can repair it.
+The healthcheck passes once kiro-cli is installed and ready. While kiro-cli is being installed, `docker ps` shows `starting`, for 20 minutes at most. After that it shows `unhealthy` until kiro-cli is ready, also when its install or setup failed. Docker does not restart it, so you can repair it.
 
 - A new tab keeps saying `kiro-cli installing`, `kiro-cli install retrying` or `kiro-cli unavailable`. The first download needs internet access, so fix the network and restart the container.
 - The kiro-cli install fails with a permission error. The disk behind `/config` must allow running programs.
@@ -165,7 +165,7 @@ The healthcheck passes once kiro-cli is installed and ready. `docker ps` shows `
 
 ## Monitoring
 
-Web Terminal for Kiro serves no metrics and ships no alert rules. The image has a Docker healthcheck, and [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told.
+Sénéchal for Kiro serves no metrics and ships no alert rules. The image has a Docker healthcheck, and [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told.
 
 ## Documentation
 
@@ -179,7 +179,7 @@ Web Terminal for Kiro serves no metrics and ships no alert rules. The image has 
 
 ## Credits
 
-Web Terminal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui). Its toasts, screen-reader announcements, split view divider and terminal link check come from [@cplieger/ui](https://github.com/cplieger/ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All four are by the same author.
+Sénéchal for Kiro runs the [Kiro CLI](https://kiro.dev/cli/), and all credit for the agent goes to its makers at Kiro. Its terminal is [web-terminal-engine](https://github.com/cplieger/web-terminal-engine) and [web-terminal-ui](https://github.com/cplieger/web-terminal-ui). Its toasts, screen-reader announcements, split view divider and terminal link check come from [@cplieger/ui](https://github.com/cplieger/ui), and [toolbelt](https://github.com/cplieger/toolbelt) downloads and checks kiro-cli. All four are by the same author.
 
 ## Contributing
 

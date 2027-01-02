@@ -1,4 +1,4 @@
-module github.com/cplieger/web-terminal-kiro
+module go.escarcelle.dev/senechal-kiro
 
 go 1.27.5
 
