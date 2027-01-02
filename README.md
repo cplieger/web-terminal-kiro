@@ -1,6 +1,6 @@
 # Sénéchal for Kiro
 
-***sénéchal*** /se.ne.ʃal/ *n. m. The officer who ran a medieval lord's household and gave justice in his name.*
+**_sénéchal_** /se.ne.ʃal/ _n. m. The officer who ran a medieval lord's household and gave justice in his name._
 
 [![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/size.json)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/escarcelle/senechal-kiro/pkgs/container/senechal-kiro) [![base: Debian](https://img.shields.io/badge/base-Debian-A81D33?logo=debian)](https://github.com/escarcelle/senechal-kiro/blob/dev/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/senechal-kiro/badges/mutation.json)](https://github.com/escarcelle/senechal-kiro/issues?q=is%3Aissue+%22Changes+that+no+test+notices%22) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/escarcelle/senechal-kiro/releases)
 
