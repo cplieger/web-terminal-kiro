@@ -303,7 +303,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /web-terminal-kiro .
 
-# v1.0.0-dev.65
+# v1.0.0-dev.70
 ADD https://github.com/escarcelle/ci.git#c15ef3032d579df1b7e58e641bf948d1bbb72834:licenses /ci/
 RUN --mount=type=cache,target=/go/pkg/mod \
     sh /ci/collect-licenses.sh --name senechal-kiro .
