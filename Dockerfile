@@ -10,10 +10,13 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY page/ ./
 COPY docs/openapi.json ../docs/
 RUN node node_modules/vite/bin/vite.js build
+# What the page is made of: a scanner cannot see it in the bundle.
+RUN mkdir /sbom && npm sbom --package-lock-only --omit dev --sbom-format cyclonedx >/sbom/page.cdx.json
 
 # --- The server, with the page in it ---
 FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS builder
 ENV CGO_ENABLED=0 GOTOOLCHAIN=auto
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -152,6 +155,7 @@ RUN sed -i 's|^root:x:0:0:root:/root:|root:x:0:0:root:/config/home:|' /etc/passw
 
 COPY --from=builder /senechal-kiro /app/senechal-kiro
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
+COPY --from=page /sbom /usr/share/sbom
 COPY --from=builder /tmp/tool-catalog.json /app/tool-catalog.json
 # The bundled-tools file the engine merges over EVERY catalog it loads
 # (baked, cached, fetched), so this app's four language servers survive a
