@@ -119,7 +119,7 @@ The compose file has only what the server needs before anybody can reach it.
 | `LISTEN_ADDR` | The HTTPS port, as `host:port`. | `:9848` |
 | `PLAIN_LISTEN_ADDR` | The port without encryption. It leads a browser to the HTTPS port and serves a reverse proxy you trust. | `:9849` |
 | `OPS_LISTEN_ADDR` | The port that answers `/healthz`, `/readyz` and `/metrics`. | `:9850` |
-| `ADMIN_SOCKET` | Where the commands of `senechal-kiro admin` reach the server. | `/data/admin/admin.sock` |
+| `ADMIN_SOCKET` | Where the commands of `senechal-kiro admin` reach the server, as an absolute path. | `/data/admin/admin.sock` |
 
 ## Security
 
